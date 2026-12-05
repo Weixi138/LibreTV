@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseM3u8Playlist } from './m3u8-parse';
-import { isProxiedUri, rewriteM3u8, stripAdGroups, stripLeadAdGroup } from './m3u8';
+import { analyzeM3u8Ads, isProxiedUri, rewriteM3u8, stripAdGroups, stripLeadAdGroup } from './m3u8';
 
 const BASE = 'https://cdn.example.com/live/index.m3u8';
 
@@ -307,5 +307,45 @@ describe('parseM3u8Playlist · 片头广告剔除', () => {
 
     const parsed = await parseM3u8Playlist('https://cdn.example.com/a.m3u8', 0, undefined, { stripLeadAd: false });
     expect(parsed.segments).toHaveLength(2);
+  });
+});
+
+describe('广告净化 2.0（异常域名漂移 + 黑名单域名）', () => {
+  it('剔除 DISCONTINUITY 下的短小异常域名漂移广告组', () => {
+    const m3u8 = [
+      '#EXTM3U',
+      '#EXTINF:10,', 'https://main-cdn.example.com/seg1.ts',
+      '#EXTINF:10,', 'https://main-cdn.example.com/seg2.ts',
+      '#EXTINF:10,', 'https://main-cdn.example.com/seg3.ts',
+      '#EXTINF:10,', 'https://main-cdn.example.com/seg4.ts',
+      '#EXT-X-DISCONTINUITY',
+      '#EXTINF:5,', 'https://ad-track.bad.com/x1.ts',
+      '#EXTINF:5,', 'https://ad-track.bad.com/x2.ts',
+      '#EXT-X-DISCONTINUITY',
+      '#EXTINF:10,', 'https://main-cdn.example.com/seg5.ts',
+      '#EXTINF:10,', 'https://main-cdn.example.com/seg6.ts',
+      '#EXT-X-ENDLIST',
+    ].join('\n');
+
+    const res = analyzeM3u8Ads(m3u8);
+    expect(res.removedSegments).toBe(2);
+    expect(res.suspectDomains).toContain('ad-track.bad.com');
+    expect(res.cleaned).not.toContain('ad-track.bad.com');
+    expect(res.cleaned).toContain('seg1.ts');
+    expect(res.cleaned).toContain('seg6.ts');
+  });
+
+  it('剔除命中全局黑名单域名的代理分片组', () => {
+    const m3u8 = [
+      '#EXTM3U',
+      '#EXTINF:10,', '/api/proxy?url=' + encodeURIComponent('https://cdn.ok.com/1.ts'),
+      '#EXT-X-DISCONTINUITY',
+      '#EXTINF:15,', '/api/proxy?url=' + encodeURIComponent('https://cdn.spam-ad.net/promo.ts'),
+      '#EXT-X-ENDLIST',
+    ].join('\n');
+
+    const cleaned = stripAdGroups(m3u8, { adBlacklist: ['spam-ad.net'] });
+    expect(cleaned).not.toContain('spam-ad.net');
+    expect(cleaned).toContain('cdn.ok.com');
   });
 });

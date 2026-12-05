@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { api } from '@/lib/client-api';
 import type { SourceConfig, SearchResultItem } from '@/lib/types';
 import { buildWatchUrl, cn } from '@/lib/utils';
+import { alignEpisodeIndex } from '@/lib/episode-align';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { qualityKey, qualityLabel } from '@/lib/quality';
 import { useToast } from './toast';
@@ -26,6 +27,8 @@ interface Candidate {
   ms?: number;
   ok?: boolean;
   episodes?: number;
+  episodeUrls?: string[];
+  episodeLabels?: string[];
   /** 测速失败原因：失败源点开后至少能知道是超时、还是源站直接拒绝 */
   error?: string;
 }
@@ -41,12 +44,14 @@ export function SwitchSourceModal({
   currentSourceKey,
   currentVodId,
   currentIndex,
+  currentEpisodes = [],
   onClose,
 }: {
   currentTitle: string;
   currentSourceKey: string;
   currentVodId: string;
   currentIndex: number;
+  currentEpisodes?: string[];
   onClose: () => void;
 }) {
   const store = useAppStore();
@@ -133,6 +138,7 @@ export function SwitchSourceModal({
             c.ok = r.ok;
             c.ms = r.ms;
             c.episodes = r.detail?.episodes.length ?? 0;
+            c.episodeUrls = r.detail?.episodes;
             c.error = r.ok ? undefined : r.error;
           })
         );
@@ -226,7 +232,14 @@ export function SwitchSourceModal({
       setCandidates((prev) =>
         prev.map((x) =>
           candidateKey(x) === key
-            ? { ...x, ok: r.ok, ms: r.ms, episodes: r.detail?.episodes.length ?? 0, error: r.ok ? undefined : r.error }
+            ? {
+                ...x,
+                ok: r.ok,
+                ms: r.ms,
+                episodes: r.detail?.episodes.length ?? 0,
+                episodeUrls: r.detail?.episodes,
+                error: r.ok ? undefined : r.error,
+              }
             : x
         )
       );
@@ -245,7 +258,17 @@ export function SwitchSourceModal({
       toast('该源无可用播放资源', 'warning');
       return;
     }
-    const targetIndex = currentIndex < c.episodes ? currentIndex : 0;
+    const targetIndex =
+      c.episodeUrls && c.episodeUrls.length > 0
+        ? alignEpisodeIndex({
+            currentEpisodes,
+            currentIndex,
+            targetEpisodes: c.episodeUrls,
+            targetLabels: c.episodeLabels,
+          })
+        : currentIndex < c.episodes
+          ? currentIndex
+          : 0;
     onClose(); // 先关闭面板，避免路由参数变化后弹窗残留旧数据
     router.push(
       buildWatchUrl({

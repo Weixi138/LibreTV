@@ -369,3 +369,29 @@ export function validateSegment(
   }
   return null;
 }
+
+/**
+ * 基于剧集常规时长规律自动推荐片头/片尾跳过点位：
+ * - 长剧（>= 30 分钟）：片头 0~90s，片尾最后 120s
+ * - 标准剧/动漫（15~30 分钟）：片头 0~85s，片尾最后 90s
+ * - 短剧/微剧（< 15 分钟且 >= 4 分钟）：片头 0~30s，片尾最后 30s
+ */
+export function suggestDefaultSkipSegments(duration: number): SkipSegment[] {
+  if (!Number.isFinite(duration) || duration < 240) return [];
+  if (duration >= 1800) {
+    return [
+      { type: 'opening', start: 0, end: 90 },
+      { type: 'ending', start: Math.round(duration - 120), end: -1, tail: 120 },
+    ];
+  }
+  if (duration >= 900) {
+    return [
+      { type: 'opening', start: 0, end: 85 },
+      { type: 'ending', start: Math.round(duration - 90), end: -1, tail: 90 },
+    ];
+  }
+  return [
+    { type: 'opening', start: 0, end: 30 },
+    { type: 'ending', start: Math.round(duration - 30), end: -1, tail: 30 },
+  ];
+}

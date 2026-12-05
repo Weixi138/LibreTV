@@ -11,6 +11,7 @@ import {
   resolveSegment,
   resolveSegments,
   skipMarkKey,
+  suggestDefaultSkipSegments,
   validateSegment,
   withEndingTail,
   type SkipMark,
@@ -415,5 +416,20 @@ describe('validateSegment 的片尾长度', () => {
     // 本集 26 分钟 → 片尾起点是 25:30（1530s），不是记录那集的 26:30
     expect(validateSegment({ type: 'middle', start: 1520, end: 1535 }, 1560, existing)).not.toBeNull();
     expect(validateSegment({ type: 'middle', start: 1490, end: 1524 }, 1560, existing)).toBeNull();
+  });
+});
+
+describe('suggestDefaultSkipSegments', () => {
+  it('recommends opening & ending segments based on episode duration', () => {
+    const longDrama = suggestDefaultSkipSegments(2700);
+    expect(longDrama).toHaveLength(2);
+    expect(longDrama[0]).toEqual({ type: 'opening', start: 0, end: 90 });
+    expect(longDrama[1]).toMatchObject({ type: 'ending', end: -1, tail: 120 });
+
+    const anime = suggestDefaultSkipSegments(1440);
+    expect(anime[0]).toEqual({ type: 'opening', start: 0, end: 85 });
+    expect(anime[1]).toMatchObject({ type: 'ending', end: -1, tail: 90 });
+
+    expect(suggestDefaultSkipSegments(120)).toEqual([]);
   });
 });

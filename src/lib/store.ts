@@ -8,11 +8,28 @@ import { migrateSkipMarks, type SkipMark, type SkipSegment } from './skip-marks'
 import { isQualityEntryFresh, mergeQualityEntries, qualityKey } from './quality';
 import { clearLiveProbeResultsDb, loadLiveProbeResults, saveLiveProbeResults } from './db';
 import { PERSIST_KEY, createThrottledStorage, subscribePersistChanges } from './persist-storage';
+import { DEFAULT_DANMAKU_SETTINGS, type DanmakuSettings } from './danmaku';
+import { DEFAULT_SUBTITLE_SETTINGS, type SubtitleSettings } from './subtitle';
 
 /**
  * 全局设置（zustand + localStorage 持久化）。
  * 旧版把 10+ 个零散 localStorage key 当作跨页面状态总线，这里统一为单一 store。
  */
+
+export interface NotifySettings {
+  enabled: boolean;
+  channel: 'telegram' | 'bark' | 'wecom';
+  telegramBotToken: string;
+  telegramChatId: string;
+  barkUrl: string;
+  wecomWebhook: string;
+}
+
+export interface WebdavBackupSettings {
+  url: string;
+  username: string;
+  password: string;
+}
 
 export interface AppSettings {
   customAPIs: SourceConfig[];
@@ -53,6 +70,16 @@ export interface AppSettings {
   /** 用户是否在设置中主动选择过封面图加载方式；为 false 时部署者的 DEFAULT_IMAGE_MODE 默认值可生效 */
   imageProxyModeTouched: boolean;
   customImageProxy: string;
+  /** 追更推送通知配置（Telegram / Bark / 企业微信） */
+  notifySettings: NotifySettings;
+  /** WebDAV 外部备份配置 */
+  webdavBackup: WebdavBackupSettings;
+  /** 记忆上次播放倍速（0.5 ~ 3.0，默认 1.0） */
+  playbackRate: number;
+  /** 弹幕显示与过滤偏好 */
+  danmakuSettings: DanmakuSettings;
+  /** 多语言字幕偏好 */
+  subtitleSettings: SubtitleSettings;
 }
 
 /** 一次订阅同步导入的数量（点播 / 直播），用于列表内展示同步结果 */
@@ -369,6 +396,22 @@ export const useAppStore = create<AppState>()(
       imageProxyMode: 'direct',
       imageProxyModeTouched: false,
       customImageProxy: '',
+      playbackRate: 1.0,
+      danmakuSettings: DEFAULT_DANMAKU_SETTINGS,
+      subtitleSettings: DEFAULT_SUBTITLE_SETTINGS,
+      notifySettings: {
+        enabled: false,
+        channel: 'telegram',
+        telegramBotToken: '',
+        telegramChatId: '',
+        barkUrl: '',
+        wecomWebhook: '',
+      },
+      webdavBackup: {
+        url: '',
+        username: '',
+        password: '',
+      },
 
       addCustomApi: (api) => {
         const list = get().customAPIs;

@@ -70,6 +70,8 @@ export interface VolumeBoostHandle {
    * 关闭不能拆链（见文件头说明），否则该元素会永久静音。
    */
   setBoost(enabled: boolean): void;
+  /** 深夜人声增强（Web Audio DRC 动态范围压缩）：压低爆炸/BGM 峰值，抬高对白清晰度 */
+  setNightDrc(enabled: boolean): void;
   /** 卸载播放器时调用：断开本元素的音频链，取消尚未完成的补挂 */
   dispose(): void;
 }
@@ -86,6 +88,8 @@ class Handle implements VolumeBoostHandle {
   disposed = false;
   /** 用户当前是否要放大；pending 里的句柄靠它决定要不要补挂 */
   wantBoost = true;
+  /** 深夜人声增强（DRC） */
+  wantNightDrc = false;
   private nodes: BoostNodes | null = null;
   constructor(
     readonly video: HTMLVideoElement,
@@ -98,12 +102,19 @@ class Handle implements VolumeBoostHandle {
   setBoost(enabled: boolean) {
     if (this.disposed) return;
     this.wantBoost = enabled;
+    this.syncState();
+  }
+  setNightDrc(enabled: boolean) {
+    if (this.disposed) return;
+    this.wantNightDrc = enabled;
+    this.syncState();
+  }
+  private syncState() {
     if (this.nodes) {
       this.wire();
       return;
     }
-    // 还没建链（suspended 待补挂）：开=回到待办并尝试 resume，关=从待办撤掉
-    if (enabled) {
+    if (this.wantBoost || this.wantNightDrc) {
       pending.add(this);
       bindGestures();
       resumeShared();
@@ -112,7 +123,7 @@ class Handle implements VolumeBoostHandle {
       releaseGesturesIfIdle();
     }
   }
-  /** 按 wantBoost 重新接线：增益+限幅链，或 source 直连 destination */
+  /** 按 wantBoost / wantNightDrc 重新接线 */
   private wire() {
     const nodes = this.nodes;
     if (!nodes) return;
@@ -120,7 +131,22 @@ class Handle implements VolumeBoostHandle {
       nodes.source.disconnect();
       nodes.gainNode.disconnect();
       nodes.compressor.disconnect();
-      if (this.wantBoost) {
+      if (this.wantBoost || this.wantNightDrc) {
+        if (this.wantNightDrc) {
+          nodes.gainNode.gain.value = this.wantBoost ? this.gain : 1.35;
+          nodes.compressor.threshold.value = -24;
+          nodes.compressor.knee.value = 18;
+          nodes.compressor.ratio.value = 6;
+          nodes.compressor.attack.value = 0.005;
+          nodes.compressor.release.value = 0.15;
+        } else {
+          nodes.gainNode.gain.value = this.gain;
+          nodes.compressor.threshold.value = 0;
+          nodes.compressor.knee.value = 0;
+          nodes.compressor.ratio.value = 20;
+          nodes.compressor.attack.value = 0.003;
+          nodes.compressor.release.value = 0.25;
+        }
         nodes.source.connect(nodes.gainNode);
         nodes.gainNode.connect(nodes.compressor);
         nodes.compressor.connect(nodes.ctx.destination);
@@ -192,7 +218,7 @@ function flushPending() {
   if (!ctx || ctx.state !== 'running') return;
   for (const handle of Array.from(pending)) {
     pending.delete(handle);
-    if (handle.disposed || !handle.wantBoost) continue;
+    if (handle.disposed || (!handle.wantBoost && !handle.wantNightDrc)) continue;
     // 等待期间 currentSrc 可能变成不安全（如切到跨域直连），撤销以允许后续重试
     if (!isWebAudioSafeForVideo(handle.video) || !doAttach(handle, ctx)) {
       attached.delete(handle.video);

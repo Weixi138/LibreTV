@@ -1301,11 +1301,16 @@ function SourceSubscriptions() {
   );
 }
 
-/** 配置导入导出（导出受登录门控；导入前先解析预览再确认，避免误覆盖） */
+/** 配置导入导出与外部备份 / 追更推送（导出受登录门控；导入前先解析预览再确认，避免误覆盖） */
 function ConfigIoPanel() {
   const { toast } = useToast();
   const { verified, openLogin } = useAuth();
+  const webdav = useAppStore((s) => s.webdavBackup);
+  const notify = useAppStore((s) => s.notifySettings);
+  const updateSettings = useAppStore((s) => s.updateSettings);
   const [pending, setPending] = useState<{ file: File; summary: string } | null>(null);
+  const [webdavBusy, setWebdavBusy] = useState(false);
+  const [notifyBusy, setNotifyBusy] = useState(false);
 
   const doExport = async () => {
     if (verified === false) {
@@ -1321,9 +1326,102 @@ function ConfigIoPanel() {
       a.download = `LibreTV-Settings_${Date.now()}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      toast('配置已导出', 'success');
+      toast('配置已导出（含片库、片单与影记）', 'success');
     } catch {
       toast('导出失败', 'error');
+    }
+  };
+
+  const handleWebdavUpload = async () => {
+    if (!webdav.url.trim()) {
+      toast('请先填写 WebDAV 地址', 'warning');
+      return;
+    }
+    setWebdavBusy(true);
+    try {
+      const content = await exportConfig();
+      const res = await fetch('/api/sync/webdav', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'upload',
+          url: webdav.url,
+          username: webdav.username,
+          password: webdav.password,
+          content,
+        }),
+      });
+      const json = (await res.json()) as { success?: boolean; error?: string };
+      if (!res.ok || !json.success) {
+        toast(json.error || 'WebDAV 上传失败', 'error');
+      } else {
+        toast('已备份至 WebDAV（cfgVer 2.1.0）', 'success');
+      }
+    } catch {
+      toast('WebDAV 上传失败', 'error');
+    } finally {
+      setWebdavBusy(false);
+    }
+  };
+
+  const handleWebdavDownload = async () => {
+    if (!webdav.url.trim()) {
+      toast('请先填写 WebDAV 地址', 'warning');
+      return;
+    }
+    setWebdavBusy(true);
+    try {
+      const res = await fetch('/api/sync/webdav', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'download',
+          url: webdav.url,
+          username: webdav.username,
+          password: webdav.password,
+        }),
+      });
+      const json = (await res.json()) as { success?: boolean; content?: string; error?: string };
+      if (!res.ok || !json.success || !json.content) {
+        toast(json.error || 'WebDAV 拉取失败', 'error');
+      } else {
+        await importConfig(json.content);
+        toast('已从 WebDAV 恢复配置，即将刷新页面', 'success');
+        setTimeout(() => window.location.reload(), 1200);
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'WebDAV 恢复失败', 'error');
+    } finally {
+      setWebdavBusy(false);
+    }
+  };
+
+  const handleTestNotify = async () => {
+    setNotifyBusy(true);
+    try {
+      const res = await fetch('/api/notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: notify.channel,
+          title: 'LibreTV 追更推送测试',
+          message: '测试成功：当「在看」剧集有新集更新时将通过此通道提醒你。',
+          telegramBotToken: notify.telegramBotToken,
+          telegramChatId: notify.telegramChatId,
+          barkUrl: notify.barkUrl,
+          wecomWebhook: notify.wecomWebhook,
+        }),
+      });
+      const json = (await res.json()) as { success?: boolean; error?: string };
+      if (!res.ok || !json.success) {
+        toast(json.error || '测试推送失败', 'error');
+      } else {
+        toast('测试推送已发送', 'success');
+      }
+    } catch {
+      toast('测试推送失败', 'error');
+    } finally {
+      setNotifyBusy(false);
     }
   };
 
@@ -1368,6 +1466,121 @@ function ConfigIoPanel() {
             }}
           />
         </label>
+      </div>
+
+      {/* WebDAV 外部备份（坚果云 / Alist / NAS） */}
+      <div className="mt-4 pt-3 border-t border-line/70 space-y-2">
+        <div className="text-xs font-medium text-content">WebDAV 外部备份</div>
+        <input
+          className="input w-full text-xs"
+          placeholder="WebDAV 目录或文件 URL（如 https://dav.jianguoyun.com/dav/libretv/）"
+          value={webdav.url}
+          onChange={(e) => updateSettings({ webdavBackup: { ...webdav, url: e.target.value } })}
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            className="input w-full text-xs"
+            placeholder="用户名"
+            value={webdav.username}
+            onChange={(e) => updateSettings({ webdavBackup: { ...webdav, username: e.target.value } })}
+          />
+          <input
+            type="password"
+            className="input w-full text-xs"
+            placeholder="应用密码"
+            value={webdav.password}
+            onChange={(e) => updateSettings({ webdavBackup: { ...webdav, password: e.target.value } })}
+          />
+        </div>
+        <div className="flex gap-2">
+          <button
+            className="btn-ghost flex-1 text-xs"
+            disabled={webdavBusy}
+            onClick={() => void handleWebdavUpload()}
+          >
+            上传备份
+          </button>
+          <button
+            className="btn-ghost flex-1 text-xs"
+            disabled={webdavBusy}
+            onClick={() => void handleWebdavDownload()}
+          >
+            从 WebDAV 恢复
+          </button>
+        </div>
+      </div>
+
+      {/* 追更推送通知（Telegram / Bark / 企业微信） */}
+      <div className="mt-4 pt-3 border-t border-line/70 space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-medium text-content">追更推送通知</span>
+          <label className="flex items-center gap-1.5 text-xs text-muted cursor-pointer">
+            <input
+              type="checkbox"
+              checked={notify.enabled}
+              onChange={(e) => updateSettings({ notifySettings: { ...notify, enabled: e.target.checked } })}
+            />
+            发现新集时推送
+          </label>
+        </div>
+        <div className="flex gap-1.5">
+          {(['telegram', 'bark', 'wecom'] as const).map((ch) => (
+            <button
+              key={ch}
+              type="button"
+              className={cn(
+                'px-2.5 py-1 rounded-full text-xs transition-colors',
+                notify.channel === ch ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content'
+              )}
+              onClick={() => updateSettings({ notifySettings: { ...notify, channel: ch } })}
+            >
+              {ch === 'telegram' ? 'Telegram' : ch === 'bark' ? 'Bark' : '企业微信'}
+            </button>
+          ))}
+        </div>
+        {notify.channel === 'telegram' && (
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              className="input w-full text-xs"
+              placeholder="Bot Token"
+              value={notify.telegramBotToken}
+              onChange={(e) =>
+                updateSettings({ notifySettings: { ...notify, telegramBotToken: e.target.value } })
+              }
+            />
+            <input
+              className="input w-full text-xs"
+              placeholder="Chat ID"
+              value={notify.telegramChatId}
+              onChange={(e) =>
+                updateSettings({ notifySettings: { ...notify, telegramChatId: e.target.value } })
+              }
+            />
+          </div>
+        )}
+        {notify.channel === 'bark' && (
+          <input
+            className="input w-full text-xs"
+            placeholder="Bark 推送 URL（如 https://api.day.app/你的Key）"
+            value={notify.barkUrl}
+            onChange={(e) => updateSettings({ notifySettings: { ...notify, barkUrl: e.target.value } })}
+          />
+        )}
+        {notify.channel === 'wecom' && (
+          <input
+            className="input w-full text-xs"
+            placeholder="企业微信机器人 Webhook URL"
+            value={notify.wecomWebhook}
+            onChange={(e) => updateSettings({ notifySettings: { ...notify, wecomWebhook: e.target.value } })}
+          />
+        )}
+        <button
+          className="btn-ghost w-full text-xs"
+          disabled={notifyBusy}
+          onClick={() => void handleTestNotify()}
+        >
+          {notifyBusy ? '发送中...' : '发送测试通知'}
+        </button>
       </div>
 
       {/* 重操作：导入会覆盖全部配置，先确认并展示将导入的内容概要 */}

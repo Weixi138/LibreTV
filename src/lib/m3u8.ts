@@ -300,13 +300,162 @@ function stripLeadingDisc(content: string): string {
 }
 
 /**
+ * 从分片行中提取真实域名（兼容直接 URL 与 `/api/proxy?url=...` 代理格式）。
+ */
+export function extractSegmentHost(line: string, baseUrl?: string): string | null {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith('#')) return null;
+  let target = trimmed;
+  if (trimmed.startsWith('/api/proxy') || trimmed.startsWith('/api/live/stream')) {
+    try {
+      const u = new URL(trimmed, 'http://localhost');
+      const inner = u.searchParams.get('url');
+      if (inner) target = inner;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const parsed = baseUrl ? new URL(target, baseUrl) : new URL(target);
+    return parsed.hostname.toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
+export interface AdAnalysisResult {
+  cleaned: string;
+  removedSegments: number;
+  suspectDomains: string[];
+}
+
+/**
+ * 广告净化 2.0：基于「#EXT-X-DISCONTINUITY + 异常域名漂移 / 黑名单域名」剔除广告组。
+ * - 若组内分片域名命中后台黑名单（customBlacklist），整组剔除；
+ * - 若存在明确的主域名（占全片分片 >= 60%），且某独立 DISCONTINUITY 组（时长 <= 60s 或 <= 15 片）
+ *   全部分片均漂移到非主域名（且周围存在主域名组），判定为插入广告并剔除。
+ */
+export function stripAnomalyDomainAdGroups(
+  m3u8Content: string,
+  baseUrl?: string,
+  customBlacklist: string[] = []
+): { content: string; suspectDomains: string[] } {
+  if (!m3u8Content) return { content: '', suspectDomains: [] };
+  const lines = m3u8Content.split('\n');
+  const isDisc = (l: string) => l.trim() === '#EXT-X-DISCONTINUITY';
+  const isSegment = (l: string) => {
+    const t = l.trim();
+    return t !== '' && !t.startsWith('#');
+  };
+
+  const blacklistSet = new Set(customBlacklist.map((d) => d.trim().toLowerCase()).filter(Boolean));
+
+  // 统计全片各域名出现次数，确定主域名
+  const hostCounts = new Map<string, number>();
+  let totalWithHost = 0;
+  for (const line of lines) {
+    if (!isSegment(line)) continue;
+    const host = extractSegmentHost(line, baseUrl);
+    if (host) {
+      hostCounts.set(host, (hostCounts.get(host) ?? 0) + 1);
+      totalWithHost += 1;
+    }
+  }
+
+  let primaryHost: string | null = null;
+  let primaryCount = 0;
+  for (const [host, count] of hostCounts) {
+    if (count > primaryCount) {
+      primaryCount = count;
+      primaryHost = host;
+    }
+  }
+  const hasDominantHost = primaryHost !== null && totalWithHost > 0 && primaryCount / totalWithHost >= 0.6;
+
+  const groups = scanGroups(lines, isDisc, isSegment);
+  const drop = new Array<boolean>(lines.length).fill(false);
+  const suspectSet = new Set<string>();
+
+  for (let k = 0; k < groups.length; k++) {
+    const g = groups[k];
+    if (g.count === 0) continue;
+
+    const groupHosts: string[] = [];
+    for (let i = g.start; i < g.end; i++) {
+      if (!isSegment(lines[i])) continue;
+      const h = extractSegmentHost(lines[i], baseUrl);
+      if (h) groupHosts.push(h);
+    }
+    if (groupHosts.length === 0) continue;
+
+    const hitsBlacklist = groupHosts.every((h) => blacklistSet.has(h) || Array.from(blacklistSet).some((b) => h.endsWith(`.${b}`)));
+    const isShortDrift =
+      groups.length >= 2 &&
+      hasDominantHost &&
+      g.count <= 15 &&
+      g.seconds <= 60 &&
+      groupHosts.every((h) => h !== primaryHost);
+
+    if (hitsBlacklist || isShortDrift) {
+      for (const h of groupHosts) suspectSet.add(h);
+      if (g.discLine >= 0) drop[g.discLine] = true;
+      for (let i = g.start; i < g.end; i++) {
+        const t = lines[i].trim();
+        if (t.startsWith('#EXT-X-KEY') || t.startsWith('#EXT-X-MAP')) continue;
+        drop[i] = true;
+      }
+    }
+  }
+
+  if (!drop.some(Boolean)) return { content: m3u8Content, suspectDomains: Array.from(suspectSet) };
+  // 安全兜底：黑名单/漂移规则绝不允许把整条播放列表删空（防止误封主 CDN 域名导致整片无法播放）
+  const keptSegmentCount = lines.filter((line, idx) => !drop[idx] && isSegment(line)).length;
+  if (keptSegmentCount === 0) {
+    return { content: m3u8Content, suspectDomains: [] };
+  }
+  return {
+    content: lines.filter((_, idx) => !drop[idx]).join('\n'),
+    suspectDomains: Array.from(suspectSet),
+  };
+}
+
+/**
  * 广告过滤总入口（播放 loader 与下载解析共用），按可靠度依次：
  * 1. URL 特征中插段（adjump 等，任意位置）；
- * 2. 长正片段之间的超短插入段（纯时长型中插广告）；
- * 3. 片头无特征插入段（dytt 式，位置+短小启发式）；
+ * 2. 广告净化 2.0：异常域名漂移 / 后台黑名单域名分片组；
+ * 3. 长正片段之间的超短插入段（纯时长型中插广告）；
+ * 4. 片头无特征插入段（dytt 式，位置+短小启发式）；
  * 最后统一清掉首分片前失去语义的 DISCONTINUITY。
  */
-export function stripAdGroups(m3u8Content: string): string {
-  if (!m3u8Content) return '';
-  return stripLeadingDisc(stripLeadAdGroup(stripInterstitialAdGroups(stripMarkedAdGroups(m3u8Content))));
+export function analyzeM3u8Ads(
+  m3u8Content: string,
+  options?: { baseUrl?: string; adBlacklist?: string[] }
+): AdAnalysisResult {
+  if (!m3u8Content) return { cleaned: '', removedSegments: 0, suspectDomains: [] };
+  const countSegs = (s: string) =>
+    s.split('\n').filter((l) => {
+      const t = l.trim();
+      return t !== '' && !t.startsWith('#');
+    }).length;
+
+  const before = countSegs(m3u8Content);
+  const step1 = stripMarkedAdGroups(m3u8Content);
+  const step2 = stripAnomalyDomainAdGroups(step1, options?.baseUrl, options?.adBlacklist);
+  const step3 = stripInterstitialAdGroups(step2.content);
+  const step4 = stripLeadAdGroup(step3);
+  const cleaned = stripLeadingDisc(step4);
+  const after = countSegs(cleaned);
+
+  return {
+    cleaned,
+    removedSegments: Math.max(0, before - after),
+    suspectDomains: step2.suspectDomains,
+  };
+}
+
+export function stripAdGroups(
+  m3u8Content: string,
+  options?: { baseUrl?: string; adBlacklist?: string[] }
+): string {
+  return analyzeM3u8Ads(m3u8Content, options).cleaned;
 }

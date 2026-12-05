@@ -156,6 +156,13 @@ export interface DownloadTaskEntry {
   updatedAt: number;
 }
 
+export interface SubtitleCacheEntry {
+  id: string;
+  targetLang: string;
+  cues: Array<{ start: number; end: number; text: string; translated?: string }>;
+  updatedAt: number;
+}
+
 export const db = new Dexie('libretv') as Dexie & {
   history: EntityTable<HistoryEntry, 'id'>;
   progress: EntityTable<ProgressEntry, 'key'>;
@@ -167,6 +174,7 @@ export const db = new Dexie('libretv') as Dexie & {
   collections: EntityTable<CollectionEntry, 'id'>;
   bookmarks: EntityTable<BookmarkEntry, 'id'>;
   syncTombstones: EntityTable<SyncTombstone, 'id'>;
+  subtitleCache: EntityTable<SubtitleCacheEntry, 'id'>;
 };
 
 db.version(1).stores({
@@ -210,6 +218,27 @@ db.version(4)
         if (!item.profileId) item.profileId = DEFAULT_PROFILE_ID;
       });
   });
+
+// v5：AI 双语字幕翻译缓存
+db.version(5).stores({
+  subtitleCache: 'id, updatedAt',
+});
+
+export async function getSubtitleCache(id: string): Promise<SubtitleCacheEntry | undefined> {
+  try {
+    return await db.subtitleCache.get(id);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function saveSubtitleCache(entry: SubtitleCacheEntry): Promise<void> {
+  try {
+    await db.subtitleCache.put(entry);
+  } catch {
+    // 忽略 IndexedDB 写入异常，不影响播放
+  }
+}
 
 export const DEFAULT_PROFILE_ID = 'single-admin';
 let activeProfileId = DEFAULT_PROFILE_ID;

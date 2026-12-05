@@ -1,44 +1,81 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { api } from '@/lib/client-api';
 import type { SearchResultItem, VideoDetail } from '@/lib/types';
-import { buildWatchUrl } from '@/lib/utils';
+import { buildWatchUrl, cn } from '@/lib/utils';
 import { formatRemarks } from '@/lib/remarks';
 import { SmartImage } from './smart-image';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { useToast } from './toast';
-import { cn } from '@/lib/utils';
-import { addSearchHistory } from '@/lib/db';
+import { useAuth } from './auth';
+import {
+  addItemToCollection,
+  addSearchHistory,
+  createCollection,
+  getLibraryEntry,
+  getProfileCollections,
+  getProfileHistory,
+  getProfileLibrary,
+  MAX_HISTORY,
+  removeLibraryEntry,
+  restoreLibraryEntry,
+  upsertLibraryEntry,
+  type LibraryStatus,
+} from '@/lib/db';
+import { scheduleSync } from '@/lib/sync-client';
 import { copyToClipboard } from '@/lib/clipboard';
+import { findSeriesNeighbors, isEpisodeSpoilerProtected, parsePeopleTags } from '@/lib/series-link';
 import { EmptyState, ErrorState, LoadingState } from './states';
 import { useFocusTrap } from './use-focus-trap';
 import { Icon } from './icon';
 
-/**
- * 详情弹窗：剧集列表 + 排序 + 复制链接。
- * 剧集点击 → /watch 路由（URL 携带定位参数，可分享、可后退）。
- */
+const STATUS_OPTIONS: { key: LibraryStatus; label: string }[] = [
+  { key: 'watching', label: '在看' },
+  { key: 'wish', label: '想看' },
+  { key: 'watched', label: '已看' },
+];
 
+/**
+ * 详情弹窗：导演/主演直搜、收藏与加入片单、剧透防火墙、同系列串联、剧集列表与复制链接。
+ */
 export function DetailModal({ item, onClose }: { item: SearchResultItem | null; onClose: () => void }) {
   const store = useAppStore();
   const router = useRouter();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const profileId = user?.id || 'single-admin';
+
   const [detail, setDetail] = useState<VideoDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [reversed, setReversed] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
+  const [colMenuOpen, setColMenuOpen] = useState(false);
+  const [newColName, setNewColName] = useState('');
+  const [spoilerRevealed, setSpoilerRevealed] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
-  // 打开时把焦点移入弹窗、Tab 圈闭在弹窗内、关闭后归还焦点
   useFocusTrap(Boolean(item), panelRef);
 
-  useEffect(() => setPosterFailed(false), [item?.pic, store.imageProxyMode, store.customImageProxy]);
+  const libraryEntry = useLiveQuery(
+    () => (item ? getLibraryEntry(item.sourceKey, item.vodId, profileId) : Promise.resolve(undefined)),
+    [item?.sourceKey, item?.vodId, profileId]
+  );
+  const collections = useLiveQuery(() => getProfileCollections(profileId), [profileId], []);
+  const allLibrary = useLiveQuery(() => getProfileLibrary(profileId), [profileId], []);
+  const allHistory = useLiveQuery(() => getProfileHistory(MAX_HISTORY, profileId), [profileId], []);
 
-  // 弹窗打开期间锁定背景滚动
+  useEffect(() => {
+    setPosterFailed(false);
+    setColMenuOpen(false);
+    setSpoilerRevealed(false);
+  }, [item?.pic, item?.vodId, store.imageProxyMode, store.customImageProxy]);
+
   useEffect(() => {
     if (!item) return;
     const prev = document.body.style.overflow;
@@ -105,10 +142,36 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
     return () => window.removeEventListener('keydown', handler);
   }, [item, onClose]);
 
+  const seriesNeighbors = useMemo(() => {
+    if (!item) return { all: [] };
+    const candidates = [
+      ...allLibrary.map((l) => ({
+        sourceKey: l.sourceKey,
+        vodId: l.vodId,
+        title: l.title,
+        pic: l.pic,
+        sourceUrl: l.sourceUrl,
+        year: l.year,
+      })),
+      ...allHistory.map((h) => ({
+        sourceKey: h.sourceKey,
+        vodId: h.vodId,
+        title: h.title,
+        pic: h.pic,
+        sourceUrl: h.sourceUrl,
+      })),
+    ];
+    return findSeriesNeighbors(item.name, candidates, item.vodId);
+  }, [item, allLibrary, allHistory]);
+
   if (!item) return null;
 
   const episodes = detail ? (reversed ? [...detail.episodes].reverse() : detail.episodes) : [];
   const info = detail?.videoInfo;
+  const directors = parsePeopleTags(info?.director);
+  const actors = parsePeopleTags(info?.actor);
+  const antiSpoilerEnabled = Boolean(libraryEntry?.status === 'watching' && (libraryEntry.antiSpoiler ?? true));
+  const watchedEp = libraryEntry?.watchedEpisode ?? 0;
 
   const play = (index: number) => {
     if (!detail || !detail.episodes[index]) return;
@@ -120,7 +183,6 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
         index,
         title: item.name,
         sourceUrl: item.sourceUrl,
-        episodeUrl: item.isPrivate ? detail.episodes[index] || item.directPlayUrl : undefined,
       })
     );
   };
@@ -132,20 +194,66 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
     else toast('复制失败，请检查浏览器权限', 'error');
   };
 
-  // 备注与卡片同源，同样归一化，避免同一部剧在两处显示不同文案
+  const handleToggleLibrary = async (status: LibraryStatus) => {
+    if (libraryEntry?.status === status) {
+      const removed = await removeLibraryEntry(item.sourceKey, item.vodId, profileId);
+      scheduleSync(profileId);
+      if (removed) {
+        toast(`已从片库移除「${item.name}」`, 'info', {
+          duration: 5000,
+          action: {
+            label: '撤销',
+            onClick: () => {
+              void restoreLibraryEntry(removed).then(() => scheduleSync(profileId));
+            },
+          },
+        });
+      }
+      return;
+    }
+
+    await upsertLibraryEntry({
+      profileId,
+      sourceKey: item.sourceKey,
+      sourceUrl: item.sourceUrl,
+      vodId: item.vodId,
+      title: item.name,
+      pic: info?.cover || item.pic,
+      typeName: info?.typeName || item.typeName,
+      year: info?.year || item.year,
+      area: info?.area || item.area,
+      director: info?.director,
+      actor: info?.actor,
+      desc: info?.desc,
+      status,
+      totalEpisodes: detail?.episodes.length ?? libraryEntry?.totalEpisodes ?? 1,
+      watchedEpisode: libraryEntry?.watchedEpisode ?? 0,
+      latestEpisode: detail?.episodes.length ?? libraryEntry?.latestEpisode ?? 1,
+    });
+    scheduleSync(profileId);
+    const label = STATUS_OPTIONS.find((s) => s.key === status)?.label || status;
+    toast(`已标记为「${label}」`, 'success');
+  };
+
+  const handleToggleAntiSpoiler = async () => {
+    if (!libraryEntry) return;
+    const next = !antiSpoilerEnabled;
+    await upsertLibraryEntry({ ...libraryEntry, antiSpoiler: next });
+    scheduleSync(profileId);
+    toast(next ? '已开启剧透防火墙' : '已关闭剧透防火墙', 'info');
+  };
+
+  const handleSearchPerson = (name: string) => {
+    onClose();
+    router.push(`/?s=${encodeURIComponent(name)}`);
+  };
+
   const remarks = formatRemarks(info?.remarks);
-  const metaRows = [
-    info?.typeName && ['类型', info.typeName],
-    info?.year && ['年份', info.year],
-    info?.area && ['地区', info.area],
-    info?.director && ['导演', info.director],
-    info?.actor && ['主演', info.actor],
-    remarks && ['备注', remarks],
-  ].filter(Boolean) as [string, string][];
+  const metaChips = [info?.typeName, info?.year, info?.area, remarks].filter(Boolean) as string[];
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-start justify-center sm:overflow-y-auto bg-black/80 sm:py-10 px-0 sm:px-4 animate-fade-in"
+      className="fixed inset-0 z-[60] flex items-end sm:items-start justify-center sm:overflow-y-auto bg-black/35 backdrop-blur-sm sm:py-10 px-0 sm:px-4 animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -153,76 +261,255 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
       <div
         ref={panelRef}
         tabIndex={-1}
-        // 手机：贴底全宽底部面板（顶部圆角 + 安全区）；平板/桌面：居中弹窗
-        className="bg-surface-raised rounded-t-2xl sm:rounded-xl w-full max-w-3xl shadow-2xl animate-slide-up outline-none max-h-[92dvh] sm:max-h-none flex flex-col"
+        className="bg-surface border border-line/80 rounded-t-2xl sm:rounded-2xl w-full max-w-3xl shadow-2xl animate-slide-up outline-none max-h-[92dvh] sm:max-h-none flex flex-col"
         role="dialog"
         aria-modal="true"
         aria-label={`${item.name} 详情`}
       >
         <div className="flex items-start justify-between gap-4 p-5 pb-3 border-b border-line shrink-0">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-content break-words">{item.name}</h2>
-            <span className="text-sm text-faint">{item.sourceName}</span>
+            <h2 className="font-display text-xl font-bold text-content break-words">{item.name}</h2>
+            <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-faint">
+              <span>{item.sourceName}</span>
+              {metaChips.map((chip) => (
+                <span key={chip} className="px-2 py-0.5 rounded-full bg-chip text-muted">
+                  {chip}
+                </span>
+              ))}
+            </div>
           </div>
           <button
-            className="p-1.5 rounded-md text-muted hover:text-content hover:bg-hover shrink-0"
+            className="p-1.5 rounded-full text-muted hover:text-content hover:bg-hover shrink-0"
             onClick={onClose}
             aria-label="关闭"
           >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
+            <Icon name="close" className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-5 pt-4 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))] sm:pb-5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
+        <div className="p-5 pt-4 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))] sm:pb-5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin space-y-5">
           {loading && <LoadingState label="正在获取剧集信息..." />}
 
           {!loading && error && <ErrorState message={error || '获取失败'} />}
 
           {!loading && !error && detail && (
             <>
-              <div className="flex gap-4 mb-4">
-                {item?.pic && !posterFailed && (
+              <div className="flex gap-4">
+                {(info?.cover || item.pic) && !posterFailed && (
                   <SmartImage
-                    url={item.pic}
+                    url={info?.cover || item.pic || ''}
                     mode={store.imageProxyMode}
                     customProxy={store.customImageProxy}
                     alt={item.name}
-                    // self-start 不能省：这一行是 flex（默认 align-items: stretch），
-                    // 少了它海报会被信息列的高度拉变形，aspect-[2/3] 让位给拉伸高度，
-                    // 手机与桌面同样中招（原实现的 self-center sm:self-start 就是干这个的）。
-                    className="w-20 sm:w-32 aspect-[2/3] object-cover rounded-lg bg-chip shrink-0 self-start"
+                    className="w-24 sm:w-32 aspect-[2/3] object-cover rounded-[12px] bg-chip shrink-0 self-start shadow-[0_6px_20px_rgba(17,19,21,0.08)]"
                     loading="eager"
                     onExhausted={() => setPosterFailed(true)}
                   />
                 )}
-                <div className="min-w-0 space-y-3">
-                  {metaRows.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
-                      {metaRows.map(([k, v]) => (
-                        <div key={k} className="truncate" title={`${k}: ${v}`}>
-                          <span className="text-faint">{k}:</span>{' '}
-                          <span className="text-content">{v}</span>
+                <div className="min-w-0 flex-1 space-y-3">
+                  {/* 片库状态一键切换 + 加入片单 */}
+                  <div className="flex flex-wrap items-center gap-1.5 relative">
+                    {STATUS_OPTIONS.map((opt) => {
+                      const active = libraryEntry?.status === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => void handleToggleLibrary(opt.key)}
+                          className={cn(
+                            'px-3 py-1 rounded-full text-xs font-medium transition-colors',
+                            active
+                              ? 'bg-accent text-on-accent'
+                              : 'bg-chip text-muted hover:text-content'
+                          )}
+                        >
+                          {active ? `✓ ${opt.label}` : opt.label}
+                        </button>
+                      );
+                    })}
+
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setColMenuOpen((v) => !v)}
+                        className="px-3 py-1 rounded-full text-xs font-medium bg-chip text-muted hover:text-content transition-colors"
+                      >
+                        + 加入片单
+                      </button>
+                      {colMenuOpen && (
+                        <div className="absolute left-0 top-full mt-1.5 w-56 rounded-2xl bg-surface-raised border border-line shadow-xl p-2.5 z-20 space-y-2">
+                          {collections.length > 0 && (
+                            <div className="max-h-36 overflow-y-auto space-y-1">
+                              {collections.map((col) => {
+                                const exists = col.items.some(
+                                  (x) => x.sourceKey === item.sourceKey && x.vodId === item.vodId
+                                );
+                                return (
+                                  <button
+                                    key={col.id}
+                                    type="button"
+                                    onClick={async () => {
+                                      await addItemToCollection(col.id, {
+                                        sourceKey: item.sourceKey,
+                                        sourceUrl: item.sourceUrl,
+                                        vodId: item.vodId,
+                                        title: item.name,
+                                        pic: info?.cover || item.pic,
+                                        typeName: info?.typeName || item.typeName,
+                                        year: info?.year || item.year,
+                                      });
+                                      scheduleSync(profileId);
+                                      setColMenuOpen(false);
+                                      toast(`已加入片单「${col.name}」`, 'success');
+                                    }}
+                                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-hover flex items-center justify-between"
+                                  >
+                                    <span className="truncate">{col.name}</span>
+                                    {exists && <span className="text-faint">已加入</span>}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                          <form
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              if (!newColName.trim()) return;
+                              const created = await createCollection(newColName, undefined, profileId);
+                              await addItemToCollection(created.id, {
+                                sourceKey: item.sourceKey,
+                                sourceUrl: item.sourceUrl,
+                                vodId: item.vodId,
+                                title: item.name,
+                                pic: info?.cover || item.pic,
+                                typeName: info?.typeName || item.typeName,
+                                year: info?.year || item.year,
+                              });
+                              scheduleSync(profileId);
+                              setNewColName('');
+                              setColMenuOpen(false);
+                              toast(`已创建片单「${created.name}」并加入`, 'success');
+                            }}
+                            className="flex items-center gap-1 pt-1 border-t border-line/70"
+                          >
+                            <input
+                              className="input flex-1 text-xs py-1"
+                              placeholder="新建片单..."
+                              value={newColName}
+                              onChange={(e) => setNewColName(e.target.value)}
+                            />
+                            <button type="submit" className="btn-primary btn-sm rounded-full !px-2.5">
+                              +
+                            </button>
+                          </form>
                         </div>
-                      ))}
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 导演 & 主演可点击标签 */}
+                  {(directors.length > 0 || actors.length > 0) && (
+                    <div className="space-y-1.5 text-xs">
+                      {directors.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-faint">导演</span>
+                          {directors.map((d) => (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => handleSearchPerson(d)}
+                              className="px-2 py-0.5 rounded-full bg-chip text-content hover:bg-hover transition-colors"
+                              title={`搜索导演「${d}」的作品`}
+                            >
+                              {d}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {actors.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-faint">主演</span>
+                          {actors.map((a) => (
+                            <button
+                              key={a}
+                              type="button"
+                              onClick={() => handleSearchPerson(a)}
+                              className="px-2 py-0.5 rounded-full bg-chip text-content hover:bg-hover transition-colors"
+                              title={`搜索演员「${a}」的作品`}
+                            >
+                              {a}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
+
+                  {/* 简介（支持剧透防火墙轻度模糊） */}
                   {info?.desc && (
-                    <p className="text-sm text-muted leading-relaxed line-clamp-3">{info.desc}</p>
+                    <p
+                      onClick={() => antiSpoilerEnabled && setSpoilerRevealed((v) => !v)}
+                      className={cn(
+                        'text-sm text-muted leading-relaxed line-clamp-3 transition-all',
+                        antiSpoilerEnabled &&
+                          !spoilerRevealed &&
+                          'blur-[3px] hover:blur-none cursor-pointer select-none'
+                      )}
+                      title={antiSpoilerEnabled && !spoilerRevealed ? '剧透防火墙已开启：悬停或点击显露简介' : undefined}
+                    >
+                      {info.desc}
+                    </p>
                   )}
                 </div>
               </div>
 
+              {/* 同系列宇宙串联 */}
+              {(seriesNeighbors.prev || seriesNeighbors.next) && (
+                <div className="rounded-2xl bg-chip/60 border border-line/70 p-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted">同系列串联</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {seriesNeighbors.prev && (
+                      <Link
+                        href={buildWatchUrl({
+                          sourceKey: seriesNeighbors.prev.sourceKey,
+                          sourceUrl: seriesNeighbors.prev.sourceUrl,
+                          vodId: seriesNeighbors.prev.vodId,
+                          index: 0,
+                          title: seriesNeighbors.prev.title,
+                        })}
+                        onClick={onClose}
+                        className="btn-ghost btn-sm rounded-full text-xs"
+                      >
+                        ← 上一部：{seriesNeighbors.prev.title}
+                      </Link>
+                    )}
+                    {seriesNeighbors.next && (
+                      <Link
+                        href={buildWatchUrl({
+                          sourceKey: seriesNeighbors.next.sourceKey,
+                          sourceUrl: seriesNeighbors.next.sourceUrl,
+                          vodId: seriesNeighbors.next.vodId,
+                          index: 0,
+                          title: seriesNeighbors.next.title,
+                        })}
+                        onClick={onClose}
+                        className="btn-primary btn-sm rounded-full text-xs"
+                      >
+                        下一部：{seriesNeighbors.next.title} →
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {episodes.length > 0 ? (
-                <>
+                <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2">
                       <button
-                        className="btn-ghost btn-sm"
+                        className="btn-ghost btn-sm rounded-full"
                         onClick={() => setReversed((v) => !v)}
                         aria-label={reversed ? '切换为正序排列' : '切换为倒序排列'}
-                        title="调整剧集列表的排列顺序"
                       >
                         <Icon
                           name="arrowDown"
@@ -230,19 +517,38 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                         />
                         {reversed ? '正序排列' : '倒序排列'}
                       </button>
-                      <span className="text-sm text-faint">共 {episodes.length} 集</span>
+                      <span className="text-sm text-faint tabular-nums">共 {episodes.length} 集</span>
+                      {libraryEntry?.status === 'watching' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleAntiSpoiler()}
+                          className={cn(
+                            'px-2.5 py-1 rounded-full text-xs transition-colors',
+                            antiSpoilerEnabled
+                              ? 'bg-accent text-on-accent'
+                              : 'bg-chip text-muted hover:text-content'
+                          )}
+                          title="开启后轻度模糊未看集数"
+                        >
+                          {antiSpoilerEnabled ? '防剧透已开' : '防剧透已关'}
+                        </button>
+                      )}
                     </div>
-                    <button className="btn-primary btn-sm" onClick={copyLinks}>
+                    <button className="btn-primary btn-sm rounded-full" onClick={copyLinks}>
                       复制链接
                     </button>
                   </div>
-                  <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-7 gap-2 max-h-[40vh] overflow-y-auto scrollbar-thin pr-1">
+                  <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-7 gap-2 max-h-[36vh] overflow-y-auto scrollbar-thin pr-1">
                     {episodes.map((_, i) => {
                       const realIndex = reversed ? detail.episodes.length - 1 - i : i;
+                      const blurred = isEpisodeSpoilerProtected(realIndex, watchedEp, antiSpoilerEnabled);
                       return (
                         <button
                           key={realIndex}
-                          className="btn-ghost btn-sm !px-1 text-center"
+                          className={cn(
+                            'btn-ghost btn-sm !px-1 text-center tabular-nums transition-all',
+                            blurred && 'blur-[2.5px] hover:blur-none focus-visible:blur-none'
+                          )}
                           onClick={() => play(realIndex)}
                         >
                           {realIndex + 1}
@@ -250,7 +556,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                       );
                     })}
                   </div>
-                </>
+                </div>
               ) : (
                 <EmptyState
                   icon="alert"
