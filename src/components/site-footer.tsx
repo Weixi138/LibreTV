@@ -90,7 +90,7 @@ export function SiteFooter() {
   const { version } = useAuth();
   const upstreamUpdate = useUpstreamUpdate(version);
   return (
-    <footer className="border-t border-line py-4">
+    <footer className="border-t border-line/60 py-8">
       <p className="text-center text-xs text-faint">
         <a
           href="https://github.com/LibreSpark/LibreTV"

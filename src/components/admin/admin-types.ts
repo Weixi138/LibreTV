@@ -1,0 +1,100 @@
+'use client';
+
+import type {
+  AdminLiveSource,
+  AdminVodSource,
+  AiPolicy,
+  AiUsageState,
+  AuthMode,
+  DanmakuConfig,
+  FeedbackItem,
+  ProxyConfig,
+  PublicAiRelay,
+  PublicUser,
+} from '@/lib/server-store';
+import type { DeviceSessionInfo } from '@/lib/types';
+
+export type AdminTab = 'overview' | 'sources' | 'ai' | 'danmaku' | 'users' | 'system';
+
+export interface OverviewData {
+  sources: {
+    total: number;
+    online: number;
+    vodTotal: number;
+    vodEnabled: number;
+    liveTotal: number;
+    liveEnabled: number;
+    avgLatencyMs: number | null;
+  };
+  ai: {
+    totalRelays: number;
+    onlineRelays: number;
+    todayCalls: number;
+    todayTokens: number;
+    relays: PublicAiRelay[];
+    policy: AiPolicy;
+  };
+  danmaku: {
+    totalProviders: number;
+    enabledProviders: number;
+    providerNames: string[];
+    blockedWordsCount: number;
+    adBlacklistCount: number;
+  };
+  users: {
+    authMode: AuthMode;
+    totalUsers: number;
+    activeSessions: number;
+    pendingFeedback: number;
+  };
+  previewVodSources: AdminVodSource[];
+  previewLiveSources: AdminLiveSource[];
+}
+
+export interface SourcesData {
+  sourcesConfigured: boolean;
+  liveSourcesConfigured: boolean;
+  sources: AdminVodSource[];
+  liveSources: AdminLiveSource[];
+}
+
+export interface AiPoolData {
+  relays: PublicAiRelay[];
+  policy: AiPolicy;
+  usage: AiUsageState;
+}
+
+export interface UsersData {
+  authMode: AuthMode;
+  users: PublicUser[];
+  sessions: DeviceSessionInfo[];
+}
+
+export interface DanmakuData {
+  danmakuConfig: DanmakuConfig;
+  adBlacklist: string[];
+}
+
+export interface SystemData {
+  proxyConfig: ProxyConfig;
+  envProxy: string;
+  envNoProxy: string;
+  envHasPassword: boolean;
+}
+
+export type { FeedbackItem };
+
+export async function adminJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (!res.ok) {
+    let msg = `请求失败 (${res.status})`;
+    try {
+      const err = (await res.json()) as { error?: string };
+      if (err?.error) msg = err.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  return (await res.json()) as T;
+}

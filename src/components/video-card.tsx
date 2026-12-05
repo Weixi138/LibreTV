@@ -173,7 +173,7 @@ export function AggregatedCard({
             />
             <div className="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent" />
             {multi && (
-              <span className="absolute top-1.5 left-1.5 tag bg-black/70 text-accent font-medium">
+              <span className="absolute top-1.5 left-1.5 tag bg-black/75 text-white font-medium">
                 {group.items.length} 源
               </span>
             )}
@@ -184,7 +184,7 @@ export function AggregatedCard({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 4v16m10-16v16M3 6a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm8 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6z" />
             </svg>
             {multi && (
-              <span className="absolute top-1.5 left-1.5 tag bg-black/70 text-accent font-medium">
+              <span className="absolute top-1.5 left-1.5 tag bg-black/75 text-white font-medium">
                 {group.items.length} 源
               </span>
             )}
@@ -197,9 +197,9 @@ export function AggregatedCard({
               {group.name}
             </h3>
             <div className="flex flex-wrap gap-1 mb-1.5">
-              {group.typeName && <span className="tag bg-accent/15 text-accent">{group.typeName}</span>}
-              {group.year && <span className="tag bg-purple-500/15 text-purple-600 dark:text-purple-300">{group.year}</span>}
-              {adult && <span className="tag bg-pink-500/15 text-pink-600 dark:text-pink-400">(18+)</span>}
+              {group.typeName && <span className="tag bg-chip text-content font-medium">{group.typeName}</span>}
+              {group.year && <span className="tag bg-chip text-muted tabular-nums">{group.year}</span>}
+              {adult && <span className="tag bg-danger/10 text-danger">(18+)</span>}
               {/* 单源卡片没有展开列表，画质只能在这里露出；失败态可点重试 */}
               {singleKey && (
                 <QualityBadge
@@ -379,8 +379,8 @@ export function VideoCard({ item, onClick }: { item: SearchResultItem; onClick: 
               {item.name}
             </h3>
             <div className="flex flex-wrap gap-1 mb-1.5">
-              {item.typeName && <span className="tag bg-accent/15 text-accent">{item.typeName}</span>}
-              {item.year && <span className="tag bg-purple-500/15 text-purple-600 dark:text-purple-300">{item.year}</span>}
+              {item.typeName && <span className="tag bg-chip text-content font-medium">{item.typeName}</span>}
+              {item.year && <span className="tag bg-chip text-muted tabular-nums">{item.year}</span>}
             </div>
             <p className="text-xs text-muted line-clamp-2 mb-2">{formatRemarks(item.remarks) || '暂无介绍'}</p>
           </div>
@@ -393,7 +393,7 @@ export function VideoCard({ item, onClick }: { item: SearchResultItem; onClick: 
   );
 }
 
-/** 豆瓣推荐卡片（无来源徽章，点击直接搜索） */
+/** 豆瓣推荐卡片（v5 画廊风格：无外框、无星标贴纸、图下左片名右琥珀金评分） */
 export function DoubanCard({ item, onClick }: { item: { title: string; cover: string; rating?: string }; onClick: () => void }) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
@@ -402,7 +402,7 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
 
   return (
     <div
-      className="card cursor-pointer hover:scale-[1.03] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+      className="group cursor-pointer focus-visible:outline-none"
       role="button"
       tabIndex={0}
       onClick={onClick}
@@ -414,7 +414,7 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
         }
       }}
     >
-      <div className="relative aspect-[2/3] bg-chip">
+      <div className="relative aspect-[2/3] rounded-[12px] overflow-hidden bg-chip shadow-[0_6px_20px_rgba(17,19,21,0.07)] transition-all duration-300 group-hover:-translate-y-0.5 group-hover:shadow-[0_12px_28px_rgba(17,19,21,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-accent/40">
         {item.cover && !imgFailed ? (
           <SmartImage
             url={item.cover}
@@ -431,16 +431,14 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
             </svg>
           </div>
         )}
-        {item.rating && (
-          <span className={cn('absolute top-1.5 right-1.5 tag bg-black/70 text-rating font-medium')}>
-            ★ {item.rating}
-          </span>
-        )}
       </div>
-      <div className="p-2">
-        <div className="text-xs font-medium text-content truncate" title={item.title}>
+      <div className="mt-2.5 flex items-baseline justify-between gap-2 px-0.5">
+        <div className="text-sm font-medium text-content truncate" title={item.title}>
           {item.title}
         </div>
+        {item.rating && (
+          <span className="text-sm font-medium text-rating tabular-nums shrink-0">{item.rating}</span>
+        )}
       </div>
     </div>
   );

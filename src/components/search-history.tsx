@@ -120,12 +120,8 @@ export function useSearchHistory(input: string) {
 }
 
 /**
- * 最近搜索浮层：紧贴输入框下方，与输入框「拼成同一个面板」。
- * - 不留间隙、不画上边框、上角为直角：上圆角与上边框由输入框容器补齐，
- *   因此接缝处既不会出现缝隙，也不会出现双线；
- * - 外框取 accent 色，与输入框的聚焦边框同色，避免拼接处「上半蓝、下半灰」断色；
- * - 左右内边距与输入框文字（pl-4）对齐，使下拉文字与输入内容在同一条竖线上；
- * - 作为浮层不占文档流，出现/消失不会引起下方内容跳动。
+ * 最近搜索浮层：独立悬浮圆角面板，与搜索框留 8px 间距（mt-2）。
+ * 作为浮层不占文档流，出现/消失不会引起下方内容跳动。
  */
 export function SearchHistoryDropdown({
   id,
@@ -146,8 +142,8 @@ export function SearchHistoryDropdown({
   return (
     <div
       className={cn(
-        'absolute left-0 right-0 top-full z-40 overflow-hidden text-left',
-        'rounded-b-xl border-x border-b border-accent bg-surface-raised shadow-2xl animate-fade-in'
+        'absolute left-0 right-0 top-full mt-2 z-50 overflow-hidden text-left',
+        'rounded-2xl border border-line bg-surface-raised/95 backdrop-blur-xl shadow-[0_16px_40px_rgba(17,19,21,0.12)] animate-fade-in'
       )}
     >
       <div className="flex items-center justify-between pl-4 pr-2 py-2 border-b border-line">

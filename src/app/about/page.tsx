@@ -19,11 +19,12 @@ export default function AboutPage() {
         <section>
           <h2 className="text-base font-semibold text-content mb-2.5">快捷键</h2>
           <ul className="text-sm text-muted space-y-1.5 list-disc list-inside">
-            <li><code className="text-accent">空格</code> 播放 / 暂停</li>
-            <li><code className="text-accent">←</code> / <code className="text-accent">→</code> 快退 / 快进 5 秒</li>
-            <li><code className="text-accent">↑</code> / <code className="text-accent">↓</code> 音量调节</li>
-            <li><code className="text-accent">F</code> 切换全屏</li>
-            <li><code className="text-accent">Alt + ←/→</code> 上一集 / 下一集</li>
+            <li><code className="text-content font-medium">⌘K</code> / <code className="text-content font-medium">Ctrl + K</code> 快速搜索</li>
+            <li><code className="text-content font-medium">空格</code> 播放 / 暂停</li>
+            <li><code className="text-content font-medium">←</code> / <code className="text-content font-medium">→</code> 快退 / 快进 5 秒</li>
+            <li><code className="text-content font-medium">↑</code> / <code className="text-content font-medium">↓</code> 音量调节</li>
+            <li><code className="text-content font-medium">F</code> 切换全屏</li>
+            <li><code className="text-content font-medium">Alt + ←/→</code> 上一集 / 下一集</li>
             <li>移动端长按视频可 3 倍速播放</li>
           </ul>
         </section>

@@ -1,4 +1,5 @@
 import type { SearchResultItem, VideoDetail } from './types';
+import { toSimplifiedChinese } from './title-normalize';
 
 /**
  * Apple CMS（苹果CMS）资源站响应解析
@@ -40,6 +41,7 @@ export function parseSearchList(
       year: typeof vod.vod_year === 'string' ? vod.vod_year : undefined,
       area: typeof vod.vod_area === 'string' ? vod.vod_area : undefined,
       remarks: typeof vod.vod_remarks === 'string' ? vod.vod_remarks : undefined,
+      updatedAt: typeof vod.vod_time === 'string' ? vod.vod_time : undefined,
       sourceUrl: source.url,
       isAdult: source.isAdult,
     };
@@ -172,7 +174,7 @@ export function filterAdultResults<T extends { typeName?: string }>(items: T[], 
  * 用于跨标点差异匹配（源站存「摔跤吧!爸爸」而用户搜「摔跤吧！爸爸」）。
  */
 export function normalizeTitle(s: string): string {
-  return s.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+  return toSimplifiedChinese(s).toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
 }
 
 /**

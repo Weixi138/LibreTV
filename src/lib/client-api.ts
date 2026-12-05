@@ -1,6 +1,6 @@
 'use client';
 
-import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult } from './types';
+import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, AuthUserInfo, DeviceSessionInfo, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult } from './types';
 
 /**
  * 客户端 API 封装。401 时触发全局事件打开登录框，
@@ -109,10 +109,43 @@ export const api = {
   status: () => request<AuthStatusResponse>('/api/status'),
 
   login: (password: string) =>
-    request<{ success: boolean }>('/api/auth', {
+    request<{ success: boolean; user?: AuthUserInfo }>('/api/auth', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password }),
+    }),
+
+  loginWithOptions: (payload: {
+    mode?: 'single' | 'multi';
+    username?: string;
+    password: string;
+    remember?: boolean;
+  }) =>
+    request<{ success: boolean; user?: AuthUserInfo }>('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  sessions: () => request<{ sessions: DeviceSessionInfo[] }>('/api/auth/sessions'),
+
+  revokeSession: (sessionId: string) =>
+    request<{ success: boolean }>('/api/auth/sessions', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId }),
+    }),
+
+  submitFeedback: (payload: {
+    type: 'request' | 'repair';
+    title: string;
+    detail: string;
+    sourceKey?: string;
+  }) =>
+    request<{ success: boolean }>('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     }),
 
   logout: () => request<{ success: boolean }>('/api/auth', { method: 'DELETE' }),

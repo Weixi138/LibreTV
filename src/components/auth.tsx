@@ -1,16 +1,18 @@
 'use client';
 
+import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, onUnauthorized, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { applyEnvPresets } from '@/lib/subscription-sync';
-import type { AuthStatusResponse } from '@/lib/types';
+import type { AuthStatusResponse, AuthUserInfo } from '@/lib/types';
 import { useToast } from './toast';
+import { cn } from '@/lib/utils';
 
 /**
  * 认证上下文：
- * - 页面加载时查询 /api/status 判断会话有效性；
- * - 任何 API 返回 401/503 时全局打开登录框（客户端 API 层统一触发，不再散落检查）。
+ * - 页面加载时查询 /api/status 判断会话有效性、用户角色与站点模式；
+ * - 任何 API 返回 401/503 时全局打开登录框。
  */
 
 type SetupRequired = boolean;
@@ -22,8 +24,13 @@ interface AuthContextValue {
   setupRequired: SetupRequired;
   /** /api/status 返回的应用版本（构建时从 package.json 注入） */
   version: string | null;
+  authMode: 'single' | 'multi';
+  user: AuthUserInfo | null;
+  aiConfigured: boolean;
+  allowMemberOwnKey: boolean;
   openLogin: () => void;
   logout: () => Promise<void>;
+  refreshStatus: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -31,8 +38,13 @@ const AuthContext = createContext<AuthContextValue>({
   verified: false,
   setupRequired: false,
   version: null,
+  authMode: 'single',
+  user: null,
+  aiConfigured: false,
+  allowMemberOwnKey: true,
   openLogin: () => {},
   logout: async () => {},
+  refreshStatus: async () => {},
 });
 
 export function useAuth(): AuthContextValue {
@@ -44,20 +56,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [verified, setVerified] = useState(false);
   const [setupRequired, setSetupRequired] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'single' | 'multi'>('single');
+  const [user, setUser] = useState<AuthUserInfo | null>(null);
+  const [aiConfigured, setAiConfigured] = useState(false);
+  const [allowMemberOwnKey, setAllowMemberOwnKey] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  // 与 Providers 共用同一 query key 与缓存，避免 /api/status 被请求两次
+  const applyStatus = useCallback((s: AuthStatusResponse) => {
+    setVerified(s.verified);
+    setSetupRequired(!s.passwordRequired);
+    setVersion(s.version);
+    setAuthMode(s.authMode === 'multi' ? 'multi' : 'single');
+    setUser(s.user ?? null);
+    setAiConfigured(Boolean(s.aiConfigured));
+    setAllowMemberOwnKey(s.allowMemberOwnKey !== false);
+  }, []);
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const s = await queryClient.fetchQuery<AuthStatusResponse>({
+        queryKey: STATUS_QUERY_KEY,
+        queryFn: () => api.status(),
+        staleTime: 0,
+      });
+      applyStatus(s);
+    } catch {
+      // 忽略刷新失败
+    }
+  }, [queryClient, applyStatus]);
+
   useEffect(() => {
     let cancelled = false;
     queryClient
       .fetchQuery({ queryKey: STATUS_QUERY_KEY, queryFn: () => api.status() })
       .then((s) => {
         if (cancelled) return;
-        setVerified(s.verified);
-        setSetupRequired(!s.passwordRequired);
-        setVersion(s.version);
+        applyStatus(s);
         setChecked(true);
       })
       .catch(() => {
@@ -66,7 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [queryClient]);
+  }, [queryClient, applyStatus]);
 
   useEffect(
     () =>
@@ -74,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const setup = (event as CustomEvent).detail === 'setup';
         setSetupRequired(setup);
         setVerified(false);
+        setUser(null);
         setModalOpen(true);
       }),
     []
@@ -86,40 +123,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await api.logout();
     } finally {
       setVerified(false);
+      setUser(null);
+      queryClient.invalidateQueries({ queryKey: STATUS_QUERY_KEY });
       toast('已退出登录', 'info');
-    }
-  }, [toast]);
-
-  const handleLoginSuccess = useCallback(async () => {
-    setVerified(true);
-    setSetupRequired(false);
-    setModalOpen(false);
-    // 登录前以 401 失败的查询（如豆瓣推荐）需要重新拉取
-    queryClient.invalidateQueries();
-    toast('验证成功', 'success');
-    // 预置订阅（DEFAULT_SUBSCRIPTIONS）的首屏同步发生在登录之前，会 401 静默失败，
-    // 这里用缓存中的 /api/status 补跑一次（缓存缺失时回落为一次请求）
-    try {
-      const cached = queryClient.getQueryData<AuthStatusResponse>(STATUS_QUERY_KEY);
-      const status =
-        cached ??
-        (await queryClient.fetchQuery<AuthStatusResponse>({
-          queryKey: STATUS_QUERY_KEY,
-          queryFn: () => api.status(),
-          staleTime: 0,
-        }));
-      if (status) await applyEnvPresets(status, { verified: true });
-    } catch {
-      // 补拉预置数据失败不影响登录后的正常使用
     }
   }, [toast, queryClient]);
 
+  const handleLoginSuccess = useCallback(
+    async (loggedInUser?: AuthUserInfo) => {
+      setVerified(true);
+      setSetupRequired(false);
+      if (loggedInUser) setUser(loggedInUser);
+      setModalOpen(false);
+      queryClient.invalidateQueries();
+      toast('欢迎回到放映室', 'success');
+      try {
+        const status = await queryClient.fetchQuery<AuthStatusResponse>({
+          queryKey: STATUS_QUERY_KEY,
+          queryFn: () => api.status(),
+          staleTime: 0,
+        });
+        if (status) {
+          applyStatus(status);
+          await applyEnvPresets(status, { verified: true });
+        }
+      } catch {
+        // 补拉预置数据失败不影响登录后的正常使用
+      }
+    },
+    [toast, queryClient, applyStatus]
+  );
+
   return (
-    <AuthContext.Provider value={{ checked, verified, setupRequired, version, openLogin, logout }}>
+    <AuthContext.Provider
+      value={{
+        checked,
+        verified,
+        setupRequired,
+        version,
+        authMode,
+        user,
+        aiConfigured,
+        allowMemberOwnKey,
+        openLogin,
+        logout,
+        refreshStatus,
+      }}
+    >
       {children}
       {modalOpen && (
         <LoginModal
           setupRequired={setupRequired}
+          defaultMode={authMode}
           onSuccess={handleLoginSuccess}
           onClose={() => setModalOpen(false)}
         />
@@ -130,13 +185,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 function LoginModal({
   setupRequired,
+  defaultMode,
   onSuccess,
   onClose,
 }: {
   setupRequired: boolean;
-  onSuccess: () => void;
+  defaultMode: 'single' | 'multi';
+  onSuccess: (user?: AuthUserInfo) => void;
   onClose: () => void;
 }) {
+  const [mode, setMode] = useState<'single' | 'multi'>(defaultMode);
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -144,7 +203,7 @@ function LoginModal({
 
   useEffect(() => {
     inputRef.current?.focus();
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -156,14 +215,23 @@ function LoginModal({
 
   const submit = async () => {
     if (!password.trim() || loading) return;
+    if (mode === 'multi' && !username.trim()) {
+      setError('请输入账号名');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
-      await api.login(password);
-      onSuccess();
+      const res = await api.loginWithOptions({
+        mode,
+        username: mode === 'multi' ? username.trim() : undefined,
+        password,
+        remember: true,
+      });
+      onSuccess(res.user);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '验证失败';
-      setError(msg === '需要登录' ? '密码错误' : msg);
+      setError(msg === '需要登录' ? '密码或账号错误' : msg);
       setPassword('');
       inputRef.current?.focus();
     } finally {
@@ -173,13 +241,13 @@ function LoginModal({
 
   return (
     <div
-      className="fixed inset-0 z-[95] flex items-center justify-center bg-black/80 animate-fade-in"
+      className="fixed inset-0 z-[95] flex items-center justify-center bg-black/35 backdrop-blur-sm animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="bg-surface-raised rounded-xl p-6 w-full max-w-sm mx-4 shadow-2xl"
+        className="bg-surface rounded-2xl border border-line p-7 w-full max-w-sm mx-4 shadow-[0_24px_60px_rgba(17,19,21,0.14)]"
         role="dialog"
         aria-modal="true"
         aria-label={setupRequired ? '需要配置密码' : '访问验证'}
@@ -194,14 +262,64 @@ function LoginModal({
           </>
         ) : (
           <>
-            <h2 className="text-lg font-semibold text-content mb-1">访问验证</h2>
-            <p className="text-sm text-muted mb-4">请输入密码继续访问</p>
+            <div className="flex items-center justify-between mb-1">
+              <h2 className="text-lg font-semibold text-content">访问验证</h2>
+              <Link
+                href="/login"
+                onClick={onClose}
+                className="text-xs text-muted hover:text-content transition-colors"
+              >
+                前往独立登录页 →
+              </Link>
+            </div>
+            <p className="text-sm text-muted mb-4">私人影院 · 登录后自动同步片库与进度</p>
+
+            <div className="grid grid-cols-2 p-1 rounded-full bg-chip mb-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('multi');
+                  setError('');
+                }}
+                className={cn(
+                  'py-1.5 text-xs font-medium rounded-full transition-colors',
+                  mode === 'multi' ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
+                )}
+              >
+                账号登录
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('single');
+                  setError('');
+                }}
+                className={cn(
+                  'py-1.5 text-xs font-medium rounded-full transition-colors',
+                  mode === 'single' ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
+                )}
+              >
+                单密码模式
+              </button>
+            </div>
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 submit();
               }}
+              className="space-y-3"
             >
+              {mode === 'multi' && (
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="input w-full"
+                  placeholder="账号名（如 admin）"
+                  autoComplete="username"
+                />
+              )}
               <input
                 ref={inputRef}
                 type="password"
@@ -211,9 +329,9 @@ function LoginModal({
                 placeholder="密码"
                 autoComplete="current-password"
               />
-              {error && <p className="mt-2 text-sm text-danger">{error}</p>}
-              <button type="submit" className="btn-primary w-full mt-4" disabled={loading || !password.trim()}>
-                {loading ? '验证中...' : '进入'}
+              {error && <p className="text-sm text-danger">{error}</p>}
+              <button type="submit" className="btn-primary w-full py-2.5" disabled={loading || !password.trim()}>
+                {loading ? '验证中...' : '进入放映室'}
               </button>
             </form>
           </>

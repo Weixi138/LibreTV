@@ -2,13 +2,26 @@ import type { Config } from 'tailwindcss';
 
 /**
  * 语义化颜色 token：全部通过 CSS 变量驱动，支持亮暗主题切换。
- * 深色主题默认启用，沿用旧版 LibreTV（backup-2025）赛博配色并整体调深一档（#0b101a 页面 / #141c29 面板 / #0d141f 卡片 / #00ccff 霓虹蓝主色）。
+ * v5 设计体系（Luminous Gallery & Floating Glass）：默认浅色珍珠白画廊（#F8F9FB / #FFFFFF / 深墨黑主操作 #111315），配套哑光放映厅深灰暗色主题（#141518）。
  */
 const config: Config = {
   darkMode: 'class',
   content: ['./src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      fontFamily: {
+        display: ['"Noto Serif SC"', '"Songti SC"', '"Source Han Serif SC"', '"STSong"', 'serif'],
+        sans: [
+          '-apple-system',
+          'BlinkMacSystemFont',
+          '"SF Pro Text"',
+          '"PingFang SC"',
+          '"Noto Sans SC"',
+          '"Hiragino Sans GB"',
+          '"Microsoft YaHei"',
+          'sans-serif',
+        ],
+      },
       colors: {
         page: 'rgb(var(--c-page) / <alpha-value>)',
         surface: {

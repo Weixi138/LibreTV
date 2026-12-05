@@ -23,6 +23,14 @@ export interface SearchResultItem {
   /** 自定义源的 API 地址，详情请求需要 */
   sourceUrl?: string;
   isAdult?: boolean;
+  /** 是否来自私有 NAS / Alist / WebDAV 私人源 */
+  isPrivate?: boolean;
+  /** 从文件名/标签推断的画质提示 */
+  qualityHint?: string;
+  /** 更新时间（ISO 或时间戳字符串） */
+  updatedAt?: string;
+  /** 私有源直链播放地址（跳过 CMS 详情抓取） */
+  directPlayUrl?: string;
 }
 
 export interface VideoInfo {
@@ -124,17 +132,52 @@ export interface BangumiCalendarResponse {
   days: BangumiCalendarDay[];
 }
 
+export interface AuthUserInfo {
+  id: string;
+  username: string;
+  displayName: string;
+  role: 'admin' | 'member';
+  teenMode: boolean;
+}
+
+export interface DeviceSessionInfo {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  role: 'admin' | 'member';
+  deviceName: string;
+  ip: string;
+  createdAt: number;
+  lastActiveAt: number;
+  expiresAt: number;
+  isCurrent: boolean;
+  isOwn: boolean;
+}
+
 export interface AuthStatusResponse {
-  /** 服务器是否配置了 PASSWORD */
+  /** 服务器是否配置了 PASSWORD 或多账号 */
   passwordRequired: boolean;
   /** 当前会话是否已验证 */
   verified: boolean;
   version: string;
-  /** 部署者通过 DEFAULT_SOURCES 环境变量预置的采集站（未配置时为空数组） */
+  /** 认证模式：single（单密码 .env 兼容）/ multi（多账户） */
+  authMode?: 'single' | 'multi';
+  /** 当前登录用户信息 */
+  user?: AuthUserInfo | null;
+  /** 服务端是否已配置可用 AI 中转站 */
+  aiConfigured?: boolean;
+  /** 是否允许普通成员自带个人 API Key */
+  allowMemberOwnKey?: boolean;
+  /** 广告域名黑名单 */
+  adBlacklist?: string[];
+  /** 部署者通过 DEFAULT_SOURCES 环境变量或后台预置的采集站（未配置时为空数组） */
   defaultSources: SourceConfig[];
-  /** 部署者通过 DEFAULT_LIVE_SOURCES 环境变量预置的直播源（未配置时为空数组） */
+  /** 管理员配置的私有 NAS/Alist/WebDAV 私人源（仅下发脱敏元数据，凭据永不下发前端） */
+  privateSources?: { key: string; name: string; type: 'alist' | 'webdav'; enabled: boolean }[];
+  /** 部署者通过 DEFAULT_LIVE_SOURCES 环境变量或后台预置的直播源（未配置时为空数组） */
   defaultLiveSources: LiveSourceConfig[];
-  /** 部署者通过 DEFAULT_SUBSCRIPTIONS 环境变量预置的 SourceList 订阅链接（未配置时为空数组） */
+  /** 部署者通过 DEFAULT_SUBSCRIPTIONS 环境变量或后台预置的 SourceList 订阅链接（未配置时为空数组） */
   defaultSubscriptions: { url: string; name?: string; refreshDays?: number }[];
   /** 部署者通过 DEFAULT_RECOMMEND_SOURCE 环境变量指定的首页推荐数据源默认值（未配置时为 null） */
   defaultRecommendSource: 'douban' | 'bangumi' | 'hot-list' | null;
