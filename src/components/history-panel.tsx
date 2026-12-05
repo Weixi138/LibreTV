@@ -9,13 +9,14 @@ import { EmptyState, LoadingState } from './states';
 import { Icon } from './icon';
 import { SmartImage } from './smart-image';
 import {
-  db,
   clearAllHistory,
+  getProfileHistory,
   removeHistory,
   upsertHistory,
   MAX_HISTORY,
   type HistoryEntry,
 } from '@/lib/db';
+import { useAuth } from './auth';
 import { buildWatchUrl, cn, formatRelativeTime, formatTime } from '@/lib/utils';
 import { useToast } from './toast';
 import { resolveSource, useAppStore } from '@/lib/store';
@@ -30,10 +31,12 @@ import { resolveSource, useAppStore } from '@/lib/store';
 const VISIBLE_LIMIT = 50;
 
 export function HistoryPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { user } = useAuth();
+  const profileId = user?.id || 'single-admin';
   // 全量读取（上限即 DB 淘汰上限）：默认只渲染最近若干条，搜索时覆盖更早的记录
   const history = useLiveQuery(
-    () => db.history.orderBy('timestamp').reverse().limit(MAX_HISTORY).toArray(),
-    [open]
+    () => getProfileHistory(MAX_HISTORY, profileId),
+    [open, profileId]
   );
   const { toast } = useToast();
   const [confirmClear, setConfirmClear] = useState(false);

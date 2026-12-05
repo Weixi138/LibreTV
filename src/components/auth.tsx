@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, onUnauthorized, STATUS_QUERY_KEY } from '@/lib/client-api';
+import { setActiveProfileId } from '@/lib/db';
 import { applyEnvPresets } from '@/lib/subscription-sync';
 import type { AuthStatusResponse, AuthUserInfo } from '@/lib/types';
 import { useToast } from './toast';
@@ -70,6 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setVersion(s.version);
     setAuthMode(s.authMode === 'multi' ? 'multi' : 'single');
     setUser(s.user ?? null);
+    setActiveProfileId(s.user?.id);
     setAiConfigured(Boolean(s.aiConfigured));
     setAllowMemberOwnKey(s.allowMemberOwnKey !== false);
   }, []);

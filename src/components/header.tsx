@@ -10,9 +10,22 @@ import { requestShowDownloadManager } from './download-manager';
 import { Icon, type IconName } from './icon';
 import { SearchHistoryDropdown, useSearchHistory } from './search-history';
 import { UserMenu } from './user-menu';
+import { openCommandPalette } from './command-palette';
 import { cn } from '@/lib/utils';
 
-/** 顶部居中悬浮液态玻璃导航栏（v5）：Logo、主导航、内嵌 ⌘K 搜索胶囊、工具图标 */
+const NAV_ITEMS: Array<{ href: string; label: string; icon: IconName }> = [
+  { href: '/', label: '发现', icon: 'home' },
+  { href: '/discover', label: '分类', icon: 'filter' },
+  { href: '/shorts', label: '短剧', icon: 'playSolid' },
+  { href: '/library', label: '片库', icon: 'clock' },
+  { href: '/live', label: '直播', icon: 'bolt' },
+];
+
+/**
+ * 全端悬浮液态玻璃导航栏（v5）：
+ * - PC / 平板：顶部居中悬浮液态玻璃胶囊（发现 / 分类 / 短剧 / 片库 / 直播 + 竖线 + 搜索胶囊 ⌘K + 工具图标）
+ * - 手机端：顶部紧凑悬浮胶囊 + 底部悬浮主导航 Dock（safe-area-inset-bottom）
+ */
 export function Header({
   showSearch = true,
   initialQuery,
@@ -27,7 +40,6 @@ export function Header({
   const pathname = usePathname();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState(initialQuery ?? '');
   const [isMac, setIsMac] = useState(false);
   const desktopInputRef = useRef<HTMLInputElement>(null);
@@ -45,28 +57,22 @@ export function Header({
     setIsMac(/Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent));
   }, []);
 
-  // 全局 ⌘K / Ctrl+K 快捷键聚焦搜索框
+  // 响应命令板发出的打开设置 / 历史抽屉事件
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        const isDesktop = window.matchMedia('(min-width: 768px)').matches;
-        const target = isDesktop ? desktopInputRef.current : mobileInputRef.current;
-        target?.focus();
-        target?.select();
-      }
+    const onOpenSettings = () => setSettingsOpen(true);
+    const onOpenHistory = () => setHistoryOpen(true);
+    window.addEventListener('libretv:open-settings', onOpenSettings);
+    window.addEventListener('libretv:open-history', onOpenHistory);
+    return () => {
+      window.removeEventListener('libretv:open-settings', onOpenSettings);
+      window.removeEventListener('libretv:open-history', onOpenHistory);
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
-
-  const closeMenu = () => setMenuOpen(false);
 
   const submitSearch = (text: string) => {
     const q = text.trim().slice(0, 100);
     if (!q) return;
     searchHistory.close();
-    closeMenu();
     router.push(`/?s=${encodeURIComponent(q)}`, { scroll: false });
     searchHistory.record(q);
   };
@@ -76,52 +82,42 @@ export function Header({
     submitSearch(text);
   };
 
-  const isDiscoverActive = pathname === '/' && !historyOpen && !settingsOpen;
-
   return (
     <>
-      <header className="sticky top-3 sm:top-5 z-40 px-4 pointer-events-none">
-        <div className="pointer-events-auto mx-auto max-w-[920px] h-[54px] px-3 sm:px-4 rounded-full floating-nav-glass flex items-center gap-2 sm:gap-3">
+      <header className="sticky top-3 sm:top-5 z-40 px-3 sm:px-4 pointer-events-none">
+        <div className="pointer-events-auto mx-auto max-w-[980px] h-[52px] sm:h-[54px] px-3 sm:px-4 rounded-full floating-nav-glass flex items-center gap-2 sm:gap-2.5">
           {/* 品牌标识 */}
           <Link
             href="/"
-            onClick={() => {
-              setQuery('');
-              closeMenu();
-            }}
+            onClick={() => setQuery('')}
             aria-label="LibreTV 首页"
-            className="flex items-center gap-2 shrink-0 pl-1 pr-1 text-content hover:opacity-80 transition-opacity"
+            className="flex items-center gap-2 shrink-0 pl-0.5 pr-1 text-content hover:opacity-80 transition-opacity"
           >
             <Icon name="playSolid" className="w-[18px] h-[18px] shrink-0" />
             <span className="font-bold tracking-tight text-[15px]">LibreTV</span>
           </Link>
 
-          {/* 桌面端主导航 */}
-          <nav className="hidden md:flex items-center gap-1 shrink-0" aria-label="主导航">
-            <HeaderLink href="/" active={isDiscoverActive}>
-              发现
-            </HeaderLink>
-            <HeaderLink href="/live" active={pathname === '/live'}>
-              直播
-            </HeaderLink>
-            <button
-              type="button"
-              onClick={() => setHistoryOpen(true)}
-              className={cn(
-                'px-3.5 py-1.5 rounded-full text-sm font-medium transition-colors',
-                historyOpen ? 'bg-accent text-on-accent' : 'text-muted hover:text-content hover:bg-hover'
-              )}
-            >
-              历史
-            </button>
+          {/* 桌面端 & 平板端主导航 */}
+          <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 shrink-0" aria-label="主导航">
+            {NAV_ITEMS.map((item) => {
+              const active =
+                item.href === '/'
+                  ? pathname === '/' && !historyOpen && !settingsOpen
+                  : pathname.startsWith(item.href);
+              return (
+                <HeaderLink key={item.href} href={item.href} active={active}>
+                  {item.label}
+                </HeaderLink>
+              );
+            })}
           </nav>
 
           {/* 分隔竖线 */}
           <span className="hidden md:block h-4 w-px bg-line mx-0.5 shrink-0" aria-hidden />
 
-          {/* 桌面端内嵌搜索胶囊 */}
+          {/* 桌面端 & 平板端内嵌搜索胶囊 */}
           <form
-            className="hidden md:block flex-1 max-w-[280px]"
+            className="hidden md:block flex-1 min-w-[150px] max-w-[260px]"
             onSubmit={(e) => {
               e.preventDefault();
               submitSearch(query);
@@ -166,9 +162,14 @@ export function Header({
                     <Icon name="close" className="w-3.5 h-3.5" />
                   </button>
                 ) : (
-                  <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 text-[11px] font-sans text-faint bg-surface/80 border border-line rounded-md shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openCommandPalette(query)}
+                    title="唤起全局 AI 命令板 (⌘K / Ctrl+K)"
+                    className="hidden lg:inline-flex items-center px-1.5 py-0.5 text-[11px] font-sans text-faint hover:text-content bg-surface/80 border border-line rounded-md shrink-0 transition-colors"
+                  >
                     {isMac ? '⌘K' : 'Ctrl K'}
-                  </kbd>
+                  </button>
                 )}
               </div>
               {searchHistory.visible && (
@@ -186,7 +187,13 @@ export function Header({
 
           {/* 桌面端右侧工具图标群 */}
           <div className="hidden md:flex items-center gap-0.5 ml-auto shrink-0">
+            <IconButton label="全局命令板 (⌘K)" onClick={() => openCommandPalette(query)}>
+              <Icon name="cpu" />
+            </IconButton>
             <ThemeToggle />
+            <IconButton label="观看历史" onClick={() => setHistoryOpen(true)}>
+              <Icon name="clock" />
+            </IconButton>
             <IconButton label="下载管理" onClick={requestShowDownloadManager}>
               <Icon name="download" />
             </IconButton>
@@ -196,7 +203,7 @@ export function Header({
             <UserMenu onOpenSettings={() => setSettingsOpen(true)} />
           </div>
 
-          {/* 移动端紧凑搜索框 */}
+          {/* 移动端紧凑搜索胶囊 */}
           <form
             className="md:hidden flex-1 min-w-0"
             onSubmit={(e) => {
@@ -210,12 +217,12 @@ export function Header({
                 ref={mobileInputRef}
                 className="w-full min-w-0 bg-transparent text-sm text-content placeholder:text-faint focus:outline-none"
                 aria-label="搜索影片"
-                placeholder="搜索影片..."
+                placeholder="搜影片 / AI 选片..."
                 value={query}
                 maxLength={100}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              {query && (
+              {query ? (
                 <button
                   type="button"
                   aria-label="清空搜索"
@@ -224,74 +231,54 @@ export function Header({
                 >
                   <Icon name="close" className="w-3.5 h-3.5" />
                 </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="打开 AI 选片命令板"
+                  onClick={() => openCommandPalette('')}
+                  className="px-1.5 py-0.5 rounded-full bg-surface/80 border border-line text-[10px] text-muted shrink-0"
+                >
+                  AI
+                </button>
               )}
             </div>
           </form>
 
-          {/* 移动端：头像 + 设置 + 汉堡菜单 */}
+          {/* 移动端右侧：主题 + 设置 + 头像 */}
           <div className="md:hidden flex items-center gap-0.5 shrink-0">
-            <UserMenu onOpenSettings={() => setSettingsOpen(true)} />
-            <IconButton
-              label="设置"
-              onClick={() => {
-                closeMenu();
-                setSettingsOpen(true);
-              }}
-            >
+            <ThemeToggle />
+            <IconButton label="设置" onClick={() => setSettingsOpen(true)}>
               <Icon name="gear" />
             </IconButton>
-            <IconButton
-              label={menuOpen ? '关闭菜单' : '打开菜单'}
-              expanded={menuOpen}
-              onClick={() => setMenuOpen((v) => !v)}
-            >
-              <Icon name={menuOpen ? 'close' : 'menu'} />
-            </IconButton>
+            <UserMenu onOpenSettings={() => setSettingsOpen(true)} />
           </div>
         </div>
-
-        {/* 移动端悬浮展开菜单卡片 */}
-        {menuOpen && (
-          <nav
-            aria-label="主菜单"
-            className="pointer-events-auto md:hidden mt-2 mx-auto max-w-md rounded-2xl floating-nav-glass p-3 animate-fade-in"
-          >
-            <div className="grid grid-cols-2 gap-1.5">
-              <MenuRow href="/" active={pathname === '/'} icon="home" onNavigate={closeMenu}>
-                发现
-              </MenuRow>
-              <MenuRow href="/live" active={pathname === '/live'} icon="bolt" onNavigate={closeMenu}>
-                直播
-              </MenuRow>
-              <MenuAction
-                icon="clock"
-                onClick={() => {
-                  closeMenu();
-                  setHistoryOpen(true);
-                }}
-              >
-                观看历史
-              </MenuAction>
-              <MenuAction
-                icon="download"
-                onClick={() => {
-                  closeMenu();
-                  requestShowDownloadManager();
-                }}
-              >
-                下载管理
-              </MenuAction>
-              <MenuRow href="/about" active={pathname === '/about'} icon="alert" onNavigate={closeMenu}>
-                关于
-              </MenuRow>
-            </div>
-            <div className="mt-2 flex items-center justify-between rounded-xl bg-chip px-3 py-2">
-              <span className="text-xs text-muted">外观主题</span>
-              <ThemeToggle />
-            </div>
-          </nav>
-        )}
       </header>
+
+      {/* 手机端底部悬浮液态玻璃主导航 Dock（safe-area-inset-bottom） */}
+      <nav
+        aria-label="移动端主导航"
+        className="md:hidden fixed bottom-[max(0.85rem,env(safe-area-inset-bottom))] inset-x-4 mx-auto max-w-[380px] z-40 rounded-full floating-nav-glass px-1.5 py-1.5 flex items-center justify-between gap-1"
+      >
+        {NAV_ITEMS.map((item) => {
+          const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={cn(
+                'flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-full text-xs font-medium transition-all',
+                active
+                  ? 'bg-accent text-on-accent shadow-sm'
+                  : 'text-muted hover:text-content'
+              )}
+            >
+              <Icon name={item.icon} className="w-3.5 h-3.5 shrink-0 hidden min-[370px]:block" />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
 
       <SourceManagerDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <HistoryPanel open={historyOpen} onClose={() => setHistoryOpen(false)} />
@@ -304,7 +291,7 @@ function HeaderLink({ href, active, children }: { href: string; active: boolean;
     <Link
       href={href}
       className={cn(
-        'px-3.5 py-1.5 rounded-full text-sm font-medium transition-colors',
+        'px-3 py-1.5 rounded-full text-sm font-medium transition-colors whitespace-nowrap',
         active ? 'bg-accent text-on-accent' : 'text-muted hover:text-content hover:bg-hover'
       )}
     >
@@ -333,55 +320,6 @@ function IconButton({
       aria-expanded={expanded}
       onClick={onClick}
     >
-      {children}
-    </button>
-  );
-}
-
-function MenuRow({
-  href,
-  active,
-  icon,
-  onNavigate,
-  children,
-}: {
-  href: string;
-  active: boolean;
-  icon: IconName;
-  onNavigate: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      onClick={onNavigate}
-      className={cn(
-        'flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition-colors',
-        active ? 'bg-accent text-on-accent font-medium' : 'text-muted hover:bg-hover hover:text-content'
-      )}
-    >
-      <Icon name={icon} className="w-4 h-4 shrink-0" />
-      {children}
-    </Link>
-  );
-}
-
-function MenuAction({
-  icon,
-  onClick,
-  children,
-}: {
-  icon: IconName;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-muted hover:bg-hover hover:text-content transition-colors text-left"
-    >
-      <Icon name={icon} className="w-4 h-4 shrink-0" />
       {children}
     </button>
   );

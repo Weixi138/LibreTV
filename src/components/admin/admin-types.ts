@@ -10,6 +10,7 @@ import type {
   FeedbackItem,
   ProxyConfig,
   PublicAiRelay,
+  PublicPrivateMediaSource,
   PublicUser,
 } from '@/lib/server-store';
 import type { DeviceSessionInfo } from '@/lib/types';
@@ -56,6 +57,7 @@ export interface SourcesData {
   liveSourcesConfigured: boolean;
   sources: AdminVodSource[];
   liveSources: AdminLiveSource[];
+  privateSources?: PublicPrivateMediaSource[];
 }
 
 export interface AiPoolData {

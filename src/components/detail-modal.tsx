@@ -54,6 +54,23 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
       setError('');
       return;
     }
+    if (item.isPrivate && item.directPlayUrl) {
+      setLoading(false);
+      setError('');
+      setDetail({
+        episodes: [item.directPlayUrl],
+        videoInfo: {
+          title: item.name,
+          cover: item.pic,
+          typeName: item.typeName || '私人 NAS',
+          year: item.year,
+          remarks: item.remarks,
+          sourceKey: item.sourceKey,
+          sourceName: item.sourceName,
+        },
+      });
+      return;
+    }
     const source = resolveSource(store, item.sourceKey, {
       url: item.sourceUrl,
       name: item.sourceName,
@@ -103,6 +120,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
         index,
         title: item.name,
         sourceUrl: item.sourceUrl,
+        episodeUrl: item.isPrivate ? detail.episodes[index] || item.directPlayUrl : undefined,
       })
     );
   };

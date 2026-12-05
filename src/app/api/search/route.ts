@@ -3,6 +3,8 @@ import { guardRequest } from '@/lib/api-guard';
 import { cmsRequestHeaders, filterAdultResults, filterRelevantResults, normalizeTitle, parseSearchList } from '@/lib/cms-parser';
 import { fetchUpstream, getCache, setCache } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
+import { getEffectivePrivateSources } from '@/lib/server-store';
+import { searchPrivateSource } from '@/lib/alist-source';
 import type { SearchResponse, SearchStreamEvent, SourceConfig, SourceSearchOutcome } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -17,9 +19,10 @@ interface SearchBody {
 const SEARCH_CACHE_TTL = 60 * 1000;
 
 /** 缓存键：wd + 成人过滤 + 排序后的源地址集合（直接用完整字符串，避免哈希碰撞串缓存） */
-function searchCacheKey(wd: string, sources: SourceConfig[], filterAdult: boolean): string {
+function searchCacheKey(wd: string, sources: SourceConfig[], filterAdult: boolean, privateKeys: string[]): string {
   const urls = sources.map((s) => s.url.replace(/\/+$/, '')).sort().join('|');
-  return `search:${wd}\n${filterAdult ? 1 : 0}\n${urls}`;
+  const priv = [...privateKeys].sort().join(',');
+  return `search:${wd}\n${filterAdult ? 1 : 0}\n${urls}\n${priv}`;
 }
 
 /**
@@ -164,9 +167,12 @@ function aggregateOutcomes(outcomes: SourceSearchOutcome[], wd: string, filterAd
   // 部分源站做分词/OR 模糊搜索（搜「摔跤吧！爸爸」返回一堆「爸爸XXX」），按关键词过滤
   list = filterRelevantResults(list, wd);
 
-  // 精确命中（忽略标点差异）排在最前，其余按名称（与旧版一致），名称相同按源名
+  // 私有 NAS/Alist 私人源最高优先级置顶，其次精确命中排在最前，其余按名称
   const exact = normalizeTitle(wd);
   list.sort((a, b) => {
+    const aPriv = a.isPrivate ? 0 : 1;
+    const bPriv = b.isPrivate ? 0 : 1;
+    if (aPriv !== bPriv) return aPriv - bPriv;
     const aExact = normalizeTitle(a.name || '') === exact ? 0 : 1;
     const bExact = normalizeTitle(b.name || '') === exact ? 0 : 1;
     if (aExact !== bExact) return aExact - bExact;
@@ -203,13 +209,14 @@ export async function POST(req: Request) {
   if (!wd || wd.length > 100) {
     return NextResponse.json({ error: '搜索关键词无效' }, { status: 400 });
   }
-  if (!Array.isArray(body.sources) || body.sources.length === 0) {
+  const sources = Array.isArray(body.sources) ? body.sources.slice(0, 50) : [];
+  const privateSources = getEffectivePrivateSources();
+  if (sources.length === 0 && privateSources.length === 0) {
     return NextResponse.json({ error: '请至少选择一个点播源' }, { status: 400 });
   }
-  const sources = body.sources.slice(0, 50);
   const filterAdult = body.filterAdult !== false;
 
-  const cacheKey = searchCacheKey(wd, sources, filterAdult);
+  const cacheKey = searchCacheKey(wd, sources, filterAdult, privateSources.map((p) => p.key));
   const cached = getCache<SearchResponse>(cacheKey);
   if (cached) {
     // 流式模式下缓存命中也要走 done 事件，客户端解析逻辑保持单一
@@ -224,8 +231,11 @@ export async function POST(req: Request) {
 
   const isStream = new URL(req.url).searchParams.get('stream') === '1';
   if (!isStream) {
-    const outcomes = await Promise.all(sources.map((source) => searchSource(source, wd)));
-    const payload = aggregateOutcomes(outcomes, wd, filterAdult);
+    const [privOutcomes, pubOutcomes] = await Promise.all([
+      Promise.all(privateSources.map((p) => searchPrivateSource(p, wd))),
+      Promise.all(sources.map((source) => searchSource(source, wd))),
+    ]);
+    const payload = aggregateOutcomes([...privOutcomes, ...pubOutcomes], wd, filterAdult);
     setCache(cacheKey, payload, SEARCH_CACHE_TTL);
     return NextResponse.json(payload);
   }
@@ -243,17 +253,24 @@ export async function POST(req: Request) {
         }
       };
 
-      // 逐源结算即推送；outcomes 按下标回填保证聚合顺序稳定
-      const outcomes: SourceSearchOutcome[] = new Array(sources.length);
-      await Promise.all(
-        sources.map(async (source, i) => {
+      // 逐源结算即推送（私有 NAS 源与公网源并行）；outcomes 按下标回填保证聚合顺序稳定
+      const total = privateSources.length + sources.length;
+      const outcomes: SourceSearchOutcome[] = new Array(total);
+      await Promise.all([
+        ...privateSources.map(async (priv, idx) => {
+          const outcome = await searchPrivateSource(priv, wd);
+          outcomes[idx] = outcome;
+          const { list } = aggregateOutcomes([outcome], wd, filterAdult);
+          send({ type: 'source', ...outcome, list });
+        }),
+        ...sources.map(async (source, i) => {
           const outcome = await searchSource(source, wd);
-          outcomes[i] = outcome;
+          outcomes[privateSources.length + i] = outcome;
           // 中间结果与最终结果共用去重和过滤规则，避免无关/成人条目短暂出现在页面上。
           const { list } = aggregateOutcomes([outcome], wd, filterAdult);
           send({ type: 'source', ...outcome, list });
-        })
-      );
+        }),
+      ]);
 
       const payload = aggregateOutcomes(outcomes, wd, filterAdult);
       setCache(cacheKey, payload, SEARCH_CACHE_TTL);

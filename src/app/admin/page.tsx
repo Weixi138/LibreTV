@@ -418,8 +418,14 @@ export default function AdminPage() {
                 <SourcesPanel
                   sources={sourcesData.sources}
                   liveSources={sourcesData.liveSources}
-                  onChange={(nextVod, nextLive) => {
-                    setSourcesData({ ...sourcesData, sources: nextVod, liveSources: nextLive });
+                  privateSources={sourcesData.privateSources ?? []}
+                  onChange={(nextVod, nextLive, nextPriv) => {
+                    setSourcesData({
+                      ...sourcesData,
+                      sources: nextVod,
+                      liveSources: nextLive,
+                      privateSources: nextPriv ?? sourcesData.privateSources,
+                    });
                     loadAll();
                   }}
                   onProbeAll={handleProbeAll}

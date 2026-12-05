@@ -6,6 +6,7 @@ import {
   getEffectiveRecommendSource,
   getEffectiveSubscriptions,
   getEffectiveVodSources,
+  getEffectivePrivateSources,
   readServerStore,
 } from '@/lib/server-store';
 
@@ -41,6 +42,12 @@ export async function GET(req: Request) {
       url: s.url,
       detail: s.detail,
       isAdult: s.isAdult,
+    })),
+    privateSources: getEffectivePrivateSources().map((p) => ({
+      key: p.key,
+      name: p.name,
+      type: p.type,
+      enabled: p.enabled,
     })),
     defaultLiveSources: getEffectiveLiveSources().map((s) => ({
       key: s.key,

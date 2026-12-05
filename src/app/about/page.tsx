@@ -7,7 +7,7 @@ export default function AboutPage() {
   return (
     <div className="min-h-screen flex flex-col">
       <Header />
-      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-10 space-y-8">
+      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-10 pb-24 md:pb-10 space-y-8">
         <section>
           <h1 className="text-xl font-bold text-content mb-3">关于 LibreTV</h1>
           <p className="text-sm text-muted leading-relaxed">

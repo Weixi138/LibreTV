@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type HistoryEntry } from '@/lib/db';
+import { db, getProfileHistory, type HistoryEntry } from '@/lib/db';
 import { useAppStore } from '@/lib/store';
+import { useAuth } from './auth';
 import { buildWatchUrl, cn, formatTime } from '@/lib/utils';
 import { SmartImage } from './smart-image';
 import { Icon } from './icon';
@@ -28,9 +29,11 @@ export function ContinueWatching() {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
 
+  const { user } = useAuth();
+  const profileId = user?.id || 'single-admin';
   const items = useLiveQuery(
-    () => db.history.orderBy('timestamp').reverse().limit(3).toArray(),
-    []
+    () => getProfileHistory(3, profileId),
+    [profileId]
   );
 
   if (!items || items.length === 0) {

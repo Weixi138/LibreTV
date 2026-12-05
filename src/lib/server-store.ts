@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { LiveSourceConfig, SourceConfig } from './types';
+import type { CollectionItem } from './db';
+import type { UserSyncPayload } from './sync';
 import { getEnvImageMode } from './env-image-mode';
 import { getEnvLiveSources } from './env-live-sources';
 import { getEnvRecommendSource } from './env-recommend-source';
@@ -201,6 +203,18 @@ export interface ProxyConfig {
   recommendSource: 'douban' | 'bangumi' | 'hot-list' | null;
 }
 
+export interface SharedCollectionRecord {
+  token: string;
+  ownerUserId: string;
+  ownerName: string;
+  name: string;
+  description?: string;
+  items: CollectionItem[];
+  passwordHash?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface ServerStoreData {
   version: 1;
   instanceSecret: string;
@@ -221,6 +235,8 @@ export interface ServerStoreData {
   adBlacklist: string[];
   feedbackQueue: FeedbackItem[];
   proxyConfig: ProxyConfig;
+  userSyncData?: Record<string, UserSyncPayload>;
+  sharedCollections?: Record<string, SharedCollectionRecord>;
 }
 
 const MAX_SESSIONS = 200;
@@ -283,6 +299,8 @@ function createDefaultStore(): ServerStoreData {
       imageMode: null,
       recommendSource: null,
     },
+    userSyncData: {},
+    sharedCollections: {},
   };
 }
 
@@ -331,6 +349,8 @@ function normalizeStore(raw: Partial<ServerStoreData>): ServerStoreData {
       ...def.proxyConfig,
       ...(raw.proxyConfig ?? {}),
     },
+    userSyncData: raw.userSyncData && typeof raw.userSyncData === 'object' ? raw.userSyncData : {},
+    sharedCollections: raw.sharedCollections && typeof raw.sharedCollections === 'object' ? raw.sharedCollections : {},
   };
 }
 

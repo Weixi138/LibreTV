@@ -105,16 +105,18 @@ function WatchContent() {
     };
   }, [skipPanelOpen]);
 
-  const source = resolveSource(store, sourceKey, {
+  const resolvedSource = resolveSource(store, sourceKey, {
     url: searchParams.get('sourceUrl') || undefined,
     detail: searchParams.get('detail') || undefined,
   });
+  // 私人 NAS / Alist 或直链分享：即使不在公开点播源列表里，只要带 directUrl 即可直接播放
+  const source = resolvedSource ?? (directUrl ? { key: sourceKey || 'direct', name: '私人直连源', url: '' } : undefined);
 
-  // 详情查询：无 id（纯直连链接分享）时跳过
+  // 详情查询：无 id 或私人直连链接时跳过
   const detailQuery = useQuery({
-    queryKey: ['detail', sourceKey, vodId, source?.url],
-    queryFn: ({ signal }) => api.detail(vodId, source!, signal),
-    enabled: Boolean(source && vodId && verified),
+    queryKey: ['detail', sourceKey, vodId, resolvedSource?.url],
+    queryFn: ({ signal }) => api.detail(vodId, resolvedSource!, signal),
+    enabled: Boolean(resolvedSource && vodId && verified),
     staleTime: 5 * 60_000,
   });
 

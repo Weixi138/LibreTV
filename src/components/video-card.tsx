@@ -5,6 +5,7 @@ import type { SearchResultItem, SourceConfig } from '@/lib/types';
 import { useAppStore } from '@/lib/store';
 import { qualityKey } from '@/lib/quality';
 import { compactRemarks, formatRemarks, inferGroupRemarks } from '@/lib/remarks';
+import { normalizeMediaTitle, pickBestPoster } from '@/lib/title-normalize';
 import { cn } from '@/lib/utils';
 import { SmartImage } from './smart-image';
 import { QualityBadge } from './quality-badge';
@@ -20,47 +21,61 @@ export interface AggregatedGroup {
   typeName?: string;
   pic?: string;
   remarks?: string;
+  hasPrivate?: boolean;
   items: SearchResultItem[];
 }
 
 function buildGroup(name: string, year: string | undefined, items: SearchResultItem[]): AggregatedGroup {
+  // 私有 NAS/Alist 源排在最前
+  const ordered = [...items].sort((a, b) => (a.isPrivate ? 0 : 1) - (b.isPrivate ? 0 : 1));
   return {
-    key: `${name}|${year ?? ''}|${items.map((i) => `${i.sourceKey}_${i.vodId}`).join(',')}`,
+    key: `${name}|${year ?? ''}|${ordered.map((i) => `${i.sourceKey}_${i.vodId}`).join(',')}`,
     name,
     year,
-    typeName: items.find((i) => i.typeName)?.typeName,
-    pic: items.find((i) => i.pic)?.pic,
+    typeName: ordered.find((i) => i.typeName)?.typeName,
+    pic: pickBestPoster(ordered),
     // 同一部剧各源文案详略不同（「全34集」/「完结」/「更新至34集」），推到统一结论，
     // 否则同一部剧的来源列表会看起来状态各异
-    remarks: inferGroupRemarks(items.map((i) => i.remarks)),
-    items,
+    remarks: inferGroupRemarks(ordered.map((i) => i.remarks)),
+    hasPrivate: ordered.some((i) => i.isPrivate),
+    items: ordered,
   };
 }
 
 /**
- * 把扁平的跨源搜索结果按「同名影片」聚合：
- * - 以名称分桶；桶内年份不一致时（同名翻拍）按年份拆分，无年份的条目并入年份桶；
- * - 保持传入顺序（搜索结果已按名称排序）。
+ * 把扁平的跨源搜索结果按「片名归一化」聚合：
+ * - 繁简/季数/年份括号/画质后缀归一归并同名异构卡片；
+ * - 桶内年份不一致时（同名翻拍）按年份拆分，无年份的条目并入年份桶；
+ * - 私有 NAS/Alist 源自动置顶，封面自动挑选高清无水印图。
  */
 export function aggregateResults(list: SearchResultItem[]): AggregatedGroup[] {
-  const byName = new Map<string, SearchResultItem[]>();
+  const byCanonical = new Map<string, { displayName: string; items: SearchResultItem[] }>();
   for (const item of list) {
-    const k = (item.name || '').trim();
-    if (!k) continue;
-    if (!byName.has(k)) byName.set(k, []);
-    byName.get(k)!.push(item);
+    const raw = (item.name || '').trim();
+    if (!raw) continue;
+    const norm = normalizeMediaTitle(raw);
+    const enriched: SearchResultItem = {
+      ...item,
+      year: item.year || norm.year,
+    };
+    const bucket = byCanonical.get(norm.canonicalKey);
+    if (!bucket) {
+      byCanonical.set(norm.canonicalKey, { displayName: norm.cleanTitle || raw, items: [enriched] });
+    } else {
+      bucket.items.push(enriched);
+    }
   }
   const groups: AggregatedGroup[] = [];
-  for (const [name, items] of byName) {
+  for (const { displayName, items } of byCanonical.values()) {
     const years = [...new Set(items.map((i) => i.year).filter(Boolean))] as string[];
     if (years.length > 1) {
       for (const y of years) {
-        groups.push(buildGroup(name, y, items.filter((i) => i.year === y)));
+        groups.push(buildGroup(displayName, y, items.filter((i) => i.year === y)));
       }
       const noYear = items.filter((i) => !i.year);
-      if (noYear.length) groups.push(buildGroup(name, undefined, noYear));
+      if (noYear.length) groups.push(buildGroup(displayName, undefined, noYear));
     } else {
-      groups.push(buildGroup(name, years[0], items));
+      groups.push(buildGroup(displayName, years[0], items));
     }
   }
   return groups;
@@ -74,10 +89,16 @@ export function aggregateResults(list: SearchResultItem[]): AggregatedGroup[] {
 export function AggregatedCard({
   group,
   onOpen,
+  onSmartPlay,
+  sourceLatencies,
   sources,
 }: {
   group: AggregatedGroup;
   onOpen: (item: SearchResultItem) => void;
+  /** 一键智能秒播：并行测速后直接进最快最高清源 */
+  onSmartPlay?: (group: AggregatedGroup) => void;
+  /** 各源搜索响应耗时（ms），用于展示速度标签 */
+  sourceLatencies?: Record<string, number>;
   /** 完整源配置：探测画质需要 source.url / source.detail，搜索结果里只带 sourceUrl */
   sources?: SourceConfig[];
 }) {
@@ -197,6 +218,9 @@ export function AggregatedCard({
               {group.name}
             </h3>
             <div className="flex flex-wrap gap-1 mb-1.5">
+              {group.hasPrivate && (
+                <span className="tag bg-accent text-on-accent font-medium">私人源</span>
+              )}
               {group.typeName && <span className="tag bg-chip text-content font-medium">{group.typeName}</span>}
               {group.year && <span className="tag bg-chip text-muted tabular-nums">{group.year}</span>}
               {adult && <span className="tag bg-danger/10 text-danger">(18+)</span>}
@@ -212,35 +236,50 @@ export function AggregatedCard({
             <p className="text-xs text-muted line-clamp-2 mb-2">{group.remarks || '暂无介绍'}</p>
           </div>
           <div className="flex items-center justify-between gap-1.5 mt-auto pt-1.5 border-t border-line">
-            <span className="tag bg-chip text-muted truncate max-w-[80%]">
+            <span className="tag bg-chip text-muted truncate max-w-[55%]">
               {multi ? `${group.items.length} 个来源` : group.items[0].sourceName}
             </span>
-            {multi && (
-              <span className="flex items-center gap-1 shrink-0">
-                {/* 收起态先给结论：最高画质比「N 个来源」更影响要不要点开 */}
-                {progress.best && (
-                  <span
-                    className="tag bg-accent/15 text-accent font-medium"
-                    title={
-                      progress.known < progress.total
-                        ? `已探到 / 实测的最高画质（${progress.known}/${progress.total} 个来源已有结论）`
-                        : '已探到 / 实测的最高画质'
-                    }
-                  >
-                    {progress.best}
-                  </span>
-                )}
-                <svg
-                  className={cn('w-4 h-4 text-faint transition-transform', expanded && 'rotate-180')}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden
+            <div className="flex items-center gap-1 shrink-0">
+              {onSmartPlay && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSmartPlay(group);
+                  }}
+                  title="并行测速并秒播最优源"
+                  className="px-2 py-0.5 rounded-full bg-accent text-on-accent hover:bg-accent-hover text-[11px] font-medium transition-colors"
                 >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-              </span>
-            )}
+                  ▶ 秒播
+                </button>
+              )}
+              {multi && (
+                <span className="flex items-center gap-1 shrink-0">
+                  {/* 收起态先给结论：最高画质比「N 个来源」更影响要不要点开 */}
+                  {progress.best && (
+                    <span
+                      className="tag bg-accent/15 text-accent font-medium"
+                      title={
+                        progress.known < progress.total
+                          ? `已探到 / 实测的最高画质（${progress.known}/${progress.total} 个来源已有结论）`
+                          : '已探到 / 实测的最高画质'
+                      }
+                    >
+                      {progress.best}
+                    </span>
+                  )}
+                  <svg
+                    className={cn('w-4 h-4 text-faint transition-transform', expanded && 'rotate-180')}
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </span>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -301,7 +340,15 @@ export function AggregatedCard({
                   }}
                   aria-label={`使用 ${item.sourceName} 播放${label && !sharedRemarks ? `，${label}` : ''}`}
                 >
-                  <span className="font-medium text-content truncate flex-1 min-w-0">{item.sourceName}</span>
+                  <span className="font-medium text-content truncate flex-1 min-w-0">
+                    {item.isPrivate && <span className="mr-1 text-[10px] px-1.5 py-0.5 rounded bg-accent text-on-accent">私人</span>}
+                    {item.sourceName}
+                  </span>
+                  {typeof sourceLatencies?.[item.sourceKey] === 'number' && (
+                    <span className="text-[11px] text-success tabular-nums shrink-0">
+                      {sourceLatencies[item.sourceKey]}ms
+                    </span>
+                  )}
                   <QualityBadge
                     entry={qualities[itemKey]}
                     loading={probing[itemKey]}

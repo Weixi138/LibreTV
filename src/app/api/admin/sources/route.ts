@@ -2,13 +2,18 @@ import { NextResponse } from 'next/server';
 import { guardAdminRequest } from '@/lib/api-guard';
 import { checkLiveUrlAllowed, checkUpstreamAllowed, runWithSSRFProtection } from '@/lib/ssrf';
 import {
+  encryptApiKey,
   getAllAdminLiveSources,
   getAllAdminVodSources,
+  maskApiKey,
   readServerStore,
+  toPublicPrivateSource,
   updateServerStore,
   type AdminLiveSource,
   type AdminVodSource,
+  type PrivateMediaSource,
 } from '@/lib/server-store';
+import { probePrivateSource } from '@/lib/alist-source';
 
 export const runtime = 'nodejs';
 
@@ -75,6 +80,7 @@ export async function GET(req: Request) {
     liveSourcesConfigured: store.liveSourcesConfigured,
     sources: getAllAdminVodSources(),
     liveSources: getAllAdminLiveSources(),
+    privateSources: store.privateSources.map(toPublicPrivateSource),
     subscriptions: store.subscriptions,
   });
 }
@@ -87,6 +93,16 @@ export async function PUT(req: Request) {
   let body: {
     sources?: AdminVodSource[];
     liveSources?: AdminLiveSource[];
+    privateSources?: Array<{
+      key?: string;
+      name: string;
+      type: 'alist' | 'webdav';
+      baseUrl: string;
+      rootPath?: string;
+      username?: string;
+      secret?: string;
+      enabled?: boolean;
+    }>;
   };
   try {
     body = (await req.json()) as typeof body;
@@ -129,12 +145,38 @@ export async function PUT(req: Request) {
           lastError: s.lastError,
         }));
     }
+    if (Array.isArray(body.privateSources)) {
+      const prevMap = new Map(draft.privateSources.map((p) => [p.key, p]));
+      draft.privateSources = body.privateSources
+        .filter((p) => p && typeof p.name === 'string' && typeof p.baseUrl === 'string' && /^https?:\/\//.test(p.baseUrl.trim()))
+        .map((p, idx): PrivateMediaSource => {
+          const key = p.key?.trim() || `priv_${idx}_${Date.now()}`;
+          const prev = prevMap.get(key);
+          const plainSecret = typeof p.secret === 'string' && p.secret.trim() ? p.secret.trim() : '';
+          return {
+            key,
+            name: p.name.trim(),
+            type: p.type === 'webdav' ? 'webdav' : 'alist',
+            baseUrl: p.baseUrl.trim().replace(/\/+$/, ''),
+            rootPath: (p.rootPath || '/').trim() || '/',
+            username: p.username?.trim() || undefined,
+            secretEncrypted: plainSecret ? encryptApiKey(plainSecret) : prev?.secretEncrypted,
+            secretMasked: plainSecret ? maskApiKey(plainSecret) : prev?.secretMasked,
+            enabled: p.enabled !== false,
+            latencyMs: prev?.latencyMs,
+            lastCheckedAt: prev?.lastCheckedAt,
+            lastOk: prev?.lastOk,
+            lastError: prev?.lastError,
+          };
+        });
+    }
   });
 
   return NextResponse.json({
     success: true,
     sources: getAllAdminVodSources(),
     liveSources: getAllAdminLiveSources(),
+    privateSources: readServerStore().privateSources.map(toPublicPrivateSource),
   });
 }
 
@@ -145,15 +187,18 @@ export async function POST(req: Request) {
 
   const vodSources = getAllAdminVodSources();
   const liveSources = getAllAdminLiveSources();
+  const privateSources = readServerStore().privateSources;
 
-  const [vodResults, liveResults] = await Promise.all([
+  const [vodResults, liveResults, privResults] = await Promise.all([
     Promise.all(vodSources.map(async (s) => ({ key: s.key, ...(await probeVodUrl(s.url)) }))),
     Promise.all(liveSources.map(async (s) => ({ key: s.key, ...(await probeLiveUrl(s.url)) }))),
+    Promise.all(privateSources.map(async (s) => ({ key: s.key, ...(await probePrivateSource(s)) }))),
   ]);
 
   const now = Date.now();
   const vodMap = new Map(vodResults.map((r) => [r.key, r]));
   const liveMap = new Map(liveResults.map((r) => [r.key, r]));
+  const privMap = new Map(privResults.map((r) => [r.key, r]));
 
   updateServerStore((draft) => {
     const baseVod = draft.sourcesConfigured ? draft.sources : vodSources;
@@ -171,11 +216,18 @@ export async function POST(req: Request) {
       if (!r) return s;
       return { ...s, latencyMs: r.ms, lastCheckedAt: now, lastOk: r.ok, lastError: r.error };
     });
+
+    draft.privateSources = draft.privateSources.map((s) => {
+      const r = privMap.get(s.key);
+      if (!r) return s;
+      return { ...s, latencyMs: r.ms, lastCheckedAt: now, lastOk: r.ok, lastError: r.error };
+    });
   });
 
   return NextResponse.json({
     success: true,
     sources: getAllAdminVodSources(),
     liveSources: getAllAdminLiveSources(),
+    privateSources: readServerStore().privateSources.map(toPublicPrivateSource),
   });
 }
