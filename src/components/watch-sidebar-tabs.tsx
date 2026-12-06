@@ -8,6 +8,7 @@ import { isEpisodeSpoilerProtected } from '@/lib/series-link';
 import type { DanmakuSearchAnime, DanmakuSettings } from '@/lib/danmaku';
 import type { SubtitleCue, SubtitleLangMode, SubtitleSettings } from '@/lib/subtitle';
 import type { SkipMark } from '@/lib/skip-marks';
+import { showLiveActivity, updateLiveActivity, dismissLiveActivity } from '@/lib/live-activity';
 
 export type WatchSidebarTab = 'episodes' | 'danmaku' | 'ai';
 
@@ -174,6 +175,14 @@ export function WatchSidebarTabs({
     setChatHistory([...nextMessages, { role: 'assistant', content: '' }]);
     setChatInput('');
     setAiStreaming(true);
+    // 超级岛：AI 思考中（手机顶部胶囊形变提示，不打断页面主画布）
+    showLiveActivity({
+      id: 'ai-think',
+      kind: 'ai',
+      title: 'AI 伴看思考中',
+      detail: question.slice(0, 60),
+      autoHideMs: 0,
+    });
 
     try {
       const res = await fetch('/api/ai/chat', {
@@ -239,6 +248,8 @@ export function WatchSidebarTabs({
       });
     } finally {
       setAiStreaming(false);
+      updateLiveActivity({ detail: '回答已生成', autoHideMs: 2500 });
+      setTimeout(() => dismissLiveActivity('ai-think'), 2600);
     }
   };
 

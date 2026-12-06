@@ -14,6 +14,7 @@ import { attachVolumeBoost, type VolumeBoostHandle } from '@/lib/volume-boost';
 import { CONTROL_SHOW_CLASS, syncMiniProgressBar } from '@/lib/mini-progress-bar';
 import { loadCacheSettings } from '@/lib/video-cache';
 import { formatTime } from '@/lib/utils';
+import { usePlayerGestures } from './player-gestures';
 import { prefersTouchPointer } from '@/lib/touch-pointer';
 import {
   DEFAULT_DANMAKU_SETTINGS,
@@ -83,6 +84,15 @@ export interface PlayerSkipApi {
   setAudioVolumeFactor?: (factor: number) => void;
   /** 跳过指定秒数（用于「这段是广告」一键跳过） */
   skipForwardSeconds?: (seconds: number) => void;
+  /** 继续播放（Media Session / 一起看 远端唤醒） */
+  play?: () => void;
+  /**
+   * Remote Playback API：弹出投屏设备选择器（AirPlay / 部分电视浏览器）。
+   * 不支持时返回 false，由页面提示降级方式。
+   */
+  promptRemotePlayback?: () => Promise<boolean>;
+  /** 播放器内轻提示（一起看远端跳转等场景复用同一 UI） */
+  showHint?: (text: string) => void;
 }
 
 interface PlayerShellProps {
@@ -163,6 +173,15 @@ interface PlayerShellProps {
   onPrefetchSeconds?: (seconds: number) => void;
   /** 断流/卡死超 5 秒触发无感自动热换源 */
   onStallSwitchSource?: (currentTime: number) => void;
+  /** 跨屏接力 / Watch Party：手势横滑松手后的秒级跳转 */
+  onSeek?: (seconds: number) => void;
+  /** 播放状态变化（playing/paused），供 Media Session 与一起看同步 */
+  onPlaybackStateChange?: (playing: boolean) => void;
+  /**
+   * 触屏手势开关（默认开）。短剧竖屏舞台用整屏上下滑切集，
+   * 需关闭亮度/音量手势避免同一次滑动被两套逻辑同时消费。
+   */
+  enableGestures?: boolean;
 }
 
 export function PlayerShell({
@@ -207,6 +226,9 @@ export function PlayerShell({
   abLoop,
   onPrefetchSeconds,
   onStallSwitchSource,
+  onSeek,
+  onPlaybackStateChange,
+  enableGestures = true,
 }: PlayerShellProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -233,7 +255,7 @@ export function PlayerShell({
     adBlacklist, danmakuComments, danmakuSettings, onToggleDanmaku,
     subtitleCues, subtitleSettings, onToggleSubtitle, onLoadSubtitleFile,
     playbackRate, onPlaybackRateChange, nightDrc, audioOnlyMode, abLoop,
-    onPrefetchSeconds, onStallSwitchSource,
+    onPrefetchSeconds, onStallSwitchSource, onSeek, onPlaybackStateChange,
   });
   propsRef.current = {
     url, title, adFilter, autoplayNext, skipMark, autoSkipSegments, volumeBoost, miniProgressBar,
@@ -244,7 +266,7 @@ export function PlayerShell({
     adBlacklist, danmakuComments, danmakuSettings, onToggleDanmaku,
     subtitleCues, subtitleSettings, onToggleSubtitle, onLoadSubtitleFile,
     playbackRate, onPlaybackRateChange, nightDrc, audioOnlyMode, abLoop,
-    onPrefetchSeconds, onStallSwitchSource,
+    onPrefetchSeconds, onStallSwitchSource, onSeek, onPlaybackStateChange,
   };
 
   /** 上报实测画质：多次上报取大值由调用方决定，这里只管把拿到的高度传出去 */
@@ -599,6 +621,26 @@ export function PlayerShell({
     setupHls(art.video, targetUrl, true);
   };
 
+  // —— 触屏手势 / 防误触锁（headless，桌面与触屏统一挂载但不干扰 ArtPlayer） ——
+  const touchPointer = prefersTouchPointer();
+  const [gestureLocked, setGestureLocked] = useState(false);
+  const gestures = usePlayerGestures({
+    rootRef: containerRef,
+    enabled: touchPointer && enableGestures,
+    getCurrentTime: () => artRef.current?.currentTime ?? 0,
+    getDuration: () => artRef.current?.duration ?? 0,
+    getVolume: () => artRef.current?.volume ?? 0.8,
+    setVolume: (volume) => {
+      if (artRef.current) artRef.current.volume = volume;
+    },
+    onSeek: (seconds) => {
+      if (!artRef.current) return;
+      artRef.current.currentTime = seconds;
+      propsRef.current.onSeek?.(seconds);
+    },
+    onLockChange: setGestureLocked,
+  });
+
   // —— 创建播放器（仅一次，挂载即创建） ——
   useEffect(() => {
     if (!containerRef.current || !propsRef.current.url) return;
@@ -659,7 +701,10 @@ export function PlayerShell({
           html: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><path fill="currentColor" d="M6 6h2v12H6V6zm3.5 6l8.5 6V6l-8.5 6z"/></svg>',
           tooltip: '上一集 (Alt+←)',
           click: () => {
-            if (propsRef.current.hasPrevEpisode) propsRef.current.onPrevEpisode?.();
+            if (propsRef.current.hasPrevEpisode) {
+              propsRef.current.onPrevEpisode?.();
+              showHint('上一集');
+            }
           },
         },
         {
@@ -669,7 +714,10 @@ export function PlayerShell({
           html: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><path fill="currentColor" d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>',
           tooltip: '下一集 (Alt+→)',
           click: () => {
-            if (propsRef.current.hasNextEpisode) propsRef.current.onNextEpisode?.();
+            if (propsRef.current.hasNextEpisode) {
+              propsRef.current.onNextEpisode?.();
+              showHint('下一集');
+            }
           },
         },
         {
@@ -766,6 +814,7 @@ export function PlayerShell({
 
     // 播放页「记录当前」需要精确时间：不能依赖 5s 节流的 onTimeUpdate
     propsRef.current.onPlayerApi?.({
+      showHint,
       getCurrentTime: () => {
         const current = artRef.current?.currentTime;
         return typeof current === 'number' && Number.isFinite(current) ? current : 0;
@@ -790,6 +839,25 @@ export function PlayerShell({
         }
       },
       isPaused: () => artRef.current?.video?.paused ?? true,
+      play: () => {
+        try {
+          void artRef.current?.video?.play();
+        } catch {
+          /* 忽略 */
+        }
+      },
+      promptRemotePlayback: async () => {
+        const video = artRef.current?.video as
+          | (HTMLVideoElement & { remote?: { prompt: () => Promise<void>; watchAvailability?: (cb: (available: boolean) => void) => Promise<void> } })
+          | undefined;
+        if (!video?.remote?.prompt) return false;
+        try {
+          await video.remote.prompt();
+          return true;
+        } catch {
+          return false;
+        }
+      },
       setPlaybackRate: (rate) => {
         const video = artRef.current?.video as HTMLVideoElement | undefined;
         if (!video || !Number.isFinite(rate) || rate <= 0) return;
@@ -886,6 +954,7 @@ export function PlayerShell({
     art.on('video:playing', () => {
       playbackStartedRef.current = true;
       setShowPoster(false);
+      propsRef.current.onPlaybackStateChange?.(true);
       // 仅在媒体真正恢复（有分片进入 buffer）后清错误遮罩：
       // 否则「视频轨挂了、音频轨先播出来」时会清掉遮罩，留下黑屏假死态
       if (mediaHealthyRef.current) setError('');
@@ -1021,6 +1090,7 @@ export function PlayerShell({
     });
     art.on('video:pause', () => {
       setRenderPaused(true);
+      propsRef.current.onPlaybackStateChange?.(false);
       clearStallTimer();
       // 跳过片尾会主动 pause：此时已按「看完」处理，不能再把片尾位置写回进度
       if (!endedRef.current) propsRef.current.onPause?.(art.currentTime, art.duration);
@@ -1387,6 +1457,7 @@ export function PlayerShell({
   return (
     <div
       className="relative w-full h-full"
+      {...gestures.handlers}
       onDragOver={(e) => {
         if (e.dataTransfer?.types?.includes('Files')) {
           e.preventDefault();
@@ -1526,6 +1597,42 @@ export function PlayerShell({
         <div className="absolute bottom-16 right-3 text-[10px] text-muted bg-black/50 px-2 py-0.5 rounded pointer-events-none">
           自动连播已开启
         </div>
+      )}
+      {gestures.seekPreview !== null && (
+        <div className="absolute left-1/2 bottom-16 z-20 -translate-x-1/2 rounded-full bg-black/80 backdrop-blur-sm px-3 py-1.5 text-xs text-white tabular-nums pointer-events-none animate-fade-in">
+          {formatTime(gestures.seekPreview)} / {formatTime(renderDuration)}
+        </div>
+      )}
+      {gestures.gestureToast && (
+        <div className="absolute top-4 left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1.5 text-xs text-white pointer-events-none animate-fade-in">
+          {gestures.gestureToast}
+        </div>
+      )}
+      {/* 防误触锁：锁定时全屏遮罩屏蔽一切手势与点按，仅留解锁按钮 */}
+      {gestureLocked ? (
+        <>
+          <div className="absolute inset-0 z-40 bg-transparent" aria-hidden onClick={(e) => e.stopPropagation()} />
+          <button
+            type="button"
+            onClick={gestures.toggleLock}
+            aria-label="解锁播放器"
+            className="absolute bottom-4 right-4 z-50 flex items-center gap-1.5 rounded-full bg-black/70 backdrop-blur-sm px-3.5 py-2 text-xs text-white"
+          >
+            🔒 已锁定 · 点此解锁
+          </button>
+        </>
+      ) : (
+        enableGestures && (
+          <button
+            type="button"
+            onClick={gestures.toggleLock}
+            aria-label="锁定播放器，防误触"
+            title="锁定后屏蔽手势与点按（防误触）"
+            className="absolute bottom-4 right-4 z-30 flex items-center gap-1.5 rounded-full bg-black/40 backdrop-blur-sm px-2.5 py-1 text-[10px] text-white/70 md:hidden hover:bg-black/60 transition-colors"
+          >
+            🔓 锁定
+          </button>
+        )
       )}
     </div>
   );

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { addSearchHistory, clearSearchHistory, db, removeSearchHistory, restoreSearchHistory } from '@/lib/db';
+import { useAppStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { useToast } from './toast';
 import { Icon } from './icon';
@@ -52,6 +53,8 @@ export function useSearchHistory(input: string) {
 
   /** 记录一次搜索；顺带刷新下拉数据（历史也会在播放页被写入） */
   const record = (text: string) => {
+    // 无痕模式：不写入搜索历史
+    if (useAppStore.getState().incognitoMode) return;
     addSearchHistory(text)
       .then(() => history.refetch())
       .catch(() => {});

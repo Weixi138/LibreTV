@@ -7,6 +7,9 @@ import { AuthProvider } from './auth';
 import { ThemeProvider } from './theme';
 import { GlobalDownloadManager } from './download-manager';
 import { CommandPalette } from './command-palette';
+import { SuperIsland } from './super-island';
+import { ShortcutHelp } from './shortcut-help';
+import { TvFocusNavigation } from './tv-focus-navigation';
 import { useAppStore, hydrateLiveProbeResults } from '@/lib/store';
 import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { applyEnvPresets } from '@/lib/subscription-sync';
@@ -53,6 +56,9 @@ export function Providers({ children }: { children: ReactNode }) {
           <GlobalDownloadManager />
           <AuthProvider>
             <CommandPalette />
+            <SuperIsland />
+            <ShortcutHelp />
+            <TvFocusNavigation />
             {children}
           </AuthProvider>
         </ToastProvider>

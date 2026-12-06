@@ -32,6 +32,7 @@ import {
   type LibraryStatus,
 } from '@/lib/db';
 import { probeWatchingUpdates } from '@/lib/library-updates';
+import { showLiveActivity } from '@/lib/live-activity';
 import { scheduleSync, syncNow } from '@/lib/sync-client';
 import { resolveSource, useAppStore } from '@/lib/store';
 import { copyToClipboard } from '@/lib/clipboard';
@@ -100,6 +101,19 @@ export default function LibraryPage() {
       .then((updated) => {
         if (updated.length > 0) {
           scheduleSync(profileId);
+          // 超级岛：追更结果（手机顶部轻提示，不打断片库浏览）
+          showLiveActivity({
+            id: 'library-update',
+            kind: 'update',
+            title: '追更提醒',
+            detail: `${updated.length} 部在看剧集有新集数：${updated
+              .slice(0, 2)
+              .map((u) => u.title)
+              .join('、')}${updated.length > 2 ? ' 等' : ''}`,
+            actionUrl: '/library',
+            actionLabel: '查看片库',
+            autoHideMs: 6000,
+          });
           const notify = useAppStore.getState().notifySettings;
           if (notify.enabled) {
             const summary = updated.map((u) => `${u.title} 更新至第 ${u.latestEpisode} 集`).join('；');

@@ -121,7 +121,7 @@ function HomeContent() {
       return;
     }
     router.push(`/?s=${encodeURIComponent(query)}`, { scroll: false });
-    addSearchHistory(query).catch(() => {});
+    if (!useAppStore.getState().incognitoMode) addSearchHistory(query).catch(() => {});
   };
 
   const isSearching = Boolean(urlQuery) && searchQuery.isFetching && !searchQuery.data;

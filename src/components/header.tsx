@@ -11,6 +11,7 @@ import { Icon, type IconName } from './icon';
 import { SearchHistoryDropdown, useSearchHistory } from './search-history';
 import { UserMenu } from './user-menu';
 import { openCommandPalette } from './command-palette';
+import { useAppStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS: Array<{ href: string; label: string; icon: IconName }> = [
@@ -42,6 +43,8 @@ export function Header({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [query, setQuery] = useState(initialQuery ?? '');
   const [isMac, setIsMac] = useState(false);
+  const incognitoMode = useAppStore((s) => s.incognitoMode);
+  const updateSettings = useAppStore((s) => s.updateSettings);
   const desktopInputRef = useRef<HTMLInputElement>(null);
   const mobileInputRef = useRef<HTMLInputElement>(null);
 
@@ -190,6 +193,13 @@ export function Header({
             <IconButton label="全局命令板 (⌘K)" onClick={() => openCommandPalette(query)}>
               <Icon name="cpu" />
             </IconButton>
+            <IconButton
+              label={incognitoMode ? '关闭无痕观影' : '开启无痕观影'}
+              active={incognitoMode}
+              onClick={() => updateSettings({ incognitoMode: !incognitoMode })}
+            >
+              <Icon name={incognitoMode ? 'eyeOff' : 'eye'} />
+            </IconButton>
             <ThemeToggle />
             <IconButton label="观看历史" onClick={() => setHistoryOpen(true)}>
               <Icon name="clock" />
@@ -246,6 +256,13 @@ export function Header({
 
           {/* 移动端右侧：主题 + 设置 + 头像 */}
           <div className="md:hidden flex items-center gap-0.5 shrink-0">
+            <IconButton
+              label={incognitoMode ? '关闭无痕观影' : '开启无痕观影'}
+              active={incognitoMode}
+              onClick={() => updateSettings({ incognitoMode: !incognitoMode })}
+            >
+              <Icon name={incognitoMode ? 'eyeOff' : 'eye'} />
+            </IconButton>
             <ThemeToggle />
             <IconButton label="设置" onClick={() => setSettingsOpen(true)}>
               <Icon name="gear" />
@@ -304,19 +321,27 @@ function IconButton({
   label,
   onClick,
   expanded,
+  active,
   children,
 }: {
   label: string;
   onClick: () => void;
   expanded?: boolean;
+  active?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
-      className="p-2 rounded-full text-muted hover:text-content hover:bg-hover transition-colors"
+      className={cn(
+        'p-2 rounded-full transition-colors',
+        active
+          ? 'bg-accent text-on-accent hover:bg-accent-hover'
+          : 'text-muted hover:text-content hover:bg-hover'
+      )}
       title={label}
       aria-label={label}
+      aria-pressed={active}
       aria-expanded={expanded}
       onClick={onClick}
     >

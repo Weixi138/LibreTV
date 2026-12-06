@@ -81,6 +81,17 @@ body {
   background: #141518;
 }
 
+/*
+ * 全站键盘 / TV 遥控器焦点环：只对需要键盘导航的元素生效。
+ * 组件内的 .btn / .input / focus-visible:ring-* 会由 utilities 层覆盖为更细的规格。
+ */
+@layer base {
+  :where(a, button, [role="button"], [role="tab"], [tabindex]):focus-visible {
+    outline: 2px solid rgb(var(--c-content) / 0.35);
+    outline-offset: 2px;
+  }
+}
+
 @layer components {
   .card {
     @apply rounded-2xl bg-card border border-line/80 overflow-hidden transition-all duration-200 shadow-[0_2px_10px_rgba(17,19,21,0.03)];
@@ -155,6 +166,21 @@ body {
 @keyframes live-breathe {
   0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
   50% { opacity: 0.55; box-shadow: 0 0 0 4px rgba(239, 68, 68, 0); }
+}
+
+/* 短剧舞台上下滑切集：轻量位移淡入，尊重 reduced-motion */
+@keyframes shorts-slide-up {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes shorts-slide-down {
+  from { opacity: 0; transform: translateY(-18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-shorts-up { animation: shorts-slide-up 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+.animate-shorts-down { animation: shorts-slide-down 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .animate-shorts-up, .animate-shorts-down { animation: none; }
 }
 
 /*

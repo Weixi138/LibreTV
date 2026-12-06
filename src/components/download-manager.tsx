@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Drawer } from './drawer';
 import { Icon } from './icon';
 import { useToast } from './toast';
+import { showLiveActivity, dismissLiveActivity } from '@/lib/live-activity';
 import { db, type DownloadStatus, type DownloadTaskEntry } from '@/lib/db';
 import {
   PauseResumeController,
@@ -121,6 +122,22 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
           ? { finished: p.current, total: p.total, status, savedToDisk }
           : { finished: p.current, total: p.total, status };
         setTasks((prev) => prev.map((t) => (t.id === entry.id ? { ...t, ...patch } : t)));
+        // 超级岛：下载任务环形进度（手机端顶部胶囊），完成/失败即收起
+        if (p.status === 'done') {
+          dismissLiveActivity(`download-${entry.id}`);
+        } else if (p.status === 'error') {
+          dismissLiveActivity(`download-${entry.id}`);
+        } else {
+          const percent = p.total > 0 ? Math.round((p.current / p.total) * 100) : 0;
+          showLiveActivity({
+            id: `download-${entry.id}`,
+            kind: 'download',
+            title: `下载 ${entry.title}`,
+            detail: `${p.current}/${p.total} 分片`,
+            progress: percent,
+            autoHideMs: 0,
+          });
+        }
         const now = Date.now();
         // 状态切换（完成/失败/处理中）必须立刻持久化，纯进度才节流
         if (p.status === 'downloading' && now - lastPersistAt < PROGRESS_PERSIST_INTERVAL_MS) return;

@@ -51,9 +51,30 @@ interface LivePlayerProps {
   onNextChannel?: () => void;
   /** 音量放大（Web Audio 增益链）：默认关闭，关闭时完全不接入音频链路 */
   volumeBoost: boolean;
+  /**
+   * 多屏模式下的静音：非主音分屏必须静音，避免多路声音叠加。
+   * 播放中切换由 effect 同步到 artplayer，不需要重建实例。
+   */
+  muted?: boolean;
+  /** 分屏紧凑模式：隐藏 LIVE 角标与换台 OSD，信息由分屏头标展示 */
+  compact?: boolean;
+  /**
+   * 自动重连两次仍失败后回调（父级可切同名备源）。
+   * 返回 true 表示已处理（父级换源），播放器保持静默；返回 false 时展示错误层。
+   */
+  onStreamFailed?: (reason: string) => boolean;
 }
 
-export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoost }: LivePlayerProps) {
+export function LivePlayer({
+  url,
+  title,
+  onPrevChannel,
+  onNextChannel,
+  volumeBoost,
+  muted = false,
+  compact = false,
+  onStreamFailed,
+}: LivePlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const artRef = useRef<any>(null);
@@ -76,17 +97,22 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
   // 创建实例的 effect 不依赖 volumeBoost（换台才重建），起播回调靠这个 ref 读最新设置
   const volumeBoostSettingRef = useRef(volumeBoost);
   volumeBoostSettingRef.current = volumeBoost;
+  // 静音/失败回调同样走 ref：播放器实例只在换台时重建
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const onStreamFailedRef = useRef(onStreamFailed);
+  onStreamFailedRef.current = onStreamFailed;
 
   // url 变化即换台：显示频道名 2.5s
   useEffect(() => {
-    if (!url) return;
+    if (!url || compact) return;
     setOsdTitle(title);
     if (osdTimerRef.current) clearTimeout(osdTimerRef.current);
     osdTimerRef.current = setTimeout(() => setOsdTitle(''), 2500);
     return () => {
       if (osdTimerRef.current) clearTimeout(osdTimerRef.current);
     };
-  }, [url, title]);
+  }, [url, title, compact]);
 
   const showHint = (text: string) => {
     setHint(text);
@@ -103,8 +129,54 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
     let playbackStarted = false;
     let disposed = false;
     let destroyed = false;
+    /** 播放中断流自动重连次数（上限 2 次，超出后交给同名备源/错误层） */
+    let autoReconnects = 0;
     /** 原生播放注册的 error 监听清理函数（切台/销毁时调用） */
     let nativeCleanup: (() => void) | null = null;
+
+    /**
+     * 统一失败出口：
+     * 1. 先给父级机会切同名备源（onStreamFailed 返回 true 即已接手）；
+     * 2. 父级没接手时展示错误层。
+     */
+    const failWith = (message: string) => {
+      if (disposed || destroyed) return;
+      const handled = onStreamFailedRef.current?.(message);
+      if (handled) {
+        setError('');
+        setLoading(true);
+        setShowPoster(true);
+        return;
+      }
+      setError(message);
+    };
+
+    /** 播放中断流：自动重连 2 次，仍失败则交给父级备源/错误层 */
+    const reconnectOrFail = (
+      video: HTMLVideoElement,
+      mediaUrl: string,
+      stage: 'direct' | 'proxy',
+      message: string
+    ) => {
+      if (disposed || destroyed) return;
+      if (autoReconnects < 2) {
+        autoReconnects++;
+        showHint(`直播流中断，第 ${autoReconnects} 次自动重连...`);
+        setLoading(true);
+        const delay = 1200 * autoReconnects;
+        setTimeout(() => {
+          if (disposed || destroyed) return;
+          if (mediaUrl.startsWith(STREAM_PROXY_PREFIX)) setupHlsRef.current?.(video, mediaUrl, 'proxy');
+          else setupHlsRef.current?.(video, mediaUrl, stage);
+        }, delay);
+        return;
+      }
+      failWith(message);
+    };
+    /** 供 reconnectOrFail 延迟回调拿到最新的 setupHls（避免闭包早绑定） */
+    const setupHlsRef: { current: ((v: HTMLVideoElement, u: string, s: 'direct' | 'proxy') => void) | null } = {
+      current: null,
+    };
 
     const cleanupEngines = () => {
       hlsRef.current?.destroy();
@@ -147,13 +219,14 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
       nativeCleanup = () => video.removeEventListener('error', onError);
       video.src = mediaUrl;
       video.load();
+      // 多屏非主音分屏：加载即静音
+      video.muted = mutedRef.current;
       video.play().catch(() => {});
     };
 
     /** HLS 直播参数：小缓冲、快速追帧；与点播（大缓冲、进度恢复）刻意区分 */
     const setupHls = (video: HTMLVideoElement, mediaUrl: string, stage: 'direct' | 'proxy') => {
       cleanupEngines();
-      let liveNetRetryCount = 0;
       let mediaRecoverCount = 0;
       const hlsConfig: Partial<HlsConfig> = {
         debug: false,
@@ -172,6 +245,8 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
       hlsRef.current = hls;
       hls.loadSource(mediaUrl);
       hls.attachMedia(video);
+      // 多屏非主音分屏：HLS 附着后立即静音（playing 时也会再同步）
+      video.muted = mutedRef.current;
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, manifestData) => {
         // H.265 检测：大量国内 IPTV 源为 HEVC 编码，Chromium 内核通常无法软解
         const videoCodecs = (manifestData.levels || []).map((l) => l.videoCodec || '').join(',');
@@ -209,19 +284,18 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
             setupHls(video, proxyUrl(url), 'proxy');
             return;
           }
-          // HLS 直连与代理均失败：可能是"无 .m3u8 后缀但内容是 MP4"的源，回退原生播放
-          showHint('HLS 解析失败，尝试原生播放...');
-          setupNative(video, url, true, `直播流加载失败${codeHint}，可能该频道已失效，请尝试其他频道`);
+          // 起播即失败：直连/代理/原生都试过，直接进入同名备源或错误层，不做无意义重连
+          failWith(`直播流加载失败${codeHint}，可能该频道已失效，请尝试其他频道`);
           return;
         }
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          // 播放中网络抖动：尝试恢复拉流；连续失败达到阈值则报错退出
-          liveNetRetryCount++;
-          if (liveNetRetryCount > 5) {
-            setError(`直播流中断${codeHint}，该源可能已失效，请尝试其他频道`);
-            return;
-          }
-          hls.startLoad();
+          // 播放中网络抖动：自动重连 2 次，仍失败则交给同名备源/错误层
+          reconnectOrFail(
+            video,
+            mediaUrl,
+            stage,
+            `直播流中断${codeHint}，该源可能已失效，请尝试其他频道`
+          );
         }
       });
     };
@@ -261,6 +335,8 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
       );
       mpegtsRef.current = player;
       player.attachMediaElement(video);
+      // 多屏非主音分屏：FLV 起播前静音
+      video.muted = mutedRef.current;
       player.load();
       player.on(Mpegts.Events.ERROR, (errType: string) => {
         if (disposed || destroyed) return;
@@ -269,7 +345,7 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
           void setupFlv(video, proxyUrl(url), false);
           return;
         }
-        setError(`直播流加载失败（${errType}），请尝试其他频道`);
+        failWith(`直播流加载失败（${errType}），请尝试其他频道`);
       });
       player.play().catch(() => {});
     };
@@ -342,7 +418,12 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
         },
       },
     });
+
+    // 记录连接器，供断流重连延迟回调复用
+    setupHlsRef.current = setupHls;
+    // 让后续的自动重连每次都从直连开始（代理在下一轮仍会回退）
     artRef.current = art;
+    if (mutedRef.current) art.muted = true;
     art.on('video:loadedmetadata', () => {
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -354,6 +435,8 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
       setLoading(false);
       setShowPoster(false);
       setError('');
+      // 多屏切换主音后由 effect 接管；这里保证起播瞬间的静音态正确
+      if (mutedRef.current && art.video) art.video.muted = true;
       // 音量放大：起播后（src 已就绪）才挂增益图。默认关闭时完全不接入；
       // 跨域直连流会自动跳过，代理/hls.js 的 blob: 源可安全放大；失败一律原样播放。
       if (volumeBoostSettingRef.current && !volumeBoostRef.current) {
@@ -362,7 +445,7 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
     });
     art.on('video:error', () => {
       // mpegts 走自身 ERROR 事件；这里兜底其它未知错误
-      if (!mpegtsRef.current) setError('视频播放失败，请尝试其他频道');
+      if (!mpegtsRef.current) failWith('视频播放失败，请尝试其他频道');
     });
     art.on('ready', () => {
       // 直播隐藏进度条（ArtPlayer 无原生 isLive 开关）
@@ -375,7 +458,7 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
     // 15s 内未起播则提示
     const startTimer = setTimeout(() => {
       if (!playbackStarted && !disposed && !destroyed) {
-        setError('频道加载超时，可能该源已失效，请尝试其他频道');
+        failWith('频道加载超时，可能该源已失效，请尝试其他频道');
       }
     }, 15000);
 
@@ -394,6 +477,13 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, retryNonce, onPrevChannel, onNextChannel]);
+
+  // —— 多屏主音切换：无需重建播放器，直接同步 muted ——
+  useEffect(() => {
+    const art = artRef.current;
+    if (!art?.video) return;
+    art.muted = muted;
+  }, [muted]);
 
   // —— 音量放大开关：播放中改设置即时生效，不必等重新起播 ——
   // 关闭走「单位增益直通」而不是拆链：createMediaElementSource 之后元素输出只走
@@ -425,14 +515,14 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
         />
       )}
       {/* LIVE 呼吸标识 */}
-      {!error && (
+      {!error && !compact && (
         <div className="absolute top-3 right-3 flex items-center gap-1.5 bg-black/60 px-2 py-1 rounded-full pointer-events-none">
           <span className="live-dot" />
           <span className="text-[10px] font-semibold text-white tracking-wider">LIVE</span>
         </div>
       )}
       {/* 换台 OSD：频道名（全屏内同样可见） */}
-      {osdTitle && !error && (
+      {!error && osdTitle && !compact && (
         <div className="absolute top-3 left-3 flex items-center max-w-[70%] bg-black/60 px-3 py-1.5 rounded-full pointer-events-none animate-fade-in">
           <span className="text-sm font-medium text-white truncate">{osdTitle}</span>
         </div>

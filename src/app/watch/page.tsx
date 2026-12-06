@@ -67,6 +67,13 @@ import {
 import { scheduleSync } from '@/lib/sync-client';
 import { findSeriesNeighbors, parsePeopleTags } from '@/lib/series-link';
 import { buildWatchUrl, cn, formatTime } from '@/lib/utils';
+import { buildHandoffUrl, buildCompactHandoffUrl } from '@/lib/handoff';
+import { LiveActivityBridge } from '@/lib/live-activity-bridge';
+import { HandoffPopover } from '@/components/handoff-popover';
+import { WatchPartyPanel } from '@/components/watch-party-panel';
+import { useWatchParty, createPartyRoom, joinPartyRoom, postPartyState, postPartyChat } from '@/lib/party-client';
+import { showLiveActivity, dismissLiveActivity } from '@/lib/live-activity';
+
 
 /**
  * 播放页（唯一入口，替代旧版 watch.html → player.html 跳转链）。
@@ -128,6 +135,21 @@ function WatchContent() {
   const [abLoop, setAbLoop] = useState<{ a: number | null; b: number | null }>({ a: null, b: null });
   const [sleepTimer, setSleepTimer] = useState<'off' | 'episode' | 15 | 30 | 60>('off');
   const stallSwitchingRef = useRef(false);
+  // —— Milestone 6：跨屏接力 / 投屏 / 一起看 ——
+  const roomParam = searchParams.get('room') || '';
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [partyPanelOpen, setPartyPanelOpen] = useState(false);
+  const [partyChatOpen, setPartyChatOpen] = useState(false);
+  const [partyChatText, setPartyChatText] = useState('');
+  const [partyCreating, setPartyCreating] = useState(false);
+  const [partyHostKey, setPartyHostKey] = useState('');
+  const [partyMemberId, setPartyMemberId] = useState('');
+
+  const [partyError, setPartyError] = useState('');
+  const partySyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPartySeqRef = useRef(0);
+  const applyingRemoteStateRef = useRef(false);
+
 
   const libraryEntry = useLiveQuery(
     () => (vodId ? getLibraryEntry(sourceKey, vodId, profileId) : Promise.resolve(undefined)),
@@ -223,8 +245,19 @@ function WatchContent() {
       sp.set('url', episodes[index] || directUrl);
       sp.delete('position');
       router.replace(`/watch?${sp.toString()}`, { scroll: false });
+      // 一起看房主切集：立刻把新集同步给房间（进度从 0 开始）
+      if (partyHostKey) {
+        void postPartyState(roomParam, partyHostKey, {
+          title: videoTitle,
+          sourceKey,
+          vodId,
+          index,
+          position: 0,
+          playing: true,
+        }).catch(() => {});
+      }
     },
-    [router, searchParams, episodes, directUrl]
+    [router, searchParams, episodes, directUrl, partyHostKey, roomParam, videoTitle, sourceKey, vodId]
   );
 
   // 进度恢复优先级：URL position 参数 > IndexedDB 记录
@@ -239,6 +272,8 @@ function WatchContent() {
   // 写入观看历史（进入页面即记录，进度后续增量更新）
   useEffect(() => {
     if (!verified || !sourceKey || !currentUrl) return;
+    // 无痕模式：本会话不写入观看历史/进度
+    if (store.incognitoMode) return;
     const timer = setTimeout(() => {
       upsertHistory({
         profileId,
@@ -276,6 +311,7 @@ function WatchContent() {
   // 播放中与暂停时的进度落盘逻辑一致，共用同一回调
   const handleProgress = useCallback(
     (position: number, duration: number) => {
+      if (useAppStore.getState().incognitoMode) return;
       if (vodId) {
         saveProgress(sourceKey, vodId, currentIndex, position, duration).catch(() => {});
         updateHistoryProgress(sourceKey, vodId || currentUrl, position, duration).catch(() => {});
@@ -283,6 +319,121 @@ function WatchContent() {
     },
     [sourceKey, vodId, currentIndex, currentUrl]
   );
+
+  // —— 超级岛：断流自动换源状态映射（进入/离开该分支时各推一次） ——
+  useEffect(() => {
+    return () => {
+      // 未完成的换源在离开本集时收起，避免超级岛残留旧集信息
+      if (stallSwitchingRef.current) dismissLiveActivity('source-switch');
+    };
+  }, [videoTitle, currentIndex]);
+
+
+  // —— 一起看（Watch Party）：房主创建房间 / 访客加入 ——
+  const partyName = user?.displayName || user?.username || user?.id || '观众';
+  const party = useWatchParty(roomParam || null, partyName);
+  const partySnapshot = party.snapshot;
+
+  // 访客进入房间：自动注册成员（本地记录 memberId，刷新后重新加入）
+  useEffect(() => {
+    if (!roomParam || !verified) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await joinPartyRoom(roomParam, partyName);
+        if (cancelled) return;
+        setPartyMemberId(res.memberId);
+        setPartyError('');
+      } catch (err) {
+        if (cancelled) return;
+        setPartyError(err instanceof Error ? err.message : '加入房间失败');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [roomParam, verified, partyName]);
+
+  // 访客首次拿到快照：跟随房主的片源与集数跳转（仅一次，避免来回拉扯）
+  const partyFollowedRef = useRef(false);
+  useEffect(() => {
+    if (!roomParam || !partySnapshot || partyHostKey) return;
+    if (partyFollowedRef.current) return;
+    const st = partySnapshot.state;
+    if (!st.sourceKey) return;
+    partyFollowedRef.current = true;
+    if (st.sourceKey !== sourceKey || st.vodId !== vodId) {
+      const sp = new URLSearchParams();
+      sp.set('source', st.sourceKey);
+      if (st.vodId) sp.set('id', st.vodId);
+      sp.set('index', String(st.index || 0));
+      if (st.title) sp.set('title', st.title);
+      sp.set('room', roomParam);
+      router.replace(`/watch?${sp.toString()}`, { scroll: false });
+    }
+  }, [roomParam, partySnapshot, partyHostKey, sourceKey, vodId, router]);
+
+  // 房主：播放状态/进度变化 → 节流上报（800ms 内合并，避免每 5s 一次也过频）
+  const pushPartyState = useCallback(
+    (position: number, playing: boolean) => {
+      if (!roomParam || !partyHostKey) return;
+      if (partySyncTimerRef.current) clearTimeout(partySyncTimerRef.current);
+      partySyncTimerRef.current = setTimeout(() => {
+        partySyncTimerRef.current = null;
+        void postPartyState(roomParam, partyHostKey, {
+          title: videoTitle,
+          sourceKey,
+          vodId,
+          index: currentIndex,
+          position,
+          playing,
+        }).catch(() => {});
+      }, 800);
+    },
+    [roomParam, partyHostKey, videoTitle, sourceKey, vodId, currentIndex]
+  );
+
+  // 房主：接收自身状态（SSE 广播也会回到自己，只记录 seq 防止回放）
+  useEffect(() => {
+    if (!partySnapshot || !partyHostKey) return;
+    lastPartySeqRef.current = partySnapshot.state.seq;
+  }, [partySnapshot, partyHostKey]);
+
+  // 访客：收到房主新状态 → 对齐进度/播放态（只在暂停或偏差 >2s 时 seek）
+  useEffect(() => {
+    if (!roomParam || partyHostKey || !partySnapshot) return;
+    const st = partySnapshot.state;
+    if (!st.seq || st.seq === lastPartySeqRef.current) return;
+    lastPartySeqRef.current = st.seq;
+    if (st.sourceKey !== sourceKey) return;
+    if (st.index !== currentIndex) {
+      goEpisode(st.index);
+      return;
+    }
+    const player = playerApiRef.current;
+    if (!player) return;
+    const current = player.getCurrentTime();
+    if (Math.abs(current - st.position) > 2) {
+      applyingRemoteStateRef.current = true;
+      player.seek(st.position);
+      player.showHint?.(`跟随房主跳转到 ${formatTime(st.position)}`);
+    }
+    const paused = player.isPaused();
+    if (st.playing && paused) {
+      (
+        document.querySelector('.art-video-player video') as HTMLVideoElement | null
+      )?.play().catch(() => {});
+    } else if (!st.playing && !paused) {
+      player.pause();
+    }
+  }, [partySnapshot, partyHostKey, roomParam, sourceKey, currentIndex, goEpisode]);
+
+  // 房主：暂停/进度变化同步到房间
+  useEffect(() => {
+    if (!roomParam || !partyHostKey) return;
+    pushPartyState(playerApiRef.current?.getCurrentTime() ?? 0, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentIndex]);
 
   // 自动连播的 800ms 延迟切集要在卸载时取消，避免离开页面后跳转
   const autoNextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -484,6 +635,13 @@ function WatchContent() {
       if (stallSwitchingRef.current || !videoTitle || videoTitle === '未知视频') return;
       stallSwitchingRef.current = true;
       toast('检测到播放卡顿，正在自动匹配更流畅线路...', 'info');
+      showLiveActivity({
+        id: 'source-switch',
+        kind: 'source',
+        title: '正在自动匹配流畅线路',
+        detail: `${videoTitle} · 第 ${currentIndex + 1} 集`,
+        autoHideMs: 0,
+      });
       try {
         const seen = new Set<string>();
         const candidateSources = store.selectedKeys
@@ -494,6 +652,7 @@ function WatchContent() {
             return true;
           });
         if (candidateSources.length === 0) {
+          dismissLiveActivity('source-switch');
           setSwitchOpen(true);
           return;
         }
@@ -521,6 +680,7 @@ function WatchContent() {
           .sort((a, b) => a.ms - b.ms)[0];
 
         if (!best || !best.detail) {
+          dismissLiveActivity('source-switch');
           setSwitchOpen(true);
           return;
         }
@@ -532,6 +692,14 @@ function WatchContent() {
         });
 
         toast(`已无感切换至「${best.source.name}」第 ${alignedIdx + 1} 集`, 'success');
+        showLiveActivity({
+          id: 'source-switch',
+          kind: 'source',
+          title: '已无感切换线路',
+          detail: `「${best.source.name}」第 ${alignedIdx + 1} 集`,
+          actionLabel: '完成',
+          autoHideMs: 4000,
+        });
         const nextUrl = buildWatchUrl({
           sourceKey: best.source.key,
           vodId: best.result.vodId,
@@ -543,6 +711,7 @@ function WatchContent() {
         const pos = Math.max(0, Math.floor(stallTime));
         router.replace(pos > 0 ? `${nextUrl}&position=${pos}` : nextUrl, { scroll: false });
       } catch {
+        dismissLiveActivity('source-switch');
         setSwitchOpen(true);
       }
     },
@@ -663,6 +832,41 @@ function WatchContent() {
     [markKey, toast]
   );
 
+  // —— Media Session / HyperOS 超级岛桥接（点播） ——
+  const mediaBridgeRef = useRef<LiveActivityBridge | null>(null);
+  useEffect(() => {
+    const bridge = new LiveActivityBridge();
+    mediaBridgeRef.current = bridge;
+    bridge.setMetadata({
+      title: videoTitle,
+      artist: `第 ${currentIndex + 1} 集${episodes.length > 0 ? ` / 共 ${episodes.length} 集` : ''}`,
+      album: source?.name || 'LibreTV',
+      artwork: detailQuery.data?.videoInfo?.cover,
+    });
+    bridge.setActionHandlers({
+      play: () => {
+        const video = document.querySelector('.art-video-player video') as HTMLVideoElement | null;
+        void video?.play();
+      },
+      pause: () => playerApiRef.current?.pause(),
+      seekto: (details) => {
+        const seconds = typeof details.seekTime === 'number' ? details.seekTime : 0;
+        playerApiRef.current?.seek(seconds);
+      },
+      previoustrack: () => {
+        if (currentIndex > 0) goEpisode(currentIndex - 1);
+      },
+      nexttrack: () => {
+        if (currentIndex < episodes.length - 1) goEpisode(currentIndex + 1);
+      },
+    });
+    return () => {
+      bridge.clear();
+      mediaBridgeRef.current = null;
+    };
+    // 播放地址变化即刷新元数据与回调，下一次起播由 onPlaybackStateChange 续写位置
+  }, [videoTitle, currentIndex, episodes.length, source?.name, detailQuery.data?.videoInfo?.cover, goEpisode]);
+
   // Alt+←/→ 集数切换快捷键
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -725,6 +929,24 @@ function WatchContent() {
             </p>
           </div>
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* 跨屏接力 / 投屏：低频能力收进轻弹层 */}
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() => setHandoffOpen(true)}
+              title="跨屏接力 / 投屏（二维码 + AirPlay）"
+            >
+              接力 / 投屏
+            </button>
+            {/* 一起看：有房间时显示「一起看中」，否则弹出创建/加入 */}
+            <button
+              type="button"
+              className={roomParam ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'}
+              onClick={() => setPartyPanelOpen(true)}
+              title="轻量一起看同步放映室"
+            >
+              {roomParam ? '一起看中' : '一起看'}
+            </button>
             <div className="relative">
               <button
                 type="button"
@@ -796,14 +1018,44 @@ function WatchContent() {
                   miniProgressBar={store.miniProgressBar}
                   pendingStart={pendingStart}
                   onPendingStart={setPendingStart}
-                  onPlayerApi={(api) => { playerApiRef.current = api; }}
+                  onPlayerApi={(api) => {
+                    playerApiRef.current = api;
+                    if (api && roomParam && partyHostKey) {
+                      // 房主进入房间后立刻对齐一次状态，访客首屏就能跟上
+                      void postPartyState(roomParam, partyHostKey, {
+                        title: videoTitle,
+                        sourceKey,
+                        vodId,
+                        index: currentIndex,
+                        position: api.getCurrentTime(),
+                        playing: !api.isPaused(),
+                      }).catch(() => {});
+                    }
+                  }}
                   onRecordSegment={handleRecordSegment}
                   episodeKey={`${sourceKey}:${vodId}:${currentIndex}`}
                   nextUrl={currentIndex + 1 < episodes.length ? episodes[currentIndex + 1] : undefined}
                   nextEpisodeKey={currentIndex + 1 < episodes.length ? `${sourceKey}:${vodId}:${currentIndex + 1}` : undefined}
                   getRestorePosition={getRestorePosition}
-                  onTimeUpdate={handleProgress}
-                  onPause={handleProgress}
+                  onTimeUpdate={(position, duration) => {
+                    handleProgress(position, duration);
+                    mediaBridgeRef.current?.setPositionState({ duration, position });
+                    if (partyHostKey) pushPartyState(position, true);
+                  }}
+                  onPause={(position, duration) => {
+                    handleProgress(position, duration);
+                    mediaBridgeRef.current?.setPlaybackState('paused');
+                    if (partyHostKey) pushPartyState(position, false);
+                  }}
+                  onPlaybackStateChange={(playing) => {
+                    mediaBridgeRef.current?.setPlaybackState(playing ? 'playing' : 'paused');
+                  }}
+                  onSeek={(seconds) => {
+                    mediaBridgeRef.current?.setPositionState({
+                      duration: playerApiRef.current?.getDuration() ?? 0,
+                      position: seconds,
+                    });
+                  }}
                   onEnded={handleEnded}
                   hasPrevEpisode={currentIndex > 0}
                   hasNextEpisode={episodes.length > 0 && currentIndex < episodes.length - 1}
@@ -864,9 +1116,23 @@ function WatchContent() {
             <div className="mt-3.5 space-y-2.5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
-                  <h2 className="font-display text-xl sm:text-2xl font-bold text-content tracking-tight">
-                    {videoTitle}
-                  </h2>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-content tracking-tight">
+                      {videoTitle}
+                    </h2>
+                    {store.incognitoMode && (
+                      <span className="chip bg-chip text-muted" title="无痕观影：不写入历史与进度">
+                        <Icon name="eyeOff" className="w-3 h-3" />
+                        无痕
+                      </span>
+                    )}
+                    {roomParam && (
+                      <span className="chip bg-accent/10 text-content" title="一起看同步放映室">
+                        <span className="w-1.5 h-1.5 rounded-full bg-danger" />
+                        房间 {roomParam}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-muted mt-0.5 space-x-2">
                     {detailQuery.data?.videoInfo?.year && <span>{detailQuery.data.videoInfo.year}</span>}
                     {detailQuery.data?.videoInfo?.typeName && <span>{detailQuery.data.videoInfo.typeName}</span>}
@@ -977,7 +1243,21 @@ function WatchContent() {
                       <button
                         type="button"
                         onClick={() => {
-                          setAudioOnlyMode((v) => !v);
+                          setAudioOnlyMode((v) => {
+                            const next = !v;
+                            if (next) {
+                              showLiveActivity({
+                                id: 'audio-only',
+                                kind: 'audio',
+                                title: '息屏听剧模式',
+                                detail: videoTitle,
+                                actionLabel: '恢复画面',
+                              });
+                            } else {
+                              dismissLiveActivity('audio-only');
+                            }
+                            return next;
+                          });
                           setMoreToolsOpen(false);
                         }}
                         className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-hover text-content"
@@ -1254,6 +1534,121 @@ function WatchContent() {
           />
         </div>
       </main>
+
+      <HandoffPopover
+        open={handoffOpen}
+        onClose={() => setHandoffOpen(false)}
+        handoffUrl={buildHandoffUrl(window.location.origin, {
+          sourceKey,
+          vodId,
+          index: currentIndex,
+          title: videoTitle,
+          sourceUrl: source?.url,
+          detail: source?.detail,
+          room: roomParam || undefined,
+          position: Math.floor(playerApiRef.current?.getCurrentTime() ?? 0),
+        })}
+        compactUrl={buildCompactHandoffUrl(window.location.origin, {
+          sourceKey,
+          vodId,
+          index: currentIndex,
+          room: roomParam || undefined,
+          position: Math.floor(playerApiRef.current?.getCurrentTime() ?? 0),
+        })}
+        currentTime={playerApiRef.current?.getCurrentTime() ?? 0}
+        title={videoTitle}
+        onCopy={async () => {
+          const ok = await copyToClipboard(
+            buildHandoffUrl(window.location.origin, {
+              sourceKey,
+              vodId,
+              index: currentIndex,
+              title: videoTitle,
+              sourceUrl: source?.url,
+              detail: source?.detail,
+              room: roomParam || undefined,
+              position: Math.floor(playerApiRef.current?.getCurrentTime() ?? 0),
+            })
+          );
+          toast(ok ? '接力链接已复制，可在另一台设备接着看' : '复制失败，请手动选择链接', ok ? 'success' : 'error');
+        }}
+        hasRemotePlayback={Boolean(playerApiRef.current?.promptRemotePlayback)}
+        onRemotePlayback={() => {
+          void playerApiRef.current?.promptRemotePlayback?.().then((ok) => {
+            if (ok) {
+              toast('已发起投屏', 'success');
+              setHandoffOpen(false);
+            } else {
+              toast('未找到可投屏设备，或当前浏览器不支持', 'warning');
+            }
+          });
+        }}
+      />
+
+      {partyPanelOpen && (
+        <WatchPartyPanel
+          roomId={roomParam}
+          hostKey={partyHostKey}
+          connected={party.connected}
+          error={partyError || party.error}
+          members={party.members}
+          messages={party.messages}
+          chatOpen={partyChatOpen}
+          onToggleChat={() => setPartyChatOpen((v) => !v)}
+          chatText={partyChatText}
+          onChatTextChange={setPartyChatText}
+          onSendChat={async () => {
+            const text = partyChatText.trim();
+            if (!text) return;
+            try {
+              await postPartyChat(roomParam, partyMemberId, partyName, text);
+              setPartyChatText('');
+            } catch (err) {
+              toast(err instanceof Error ? err.message : '发送失败', 'error');
+            }
+          }}
+          creating={partyCreating}
+          onCreate={async () => {
+            setPartyCreating(true);
+            try {
+              const res = await createPartyRoom({
+                hostName: partyName,
+                state: {
+                  title: videoTitle,
+                  sourceKey,
+                  vodId,
+                  index: currentIndex,
+                  position: playerApiRef.current?.getCurrentTime() ?? 0,
+                  playing: !(playerApiRef.current?.isPaused() ?? true),
+                },
+              });
+              setPartyHostKey(res.hostKey);
+              const sp = new URLSearchParams(searchParams.toString());
+              sp.set('room', res.roomId);
+              router.replace(`/watch?${sp.toString()}`, { scroll: false });
+              toast('房间已创建，把链接发给好友即可一起看', 'success');
+            } catch (err) {
+              toast(err instanceof Error ? err.message : '创建房间失败', 'error');
+            } finally {
+              setPartyCreating(false);
+            }
+          }}
+          onCopyInvite={async () => {
+            const invite = roomParam ? `${window.location.origin}/watch?room=${encodeURIComponent(roomParam)}` : '';
+            if (!invite) return;
+            const ok = await copyToClipboard(invite);
+            toast(ok ? '邀请链接已复制' : '复制失败', ok ? 'success' : 'error');
+          }}
+          onLeave={() => {
+            setPartyPanelOpen(false);
+            const sp = new URLSearchParams(searchParams.toString());
+            sp.delete('room');
+            router.replace(`/watch?${sp.toString()}`, { scroll: false });
+            setPartyHostKey('');
+          }}
+          onClose={() => setPartyPanelOpen(false)}
+        />
+      )}
 
       {bookmarkModalOpen && bookmarkDraft && (
         <div

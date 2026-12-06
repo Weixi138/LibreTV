@@ -80,6 +80,11 @@ export interface AppSettings {
   danmakuSettings: DanmakuSettings;
   /** 多语言字幕偏好 */
   subtitleSettings: SubtitleSettings;
+  /**
+   * 无痕观影模式：开启后本会话不写入观看历史、播放进度与搜索记录。
+   * 刻意不进入 partialize（刷新即恢复关闭），符合「临时无痕」的语义。
+   */
+  incognitoMode: boolean;
 }
 
 /** 一次订阅同步导入的数量（点播 / 直播），用于列表内展示同步结果 */
@@ -399,6 +404,7 @@ export const useAppStore = create<AppState>()(
       playbackRate: 1.0,
       danmakuSettings: DEFAULT_DANMAKU_SETTINGS,
       subtitleSettings: DEFAULT_SUBTITLE_SETTINGS,
+      incognitoMode: false,
       notifySettings: {
         enabled: false,
         channel: 'telegram',
