@@ -113,15 +113,16 @@ let done = 0;
 async function probeOne(s) {
   const t0 = Date.now();
   const attempt = async (url) => {
-    for (let i = 0; i < 3; i++) {
+    // 采集站线路抖动很常见（ECONNRESET / TLS 握手超时），单次失败不代表源已死。
+    // 5 次退避重试的预算，仍失败才算真死。
+    for (let i = 0; i < 5; i++) {
       try {
         const r = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT), headers: { 'User-Agent': UA } });
         const text = await r.text();
-        return { ok: true, json: JSON.parse(text.replace(/^\uFEFF/, '').trim()) };
+        return { ok: true, json: JSON.parse(text.replace(/^\uFEFF/, '').trim()), tries: i + 1 };
       } catch (e) {
-        // undici 在连接重置/证书抖动时抛 TypeError: fetch failed，属瞬时错误，退避后重试
-        if (i === 2) return { ok: false, err: `${e?.name}:${String(e?.cause?.code || e?.message || '').slice(0, 28)}` };
-        await new Promise((res) => setTimeout(res, 400 * (i + 1)));
+        if (i === 4) return { ok: false, err: `${e?.name}:${String(e?.cause?.code || e?.message || '').slice(0, 28)}` };
+        await new Promise((res) => setTimeout(res, 600 * (i + 1)));
       }
     }
     return { ok: false, err: 'retry-exhausted' };

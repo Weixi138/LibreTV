@@ -7,17 +7,15 @@
 
 ## 1. 项目概览与技术栈
 
-LibreTV 是基于 **Next.js 15（App Router）** 的免费在线视频聚合搜索、多源点播、短剧、IPTV 直播与私人影院平台。
+LibreTV v4.0 是基于 **前后端分离 Monorepo（`apps/web` + `apps/api` + `packages/shared`）** 的免费在线视频聚合搜索、多源点播、短剧、IPTV 直播与私人影院平台。
 
-- **框架与语言**：Next.js 15 (`^15.1.0`)、React 19、TypeScript 5.7（`strict: true`，路径别名 `@/* -> ./src/*`）
-- **样式系统**：Tailwind CSS 3.4 + CSS 语义变量（`src/app/globals.css` + `tailwind.config.ts`），亮/暗双主题（`darkMode: 'class'`，默认浅色）
-- **状态与本地存储**：
-  - `zustand`（`src/lib/store.ts`）：轻量客户端设置与持久化状态
-  - `dexie` + `dexie-react-hooks`（`src/lib/db.ts`）：IndexedDB 持久化（历史、进度、片库、片单、书签、直播测活缓存，支持多账号 `profileId` 隔离）
-  - `@tanstack/react-query` / `@tanstack/react-virtual`：数据查询与虚拟列表
+- **前端（`apps/web`）**：Next.js 15 (`^15.1.0`)、React 19、TypeScript 5.7（`strict: true`）、Tailwind CSS 3.4、`framer-motion` 弹簧动效引擎、自定义字体 `YeZiGongChangGuaiJiaoHei`（`next/font/local`）、亮/暗双主题（默认浅色珍珠白画廊）。纯前端无 `src/app/api` 路由。
+- **独立后端（`apps/api`）**：Node.js 20 + Hono + `@hono/node-server`（端口 `8081`）、`undici`（SSRF 防护 + 代理）、AES-256-GCM 加密原子持久化（`data/libretv-store.json`）、后台统一源真相源与定时巡检器、服务端锁定 AI 系统提示词、跨站弹幕与 `danmu.zxz.ee` 双向读写。
+- **共享包（`packages/shared`）**：前后端共享 DTO、内容/播放源六分类归一化、弹幕与字幕解析、标题归一化与剧集对齐等纯算法库。
+- **状态与本地存储**：`zustand`（仅存个人观影与播放器/弹幕偏好）、`dexie`（IndexedDB 个人片库/历史/书签）、`@tanstack/react-query`。
 - **播放引擎**：`artplayer` + `hls.js` + `mpegts.js` + `mux.js`
-- **服务端与网络**：Next.js Route Handlers、`undici`（支持 `HTTPS_PROXY`/`NO_PROXY` 与 SSRF 防护）、加密 JSON 原子持久化（`src/lib/server-store.ts` -> `data/libretv-store.json`）
-- **测试与检查**：`vitest`（`environment: 'node'`，匹配 `src/**/*.test.ts`）、ESLint 9（`eslint-config-next`）、`tsc --noEmit`
+- **生产部署（`deploy/` + `docker-compose.yml`）**：三容器编排（`nginx` 统一入口 + `web` 纯前端 + `api` 独立后端），支持一键脚本 `deploy/upload-deploy.ps1`。
+- **测试与检查**：`vitest`（分工作区运行）、ESLint 9、`tsc --noEmit`
 
 ---
 
@@ -25,13 +23,12 @@ LibreTV 是基于 **Next.js 15（App Router）** 的免费在线视频聚合搜�
 
 ```bash
 npm install
-npm run dev          # 启动开发服务器（http://localhost:8080，需配置 PASSWORD）
-npm run typecheck    # TypeScript 全量类型检查（tsc --noEmit）
-npm run lint         # ESLint 检查（eslint src）
-npm test             # 运行全部 Vitest 单元测试（vitest run）
-npx vitest run src/lib/ssrf.test.ts   # 运行单个测试文件
-npm run build        # 生产构建（Docker 构建时使用 DOCKER_BUILD=1 启用 standalone 输出）
-npm start            # 启动生产服务（端口 8080）
+npm run dev          # 并行启动后端（:8081）与前端（:3000）
+npm run typecheck    # 全工作区 TypeScript 类型检查（shared / api / web）
+npm run lint         # 全仓 ESLint 检查
+npm test             # 全工作区 Vitest 单元测试（含全站零 Emoji 守卫）
+npm run build        # 依次构建 shared、api（dist/index.mjs）、web（Next.js）
+npm start            # 启动编译后的独立后端服务
 ```
 
 > **Windows / PowerShell 注意**：本项目常在 Windows 环境下开发。在 PowerShell 中设置临时环境变量请使用 `$env:PASSWORD="dev-password"; npm run dev`，勿混用 bash 语法。
@@ -41,54 +38,26 @@ npm start            # 启动生产服务（端口 8080）
 ## 3. 目录与架构地图
 
 ```text
-src/
-├── app/
-│   ├── page.tsx                 # 首页（非对称 Hero、继续观看、推荐画廊、聚合搜索态）
-│   ├── discover/page.tsx        # 多维分类发现页
-│   ├── shorts/page.tsx          # 9:16 竖屏短剧专场
-│   ├── library/page.tsx         # 我的片库（在看/想看/已看/片单/影记/统计）
-│   ├── live/page.tsx            # IPTV 直播与多画面同屏、EPG 节目单
-│   ├── watch/page.tsx           # 播放页（跨站弹幕、多语言字幕、智能跳过、AI 伴看、换源、一起看）
-│   ├── admin/page.tsx           # 独立管理员后台（影视源、AI 中转站池、弹幕/净化、用户、运维）
-│   ├── login/page.tsx           # 独立登录页（兼容单密码与多账号模式）
-│   ├── share/[token]/page.tsx   # 片单公开/加密分享页
-│   ├── about/page.tsx           # 关于页
-│   ├── globals.css              # v5 语义颜色 CSS 变量与 .floating-nav-glass 等基础组件类
-│   ├── layout.tsx               # 根布局（含防首屏闪烁主题同步脚本）
-│   └── api/                     # 服务端 Route Handlers
-│       ├── admin/*              # 后台接口（必须 guardAdminRequest）
-│       ├── ai/*                 # AI 中转站代理（chat/models/test，Key 仅存服务端）
-│       ├── auth/*               # 登录、会话与设备管理
-│       ├── live/*               # M3U/EPG/探活/长连接流代理（stream）
-│       ├── party/*              # 一起看同步放映室（SSE + 状态 + 聊天）
-│       ├── proxy/*              # 通用受控代理（SSRF 校验 + 图片防盗链）
-│       ├── sync/*               # 服务端进度/片库漫游与 WebDAV 备份
-│       └── search|detail|danmaku|douban|bangumi|hot-list|quality|source-list|...
-├── components/                  # 前端交互组件
-│   ├── header.tsx               # 全端悬浮液态玻璃导航栏
-│   ├── super-island.tsx         # 应用内超级岛胶囊（配合 live-activity-bridge.ts）
-│   ├── icon.tsx                 # 全站统一线性 SVG 图标集（唯一图标出口）
-│   ├── player-shell.tsx         # 播放器核心外壳
-│   ├── command-palette.tsx      # ⌘K / Ctrl+K 全局命令板（本地+在线+AI 选片）
-│   └── ...
-└── lib/                         # 核心业务逻辑、解析器、持久化与单测（*.test.ts 就近放置）
-    ├── server-store.ts          # 服务端加密 JSON 持久化 + .env 向下兼容回落
-    ├── auth.ts / api-guard.ts   # HMAC 会话 Cookie、单密码/多账号鉴权守卫
-    ├── ssrf.ts                  # SSRF 防护（字面量/IPv6 映射/DNS 解析/代理处理）
-    ├── db.ts / store.ts         # Dexie IndexedDB 与 Zustand 状态层
-    ├── live-activity-bridge.ts  # 小米澎湃 OS 4 超级岛双层桥接（Media Session + 原生预留）
-    ├── cms-parser.ts / m3u8.ts / quality-probe.ts / codec-parse.ts
-    ├── danmaku.ts / subtitle.ts / skip-marks.ts / episode-align.ts / title-normalize.ts
-    └── ai-relay.ts / alist-source.ts / tvbox-parser.ts / source-list.ts
-docs/
-├── design/
-│   ├── libretv-ui-v5.png        # v5 视觉定版参考图
-│   └── ...
-└── function/
-    ├── README.md                # 全功能规格矩阵与 11 张设计稿索引
-    ├── ROADMAP.md               # Milestone 1 -> 6 分期路线图
-    ├── v3.1-upgrade-plan-and-prompt.md  # v3.1 综合修复与升级施工蓝图
-    └── 01..11-*.png             # 全功能高保真视觉设计稿
+packages/shared/src/             # 共享类型与无副作用纯算法（media-category, danmaku, title-normalize...）
+apps/
+├── api/                         # 独立 Hono 后端服务（默认端口 8081）
+│   └── src/
+│       ├── index.ts             # 服务入口、CORS、/api/health、定时巡检挂载
+│       ├── routes/              # 全量 /api/* 路由（admin/* 强制 guardAdminRequest）
+│       └── lib/                 # server-store, ai-prompts（服务端锁定）, source-classifier, source-monitor, danmaku-zxz, ssrf...
+└── web/                         # 纯前端 Next.js 15 应用（默认端口 3000，零 /api 路由）
+    ├── next.config.ts           # 开发态 /api/* rewrites + 生产 standalone 输出
+    └── src/
+        ├── app/                 # 页面、globals.css、layout.tsx、fonts/YeZiGongChangGuaiJiaoHei-2.ttf
+        ├── components/          # 悬浮导航、motion/ 动效原语、公告系统 2.0、自定义播放器 2.0、弹幕发射器、管理后台
+        └── lib/                 # client-api.ts、db.ts、store.ts、live-activity-bridge.ts
+deploy/
+├── Dockerfile.api               # 独立后端非 root Alpine 镜像
+├── Dockerfile.web               # 独立前端 Next.js standalone 镜像
+├── nginx.conf                   # 同域反代（静态强缓存 + SSE/HLS/AI 流零缓冲）
+├── upload-deploy.ps1            # Windows PowerShell 安全一键打包上传脚本
+└── remote-up.sh                 # 远端解压、保留 .env/data 并执行 docker compose up -d --build
+tests/                           # 全仓库级守卫测试（no-emoji.test.ts 等）
 ```
 
 ---

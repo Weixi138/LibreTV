@@ -1,0 +1,46 @@
+# ---- 构建阶段 ----
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json ./packages/shared/package.json
+COPY apps/api/package.json ./apps/api/package.json
+COPY apps/web/package.json ./apps/web/package.json
+
+RUN npm config set registry "${NPM_REGISTRY}" && npm ci --no-audit --no-fund
+
+COPY packages/shared ./packages/shared
+COPY apps/api ./apps/api
+
+RUN npm run build -w @libretv/api
+
+# ---- 运行阶段 ----
+FROM node:20-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV API_PORT=8081
+ENV API_HOST=0.0.0.0
+ENV LIBRETV_DATA_DIR=/app/data
+
+RUN addgroup -g 1001 -S libretv && adduser -u 1001 -S libretv -G libretv \
+  && mkdir -p /app/data \
+  && chown -R libretv:libretv /app
+
+COPY --from=builder --chown=libretv:libretv /app/package.json ./package.json
+COPY --from=builder --chown=libretv:libretv /app/apps/api/dist/index.mjs ./apps/api/dist/index.mjs
+COPY --from=builder --chown=libretv:libretv /app/node_modules/hono ./node_modules/hono
+COPY --from=builder --chown=libretv:libretv /app/node_modules/@hono ./node_modules/@hono
+COPY --from=builder --chown=libretv:libretv /app/node_modules/undici ./node_modules/undici
+
+USER libretv
+
+EXPOSE 8081
+VOLUME ["/app/data"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:8081/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+CMD ["node", "apps/api/dist/index.mjs"]
