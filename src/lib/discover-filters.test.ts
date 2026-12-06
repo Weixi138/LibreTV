@@ -38,6 +38,14 @@ describe('discover-filters', () => {
     expect(
       resolveDoubanQueryForFilters({ channel: 'movie', region: 'japan', genre: 'all', sort: 'recommend', day: 1 })
     ).toEqual({ type: 'movie', tag: '日本' });
+
+    expect(
+      resolveDoubanQueryForFilters({ channel: 'movie', region: 'chinese', genre: 'scifi', sort: 'rating', day: 1 })
+    ).toEqual({ type: 'movie', tag: '华语,科幻', sort: 'S' });
+
+    expect(
+      resolveDoubanQueryForFilters({ channel: 'short', region: 'all', genre: 'all', sort: 'latest', day: 1 })
+    ).toEqual({ type: 'tv', tag: '短剧', sort: 'R' });
   });
 
   it('filters disliked titles and ranks by rating or preferred keywords', () => {

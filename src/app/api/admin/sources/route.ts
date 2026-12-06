@@ -1,21 +1,41 @@
 import { NextResponse } from 'next/server';
 import { guardAdminRequest } from '@/lib/api-guard';
-import { checkLiveUrlAllowed, checkUpstreamAllowed, runWithSSRFProtection } from '@/lib/ssrf';
+import { checkLiveUrlAllowed, checkUpstreamAllowed, isValidProxyUrl, runWithSSRFProtection } from '@/lib/ssrf';
+import { fetchUpstream } from '@/lib/fetch-utils';
+import { describeParseStats, parseSubscriptionJson, parseSubscriptionPayload, withSkipped } from '@/lib/tvbox-parser';
+import { normalizeSubscriptionUrl } from '@/lib/source-list';
 import {
   encryptApiKey,
   getAllAdminLiveSources,
   getAllAdminVodSources,
+  getEffectiveSubscriptions,
   maskApiKey,
   readServerStore,
   toPublicPrivateSource,
   updateServerStore,
   type AdminLiveSource,
+  type AdminSubscription,
   type AdminVodSource,
   type PrivateMediaSource,
 } from '@/lib/server-store';
 import { probePrivateSource } from '@/lib/alist-source';
 
 export const runtime = 'nodejs';
+
+const SHORT_SOURCE_RE = /(短剧|微短剧|竖屏|duanju|short)/i;
+
+async function runWithConcurrency<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let cursor = 0;
+  const run = async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await worker(items[idx]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => run()));
+  return results;
+}
 
 async function probeVodUrl(url: string): Promise<{ ok: boolean; ms: number; error?: string }> {
   const verdict = await checkUpstreamAllowed(url);
@@ -69,6 +89,42 @@ async function probeLiveUrl(url: string): Promise<{ ok: boolean; ms: number; err
   }
 }
 
+function getAllAdminSubscriptions(): AdminSubscription[] {
+  const store = readServerStore();
+  if (store.subscriptionsConfigured) return store.subscriptions;
+  return getEffectiveSubscriptions().map((s) => ({ ...s, enabled: true }));
+}
+
+function parsePlainLines(rawText: string): {
+  sources: Array<{ name: string; url: string; isAdult?: boolean }>;
+  liveSources: Array<{ name: string; url: string }>;
+} {
+  const sources: Array<{ name: string; url: string; isAdult?: boolean }> = [];
+  const liveSources: Array<{ name: string; url: string }> = [];
+  const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+
+  for (const line of lines) {
+    const urlMatch = line.match(/https?:\/\/[^\s,，|]+/);
+    if (!urlMatch) continue;
+    const url = urlMatch[0].trim();
+    const before = line.slice(0, urlMatch.index).replace(/[,，|\t:\-]+$/, '').trim();
+    let name = before;
+    if (!name) {
+      try {
+        name = new URL(url).hostname;
+      } catch {
+        name = '未命名源';
+      }
+    }
+    if (/\.m3u8?(\?|$)/i.test(url) || /iptv|live/i.test(url) && !/provide\/vod/i.test(url)) {
+      liveSources.push({ name, url });
+    } else {
+      sources.push({ name, url });
+    }
+  }
+  return { sources, liveSources };
+}
+
 /** GET /api/admin/sources */
 export async function GET(req: Request) {
   const auth = guardAdminRequest(req);
@@ -78,14 +134,15 @@ export async function GET(req: Request) {
   return NextResponse.json({
     sourcesConfigured: store.sourcesConfigured,
     liveSourcesConfigured: store.liveSourcesConfigured,
+    subscriptionsConfigured: store.subscriptionsConfigured,
     sources: getAllAdminVodSources(),
     liveSources: getAllAdminLiveSources(),
     privateSources: store.privateSources.map(toPublicPrivateSource),
-    subscriptions: store.subscriptions,
+    subscriptions: getAllAdminSubscriptions(),
   });
 }
 
-/** PUT /api/admin/sources：保存全局影视/短剧/直播源 */
+/** PUT /api/admin/sources：保存全局影视/短剧/直播/私人源与全局订阅 */
 export async function PUT(req: Request) {
   const auth = guardAdminRequest(req);
   if (auth.error) return auth.error;
@@ -93,6 +150,7 @@ export async function PUT(req: Request) {
   let body: {
     sources?: AdminVodSource[];
     liveSources?: AdminLiveSource[];
+    subscriptions?: AdminSubscription[];
     privateSources?: Array<{
       key?: string;
       name: string;
@@ -145,6 +203,23 @@ export async function PUT(req: Request) {
           lastError: s.lastError,
         }));
     }
+    if (Array.isArray(body.subscriptions)) {
+      draft.subscriptionsConfigured = true;
+      const seen = new Set<string>();
+      draft.subscriptions = body.subscriptions
+        .filter((s) => s && typeof s.url === 'string' && /^https?:\/\//.test(s.url.trim()))
+        .map((s) => ({
+          url: normalizeSubscriptionUrl(s.url),
+          name: s.name?.trim() || undefined,
+          refreshDays: typeof s.refreshDays === 'number' && s.refreshDays > 0 ? Math.min(90, Math.round(s.refreshDays)) : undefined,
+          enabled: s.enabled !== false,
+        }))
+        .filter((s) => {
+          if (seen.has(s.url)) return false;
+          seen.add(s.url);
+          return true;
+        });
+    }
     if (Array.isArray(body.privateSources)) {
       const prevMap = new Map(draft.privateSources.map((p) => [p.key, p]));
       draft.privateSources = body.privateSources
@@ -177,10 +252,191 @@ export async function PUT(req: Request) {
     sources: getAllAdminVodSources(),
     liveSources: getAllAdminLiveSources(),
     privateSources: readServerStore().privateSources.map(toPublicPrivateSource),
+    subscriptions: getAllAdminSubscriptions(),
   });
 }
 
-/** POST /api/admin/sources：一键全量测活 */
+/** PATCH /api/admin/sources：从订阅链接或 JSON/文本批量导入全局数据源 */
+export async function PATCH(req: Request) {
+  const auth = guardAdminRequest(req);
+  if (auth.error) return auth.error;
+
+  let body: {
+    url?: string;
+    rawText?: string;
+    saveAsSubscription?: boolean;
+    importToGlobal?: boolean;
+    refreshDays?: number;
+  };
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return NextResponse.json({ error: '请求格式错误' }, { status: 400 });
+  }
+
+  const subUrl = body.url?.trim() ? normalizeSubscriptionUrl(body.url) : '';
+  const rawText = body.rawText?.trim() || '';
+  if (!subUrl && !rawText) {
+    return NextResponse.json({ error: '请提供订阅地址或待导入的 JSON / 文本内容' }, { status: 400 });
+  }
+
+  let text = rawText;
+  if (subUrl) {
+    if (!/^https?:\/\//.test(subUrl)) {
+      return NextResponse.json({ error: '订阅地址需以 http:// 或 https:// 开头' }, { status: 400 });
+    }
+    const verdict = await checkUpstreamAllowed(subUrl);
+    if (!verdict.ok) {
+      return NextResponse.json({ error: verdict.reason }, { status: 403 });
+    }
+    try {
+      const res = await fetchUpstream(subUrl, { timeoutMs: 10_000, headers: { Accept: 'application/json, text/plain, */*' } });
+      if (!res.ok) {
+        return NextResponse.json({ error: `订阅地址返回 HTTP ${res.status}` }, { status: 502 });
+      }
+      text = await res.text();
+    } catch (err) {
+      return NextResponse.json(
+        { error: `订阅拉取失败：${err instanceof Error ? err.message : '网络异常'}` },
+        { status: 502 }
+      );
+    }
+  }
+
+  let parsedName: string | undefined;
+  let candidateVod: Array<{ name: string; url: string; detail?: string; isAdult?: boolean }> = [];
+  let candidateLive: Array<{ name: string; url: string; epg?: string }> = [];
+  let statsSummary: string | undefined;
+
+  try {
+    const parsed = parseSubscriptionPayload(parseSubscriptionJson(text));
+    parsedName = parsed.name;
+    candidateVod = parsed.sources;
+    candidateLive = parsed.liveSources;
+    const validVod = candidateVod.filter((s) => isValidProxyUrl(s.url));
+    const checkedLive = await Promise.all(
+      candidateLive.map(async (s) => {
+        if (!(await checkLiveUrlAllowed(s.url)).ok) return null;
+        if (s.epg && !(await checkLiveUrlAllowed(s.epg)).ok) return { ...s, epg: undefined };
+        return s;
+      })
+    );
+    const validLive = checkedLive.filter((s): s is NonNullable<typeof s> => s !== null);
+    const dropped = candidateVod.length - validVod.length + (candidateLive.length - validLive.length);
+    const finalStats = withSkipped(parsed.stats, 'invalidUrl', dropped);
+    statsSummary = describeParseStats(finalStats, { includeSamples: false }) || undefined;
+    candidateVod = validVod;
+    candidateLive = validLive;
+  } catch (jsonErr) {
+    // 非 JSON 时尝试按行解析（名称,URL 或纯 URL 列表）
+    if (subUrl) {
+      return NextResponse.json(
+        { error: jsonErr instanceof Error ? jsonErr.message : '订阅内容格式不正确' },
+        { status: 400 }
+      );
+    }
+    const plain = parsePlainLines(text);
+    candidateVod = plain.sources.filter((s) => isValidProxyUrl(s.url));
+    const checkedLive = await Promise.all(
+      plain.liveSources.map(async (s) => ((await checkLiveUrlAllowed(s.url)).ok ? s : null))
+    );
+    candidateLive = checkedLive.filter((s): s is NonNullable<typeof s> => s !== null);
+  }
+
+  if (candidateVod.length === 0 && candidateLive.length === 0) {
+    return NextResponse.json(
+      { error: statsSummary ? `未解析出可用源：${statsSummary}` : '未解析出任何有效的影视源或直播源' },
+      { status: 400 }
+    );
+  }
+
+  const importToGlobal = body.importToGlobal !== false;
+  const saveAsSubscription = Boolean(body.saveAsSubscription && subUrl);
+  let addedVod = 0;
+  let addedLive = 0;
+
+  updateServerStore((draft) => {
+    if (saveAsSubscription && subUrl) {
+      const baseSubs = draft.subscriptionsConfigured ? draft.subscriptions : getAllAdminSubscriptions();
+      draft.subscriptionsConfigured = true;
+      const existingIdx = baseSubs.findIndex((s) => normalizeSubscriptionUrl(s.url) === subUrl);
+      const nextSub: AdminSubscription = {
+        url: subUrl,
+        name: parsedName || baseSubs[existingIdx]?.name,
+        refreshDays: body.refreshDays ?? baseSubs[existingIdx]?.refreshDays ?? 1,
+        enabled: true,
+      };
+      if (existingIdx >= 0) {
+        baseSubs[existingIdx] = nextSub;
+      } else {
+        baseSubs.push(nextSub);
+      }
+      draft.subscriptions = baseSubs;
+    }
+
+    if (importToGlobal) {
+      if (candidateVod.length > 0) {
+        const baseVod = draft.sourcesConfigured ? draft.sources : getAllAdminVodSources();
+        draft.sourcesConfigured = true;
+        const existingUrls = new Set(baseVod.map((s) => s.url.replace(/\/+$/, '')));
+        const now = Date.now();
+        candidateVod.forEach((item, idx) => {
+          const cleanUrl = item.url.trim().replace(/\/+$/, '');
+          if (existingUrls.has(cleanUrl)) return;
+          existingUrls.add(cleanUrl);
+          addedVod += 1;
+          baseVod.push({
+            key: `adm_imp_${now}_${idx}`,
+            name: item.name.trim(),
+            url: cleanUrl,
+            detail: item.detail?.trim() || undefined,
+            isAdult: Boolean(item.isAdult),
+            category: SHORT_SOURCE_RE.test(`${item.name}${cleanUrl}`) ? 'short' : 'vod',
+            enabled: true,
+          });
+        });
+        draft.sources = baseVod;
+      }
+
+      if (candidateLive.length > 0) {
+        const baseLive = draft.liveSourcesConfigured ? draft.liveSources : getAllAdminLiveSources();
+        draft.liveSourcesConfigured = true;
+        const existingUrls = new Set(baseLive.map((s) => s.url.trim()));
+        const now = Date.now();
+        candidateLive.forEach((item, idx) => {
+          const cleanUrl = item.url.trim();
+          if (existingUrls.has(cleanUrl)) return;
+          existingUrls.add(cleanUrl);
+          addedLive += 1;
+          baseLive.push({
+            key: `live_imp_${now}_${idx}`,
+            name: item.name.trim(),
+            url: cleanUrl,
+            epg: item.epg?.trim() || undefined,
+            enabled: true,
+          });
+        });
+        draft.liveSources = baseLive;
+      }
+    }
+  });
+
+  return NextResponse.json({
+    success: true,
+    name: parsedName,
+    parsedVod: candidateVod.length,
+    parsedLive: candidateLive.length,
+    addedVod,
+    addedLive,
+    statsSummary,
+    sources: getAllAdminVodSources(),
+    liveSources: getAllAdminLiveSources(),
+    privateSources: readServerStore().privateSources.map(toPublicPrivateSource),
+    subscriptions: getAllAdminSubscriptions(),
+  });
+}
+
+/** POST /api/admin/sources：一键全量测活（限并发，避免 40+ 源打满连接） */
 export async function POST(req: Request) {
   const auth = guardAdminRequest(req);
   if (auth.error) return auth.error;
@@ -190,9 +446,9 @@ export async function POST(req: Request) {
   const privateSources = readServerStore().privateSources;
 
   const [vodResults, liveResults, privResults] = await Promise.all([
-    Promise.all(vodSources.map(async (s) => ({ key: s.key, ...(await probeVodUrl(s.url)) }))),
-    Promise.all(liveSources.map(async (s) => ({ key: s.key, ...(await probeLiveUrl(s.url)) }))),
-    Promise.all(privateSources.map(async (s) => ({ key: s.key, ...(await probePrivateSource(s)) }))),
+    runWithConcurrency(vodSources, 8, async (s) => ({ key: s.key, ...(await probeVodUrl(s.url)) })),
+    runWithConcurrency(liveSources, 4, async (s) => ({ key: s.key, ...(await probeLiveUrl(s.url)) })),
+    runWithConcurrency(privateSources, 4, async (s) => ({ key: s.key, ...(await probePrivateSource(s)) })),
   ]);
 
   const now = Date.now();
@@ -229,5 +485,6 @@ export async function POST(req: Request) {
     sources: getAllAdminVodSources(),
     liveSources: getAllAdminLiveSources(),
     privateSources: readServerStore().privateSources.map(toPublicPrivateSource),
+    subscriptions: getAllAdminSubscriptions(),
   });
 }

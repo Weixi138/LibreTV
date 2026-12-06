@@ -2,6 +2,7 @@
 
 import type {
   AdminLiveSource,
+  AdminSubscription,
   AdminVodSource,
   AiPolicy,
   AiUsageState,
@@ -55,9 +56,11 @@ export interface OverviewData {
 export interface SourcesData {
   sourcesConfigured: boolean;
   liveSourcesConfigured: boolean;
+  subscriptionsConfigured?: boolean;
   sources: AdminVodSource[];
   liveSources: AdminLiveSource[];
   privateSources?: PublicPrivateMediaSource[];
+  subscriptions?: AdminSubscription[];
 }
 
 export interface AiPoolData {

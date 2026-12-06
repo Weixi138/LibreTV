@@ -159,19 +159,20 @@ export const api = {
     wd: string,
     sources: SourceConfig[],
     filterAdult: boolean,
-    opts?: { signal?: AbortSignal; onSource?: (outcome: SourceSearchOutcome) => void }
+    opts?: { signal?: AbortSignal; onSource?: (outcome: SourceSearchOutcome) => void; mode?: 'search' | 'short' }
   ): Promise<SearchResponse> => {
     const signal = opts?.signal;
     const onSource = opts?.onSource;
+    const mode = opts?.mode;
     if (!onSource) {
       return request<SearchResponse>('/api/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ wd, sources, filterAdult }),
+        body: JSON.stringify({ wd, sources, filterAdult, ...(mode ? { mode } : {}) }),
         signal,
       });
     }
-    return searchStream(wd, sources, filterAdult, onSource, signal);
+    return searchStream(wd, sources, filterAdult, onSource, signal, mode);
   },
 
   detail: (id: string, source: SourceConfig, signal?: AbortSignal) => {
@@ -229,8 +230,16 @@ export const api = {
     }
   },
 
-  douban: (type: 'movie' | 'tv', tag: string, pageStart: number, pageSize: number, signal?: AbortSignal) => {
+  douban: (
+    type: 'movie' | 'tv',
+    tag: string,
+    pageStart: number,
+    pageSize: number,
+    signal?: AbortSignal,
+    sort?: 'T' | 'U' | 'R' | 'S'
+  ) => {
     const sp = new URLSearchParams({ type, tag, pageStart: String(pageStart), pageSize: String(pageSize) });
+    if (sort) sp.set('sort', sort);
     return request<DoubanResponse>(`/api/douban?${sp.toString()}`, { signal });
   },
 
@@ -359,12 +368,13 @@ async function searchStream(
   sources: SourceConfig[],
   filterAdult: boolean,
   onSource: (outcome: SourceSearchOutcome) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  mode?: 'search' | 'short'
 ): Promise<SearchResponse> {
   const res = await fetch('/api/search?stream=1', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ wd, sources, filterAdult }),
+    body: JSON.stringify({ wd, sources, filterAdult, ...(mode ? { mode } : {}) }),
     signal,
   });
     throwForAuthStatus(res);

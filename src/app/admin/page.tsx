@@ -2,10 +2,13 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/components/auth';
 import { Icon, type IconName } from '@/components/icon';
 import { ThemeToggle } from '@/components/theme';
 import { useToast } from '@/components/toast';
+import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
+import { applyEnvPresets } from '@/lib/subscription-sync';
 import {
   adminJson,
   type AdminTab,
@@ -38,9 +41,24 @@ const NAV_ITEMS: { id: AdminTab; label: string; icon: IconName; title: string }[
 export default function AdminPage() {
   const { checked, verified, user } = useAuth();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState<AdminTab>('overview');
+  const [focusSignal, setFocusSignal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [probing, setProbing] = useState(false);
+
+  const syncFrontendPresets = useCallback(async () => {
+    try {
+      const status = await queryClient.fetchQuery({
+        queryKey: STATUS_QUERY_KEY,
+        queryFn: () => api.status(),
+        staleTime: 0,
+      });
+      if (status) await applyEnvPresets(status, { verified: true });
+    } catch {
+      // 忽略刷新异常
+    }
+  }, [queryClient]);
 
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [sourcesData, setSourcesData] = useState<SourcesData | null>(null);
@@ -209,7 +227,12 @@ export default function AdminPage() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setTab(tab === 'ai' ? 'ai' : 'sources')}
+                onClick={() => {
+                  if (tab !== 'ai') {
+                    setTab('sources');
+                    setFocusSignal((n) => n + 1);
+                  }
+                }}
                 className="btn-primary h-9 text-xs sm:text-sm"
               >
                 <Icon name="plus" className="w-4 h-4" />
@@ -419,14 +442,18 @@ export default function AdminPage() {
                   sources={sourcesData.sources}
                   liveSources={sourcesData.liveSources}
                   privateSources={sourcesData.privateSources ?? []}
-                  onChange={(nextVod, nextLive, nextPriv) => {
+                  subscriptions={sourcesData.subscriptions ?? []}
+                  focusSignal={focusSignal}
+                  onChange={(nextVod, nextLive, nextPriv, nextSubs) => {
                     setSourcesData({
                       ...sourcesData,
                       sources: nextVod,
                       liveSources: nextLive,
                       privateSources: nextPriv ?? sourcesData.privateSources,
+                      subscriptions: nextSubs ?? sourcesData.subscriptions,
                     });
-                    loadAll();
+                    void loadAll();
+                    void syncFrontendPresets();
                   }}
                   onProbeAll={handleProbeAll}
                   probing={probing}

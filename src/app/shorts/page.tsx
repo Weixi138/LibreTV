@@ -7,6 +7,7 @@ import { Header } from '@/components/header';
 import { SiteFooter } from '@/components/site-footer';
 import { DetailModal } from '@/components/detail-modal';
 import { AggregatedCard, aggregateResults } from '@/components/video-card';
+import { SmartImage } from '@/components/smart-image';
 import { EmptyState, LoadingState } from '@/components/states';
 import { Icon } from '@/components/icon';
 import {
@@ -25,7 +26,7 @@ import {
   resolveSource,
   useAppStore,
 } from '@/lib/store';
-import type { SearchResultItem, VideoDetail } from '@/lib/types';
+import type { SearchResultItem, SourceSearchOutcome, VideoDetail } from '@/lib/types';
 import type { DanmakuItem } from '@/lib/danmaku';
 import { cn, validateSourceUrl } from '@/lib/utils';
 import {
@@ -69,6 +70,8 @@ export default function ShortsPage() {
   const playbackRate = useAppStore((s) => s.playbackRate);
   const danmakuSettings = useAppStore((s) => s.danmakuSettings);
   const subtitleSettings = useAppStore((s) => s.subtitleSettings);
+  const imageProxyMode = useAppStore((s) => s.imageProxyMode);
+  const customImageProxy = useAppStore((s) => s.customImageProxy);
   const updateSettings = useAppStore((s) => s.updateSettings);
 
   const [genre, setGenre] = useState<ShortsGenre>('all');
@@ -80,6 +83,7 @@ export default function ShortsPage() {
   const [inLibrary, setInLibrary] = useState(false);
   const [danmakuComments, setDanmakuComments] = useState<DanmakuItem[]>([]);
   const [slideDir, setSlideDir] = useState<'up' | 'down' | null>(null);
+  const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
   const touchStartYRef = useRef<number | null>(null);
 
   // 只聚合启用中的点播源；与首页搜索的可用性判断保持一致
@@ -97,8 +101,17 @@ export default function ShortsPage() {
   }, [customAPIs, envSources, selectedKeys, sourceHealth, subscriptions]);
 
   const searchQuery = useQuery({
-    queryKey: ['shorts-catalog', sources.map((s) => s.key).join('|'), yellowFilter],
-    queryFn: ({ signal }) => api.search(SHORTS_QUERY, sources, yellowFilter, { signal }),
+    queryKey: ['shorts-catalog-v2', sources.map((s) => s.key).join('|'), yellowFilter],
+    queryFn: ({ signal }) => {
+      setStreamedOutcomes([]);
+      return api.search(SHORTS_QUERY, sources, yellowFilter, {
+        signal,
+        mode: 'short',
+        onSource: (outcome) => {
+          setStreamedOutcomes((prev) => [...prev, outcome]);
+        },
+      });
+    },
     enabled: sources.length > 0,
     staleTime: 5 * 60_000,
   });
@@ -114,9 +127,21 @@ export default function ShortsPage() {
     [sources]
   );
 
+  const isStreamingCatalog = searchQuery.isFetching && !searchQuery.data;
+  const rawShortItems = useMemo(() => {
+    if (searchQuery.data?.list) return searchQuery.data.list;
+    const seen = new Set<string>();
+    return streamedOutcomes.flatMap((o) => o.list).filter((item) => {
+      const k = `${item.sourceKey}_${item.vodId}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }, [searchQuery.data, streamedOutcomes]);
+
   const catalog = useMemo(
-    () => filterShortDramaCatalog(searchQuery.data?.list ?? [], shortSourceKeys),
-    [searchQuery.data, shortSourceKeys]
+    () => filterShortDramaCatalog(rawShortItems, shortSourceKeys),
+    [rawShortItems, shortSourceKeys]
   );
 
   const groups = useMemo(() => aggregateResults(catalog), [catalog]);
@@ -473,7 +498,11 @@ export default function ShortsPage() {
             <section className="min-w-0">
               <div className="flex items-center justify-between gap-3 mb-2.5">
                 <h2 className="font-display text-xl font-bold text-content tracking-tight">热门短剧</h2>
-                <span className="text-[11px] text-faint">{catalog.length} 部</span>
+                <span className="text-[11px] text-faint tabular-nums">
+                  {isStreamingCatalog
+                    ? `已就绪 ${streamedOutcomes.length}/${sources.length} 源 · ${catalog.length} 部`
+                    : `${catalog.length} 部`}
+                </span>
               </div>
 
               {/* 题材筛选胶囊 */}
@@ -498,7 +527,7 @@ export default function ShortsPage() {
                 })}
               </div>
 
-              {searchQuery.isLoading ? (
+              {searchQuery.isLoading && catalog.length === 0 ? (
                 <LoadingState className="!py-8" />
               ) : catalog.length === 0 ? (
                 <div className="rounded-2xl bg-surface border border-line/80 p-6 text-center">
@@ -517,8 +546,13 @@ export default function ShortsPage() {
                       <div className="flex items-center gap-2.5">
                         <div className="w-10 h-14 rounded-lg bg-chip overflow-hidden shrink-0">
                           {activeItem.pic && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={activeItem.pic} alt="" className="w-full h-full object-cover" />
+                            <SmartImage
+                              url={activeItem.pic}
+                              mode={imageProxyMode}
+                              customProxy={customImageProxy}
+                              alt=""
+                              className="w-full h-full object-cover"
+                            />
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
@@ -602,6 +636,8 @@ export default function ShortsPage() {
                             }
                             onOpen={() => setActiveItem(group.items[0])}
                             onDetail={() => setDetailItem(group.items[0])}
+                            imageProxyMode={imageProxyMode}
+                            customImageProxy={customImageProxy}
                           />
                         ))}
                       </div>
@@ -782,6 +818,8 @@ function ShortsPosterCard({
   active,
   onOpen,
   onDetail,
+  imageProxyMode,
+  customImageProxy,
 }: {
   title: string;
   pic?: string;
@@ -791,6 +829,8 @@ function ShortsPosterCard({
   active: boolean;
   onOpen: () => void;
   onDetail: () => void;
+  imageProxyMode: 'direct' | 'proxy' | 'custom';
+  customImageProxy: string;
 }) {
   const [failed, setFailed] = useState(false);
   return (
@@ -807,8 +847,15 @@ function ShortsPosterCard({
         aria-label={`播放 ${title}`}
       >
         {pic && !failed ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={pic} alt="" loading="lazy" className="w-full h-full object-cover" onError={() => setFailed(true)} />
+          <SmartImage
+            url={pic}
+            mode={imageProxyMode}
+            customProxy={customImageProxy}
+            alt=""
+            loading="lazy"
+            className="w-full h-full object-cover"
+            onExhausted={() => setFailed(true)}
+          />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-chip">
             <Icon name="playSolid" className="w-6 h-6 text-faint" />

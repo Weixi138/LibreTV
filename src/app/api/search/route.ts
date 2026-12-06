@@ -13,16 +13,24 @@ interface SearchBody {
   wd: string;
   sources: SourceConfig[];
   filterAdult?: boolean;
+  /** short：短剧专场模式，优先抓取源站「短剧」分类目录，未命中时回落关键词搜索 */
+  mode?: 'search' | 'short';
 }
 
 /** 搜索结果短缓存：同一关键词 + 同一组源在 TTL 内直接返回（播放页返回搜索页等场景） */
 const SEARCH_CACHE_TTL = 60 * 1000;
 
-/** 缓存键：wd + 成人过滤 + 排序后的源地址集合（直接用完整字符串，避免哈希碰撞串缓存） */
-function searchCacheKey(wd: string, sources: SourceConfig[], filterAdult: boolean, privateKeys: string[]): string {
+/** 缓存键：mode + wd + 成人过滤 + 排序后的源地址集合（直接用完整字符串，避免哈希碰撞串缓存） */
+function searchCacheKey(
+  wd: string,
+  sources: SourceConfig[],
+  filterAdult: boolean,
+  privateKeys: string[],
+  mode: 'search' | 'short' = 'search'
+): string {
   const urls = sources.map((s) => s.url.replace(/\/+$/, '')).sort().join('|');
   const priv = [...privateKeys].sort().join(',');
-  return `search:${wd}\n${filterAdult ? 1 : 0}\n${urls}\n${priv}`;
+  return `search:${mode}:${wd}\n${filterAdult ? 1 : 0}\n${urls}\n${priv}`;
 }
 
 /**
@@ -59,7 +67,11 @@ function isTimeoutError(err: unknown): boolean {
  * 整源受 SEARCH_SOURCE_TIMEOUT_MS 总死线约束。
  * 旧版在浏览器里打满 N 个请求（暴露用户 IP、无法缓存、超时失控），现全部上移。
  */
-async function searchSource(source: SourceConfig, wd: string): Promise<SourceSearchOutcome> {
+async function searchSource(
+  source: SourceConfig,
+  wd: string,
+  mode: 'search' | 'short' = 'search'
+): Promise<SourceSearchOutcome> {
   const start = Date.now();
   const finish = (outcome: Omit<SourceSearchOutcome, 'ms'>): SourceSearchOutcome => ({
     ...outcome,
@@ -106,11 +118,54 @@ async function searchSource(source: SourceConfig, wd: string): Promise<SourceSea
   };
 
   const run = async (): Promise<SourceSearchOutcome> => {
+    if (mode === 'short') {
+      // 短剧模式：先探测源站分类目录中的「短剧」类目，直接拉取最新短剧列表（标题大多不含「短剧」二字）
+      try {
+        const clsRes = await fetchUpstream(`${base}?ac=list`, {
+          timeoutMs: 5000,
+          headers: cmsRequestHeaders(),
+          signal: controller.signal,
+        });
+        if (clsRes.ok) {
+          const clsData = (await clsRes.json()) as {
+            class?: Array<{ type_id?: string | number; type_name?: string }>;
+          };
+          const shortClasses = (clsData.class ?? []).filter(
+            (c) =>
+              c.type_id != null &&
+              typeof c.type_name === 'string' &&
+              /短剧|微短剧/.test(c.type_name) &&
+              !/擦边|伦理|福利/.test(c.type_name)
+          );
+          if (shortClasses.length > 0) {
+            const targetClass = shortClasses[0];
+            const listRes = await fetchUpstream(
+              `${base}?ac=videolist&t=${encodeURIComponent(String(targetClass.type_id))}&pg=1`,
+              {
+                timeoutMs: 6000,
+                headers: cmsRequestHeaders(),
+                signal: controller.signal,
+              }
+            );
+            if (listRes.ok) {
+              const parsed = parseSearchList(await listRes.json(), source);
+              if (parsed.length > 0) {
+                return { sourceKey: source.key, ok: true, list: parsed };
+              }
+            }
+          }
+        }
+      } catch {
+        // 分类探测失败则回落常规关键词搜索
+      }
+    }
+
     const first = await fetchPage(1);
     const list = parseSearchList(first, source);
     // 源站真实总页数与配置上限取较小者；pagecount 缺失或非法时视为 1 页
     const rawPageCount = parseInt(String((first as { pagecount?: unknown }).pagecount ?? '1'), 10);
-    const pageCount = Math.min(Number.isFinite(rawPageCount) ? Math.max(1, rawPageCount) : 1, SEARCH_MAX_PAGES);
+    const maxPages = mode === 'short' ? 1 : SEARCH_MAX_PAGES;
+    const pageCount = Math.min(Number.isFinite(rawPageCount) ? Math.max(1, rawPageCount) : 1, maxPages);
     if (pageCount > 1) {
       const extraPages = await Promise.all(
         Array.from({ length: pageCount - 1 }, (_, i) => i + 2).map(async (page) => {
@@ -154,7 +209,12 @@ async function searchSource(source: SourceConfig, wd: string): Promise<SourceSea
 }
 
 /** 合并 + 去重 + 过滤 + 排序，stream 与非 stream 两种模式共用 */
-function aggregateOutcomes(outcomes: SourceSearchOutcome[], wd: string, filterAdult: boolean): SearchResponse {
+function aggregateOutcomes(
+  outcomes: SourceSearchOutcome[],
+  wd: string,
+  filterAdult: boolean,
+  mode: 'search' | 'short' = 'search'
+): SearchResponse {
   const seen = new Set<string>();
   let list = outcomes.flatMap((o) => o.list).filter((item) => {
     const key = `${item.sourceKey}_${item.vodId}`;
@@ -164,8 +224,10 @@ function aggregateOutcomes(outcomes: SourceSearchOutcome[], wd: string, filterAd
   });
 
   list = filterAdultResults(list, filterAdult);
-  // 部分源站做分词/OR 模糊搜索（搜「摔跤吧！爸爸」返回一堆「爸爸XXX」），按关键词过滤
-  list = filterRelevantResults(list, wd);
+  // 常规搜索按标题相关性过滤；短剧分类模式返回的是真实短剧目录，标题通常不含「短剧」字样，不做标题硬过滤
+  if (mode !== 'short') {
+    list = filterRelevantResults(list, wd);
+  }
 
   // 私有 NAS/Alist 私人源最高优先级置顶，其次精确命中排在最前，其余按名称
   const exact = normalizeTitle(wd);
@@ -215,8 +277,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: '请至少选择一个点播源' }, { status: 400 });
   }
   const filterAdult = body.filterAdult !== false;
+  const mode: 'search' | 'short' = body.mode === 'short' ? 'short' : 'search';
 
-  const cacheKey = searchCacheKey(wd, sources, filterAdult, privateSources.map((p) => p.key));
+  const cacheKey = searchCacheKey(wd, sources, filterAdult, privateSources.map((p) => p.key), mode);
   const cached = getCache<SearchResponse>(cacheKey);
   if (cached) {
     // 流式模式下缓存命中也要走 done 事件，客户端解析逻辑保持单一
@@ -233,9 +296,9 @@ export async function POST(req: Request) {
   if (!isStream) {
     const [privOutcomes, pubOutcomes] = await Promise.all([
       Promise.all(privateSources.map((p) => searchPrivateSource(p, wd))),
-      Promise.all(sources.map((source) => searchSource(source, wd))),
+      Promise.all(sources.map((source) => searchSource(source, wd, mode))),
     ]);
-    const payload = aggregateOutcomes([...privOutcomes, ...pubOutcomes], wd, filterAdult);
+    const payload = aggregateOutcomes([...privOutcomes, ...pubOutcomes], wd, filterAdult, mode);
     setCache(cacheKey, payload, SEARCH_CACHE_TTL);
     return NextResponse.json(payload);
   }
@@ -260,19 +323,19 @@ export async function POST(req: Request) {
         ...privateSources.map(async (priv, idx) => {
           const outcome = await searchPrivateSource(priv, wd);
           outcomes[idx] = outcome;
-          const { list } = aggregateOutcomes([outcome], wd, filterAdult);
+          const { list } = aggregateOutcomes([outcome], wd, filterAdult, mode);
           send({ type: 'source', ...outcome, list });
         }),
         ...sources.map(async (source, i) => {
-          const outcome = await searchSource(source, wd);
+          const outcome = await searchSource(source, wd, mode);
           outcomes[privateSources.length + i] = outcome;
           // 中间结果与最终结果共用去重和过滤规则，避免无关/成人条目短暂出现在页面上。
-          const { list } = aggregateOutcomes([outcome], wd, filterAdult);
+          const { list } = aggregateOutcomes([outcome], wd, filterAdult, mode);
           send({ type: 'source', ...outcome, list });
         }),
       ]);
 
-      const payload = aggregateOutcomes(outcomes, wd, filterAdult);
+      const payload = aggregateOutcomes(outcomes, wd, filterAdult, mode);
       setCache(cacheKey, payload, SEARCH_CACHE_TTL);
       send({ type: 'done', list: payload.list, failures: payload.failures });
       closed = true;

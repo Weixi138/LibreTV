@@ -31,6 +31,10 @@ function useUpstreamUpdate(current: string | null): UpstreamUpdate | null {
     // 按当前版本隔离缓存到 sessionStorage：一次会话最多请求一次 GitHub API
     const cacheKey = `upstream-latest-tag:${current}`;
     const cached = sessionStorage.getItem(cacheKey);
+    if (cached === '__unavailable__') {
+      setState(null);
+      return;
+    }
     if (cached) {
       setState(
         compareVersions(cached, current) > 0
@@ -41,10 +45,23 @@ function useUpstreamUpdate(current: string | null): UpstreamUpdate | null {
     }
     let alive = true;
     fetch(UPSTREAM_TAGS_API)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((tags: { name?: string }[]) => {
+      .then((r) => {
+        if (!r.ok) {
+          try {
+            sessionStorage.setItem(cacheKey, '__unavailable__');
+          } catch { /* ignore */ }
+          if (alive) setState(null);
+          return null;
+        }
+        return r.json();
+      })
+      .then((tags: { name?: string }[] | null) => {
+        if (!tags || !alive) return;
         const name = tags[0]?.name?.replace(/^v/, '');
-        if (!name || !alive) return;
+        if (!name) {
+          setState(null);
+          return;
+        }
         try {
           sessionStorage.setItem(cacheKey, name);
         } catch {
@@ -58,6 +75,9 @@ function useUpstreamUpdate(current: string | null): UpstreamUpdate | null {
       })
       .catch(() => {
         /* 网络受限 / 触发 GitHub 限流时静默跳过 */
+        try {
+          sessionStorage.setItem(cacheKey, '__unavailable__');
+        } catch { /* ignore */ }
         if (alive) setState(null);
       });
     return () => {

@@ -90,11 +90,13 @@ export function serializeDiscoverParams(state: DiscoverFilterState): string {
 }
 
 /**
- * 将多维筛选状态映射为后端 `/api/douban` 的 type & tag 参数。
+ * 将多维筛选状态映射为后端 `/api/douban` 的 type、tag（支持逗号多维组合）与 sort 参数。
+ * 频道 + 地区 + 题材 + 排序可以真正叠加生效，不再彼此覆盖。
  */
 export function resolveDoubanQueryForFilters(state: DiscoverFilterState): {
   type: 'movie' | 'tv';
   tag: string;
+  sort?: 'T' | 'U' | 'R' | 'S';
 } {
   const isTvChannel =
     state.channel === 'tv' ||
@@ -104,36 +106,60 @@ export function resolveDoubanQueryForFilters(state: DiscoverFilterState): {
     state.channel === 'short';
 
   const type: 'movie' | 'tv' = isTvChannel ? 'tv' : 'movie';
+  const sort: 'R' | 'S' | undefined =
+    state.sort === 'rating' ? 'S' : state.sort === 'latest' ? 'R' : undefined;
 
-  if (state.channel === 'anime') return { type: 'tv', tag: '日本动画' };
-  if (state.channel === 'variety') return { type: 'tv', tag: '综艺' };
-  if (state.channel === 'doc') return { type: 'tv', tag: '纪录片' };
-  if (state.channel === 'short') return { type: 'tv', tag: '热门' };
+  const tags: string[] = [];
 
-  if (state.sort === 'rating') return { type, tag: '豆瓣高分' };
-  if (state.sort === 'latest') return { type, tag: '最新' };
-
-  if (state.genre !== 'all') {
-    const genreLabel = GENRE_OPTIONS.find((g) => g.id === state.genre)?.label;
-    if (genreLabel) return { type, tag: genreLabel };
+  if (state.channel === 'anime') {
+    if (state.region === 'all' && state.genre === 'all') {
+      return sort ? { type: 'tv', tag: '日本动画', sort } : { type: 'tv', tag: '日本动画' };
+    }
+    tags.push('动画');
+  } else if (state.channel === 'variety') {
+    tags.push('综艺');
+  } else if (state.channel === 'doc') {
+    tags.push('纪录片');
+  } else if (state.channel === 'short') {
+    tags.push('短剧');
   }
 
   if (state.region !== 'all') {
-    if (type === 'tv') {
-      const tvRegionMap: Record<DiscoverRegion, string> = {
-        all: '热门',
-        chinese: '国产剧',
-        japan: '日剧',
-        western: '美剧',
-        korea: '韩剧',
-      };
-      return { type: 'tv', tag: tvRegionMap[state.region] };
-    }
     const regionLabel = REGION_OPTIONS.find((r) => r.id === state.region)?.label;
-    if (regionLabel) return { type: 'movie', tag: regionLabel };
+    if (regionLabel) {
+      // 纯剧集频道且无其他标签时，沿用豆瓣剧集高频地区标签（国产剧/日剧/美剧/韩剧）
+      if (state.channel === 'tv' && state.genre === 'all' && tags.length === 0) {
+        const tvRegionMap: Record<DiscoverRegion, string> = {
+          all: '热门',
+          chinese: '国产剧',
+          japan: '日剧',
+          western: '美剧',
+          korea: '韩剧',
+        };
+        tags.push(tvRegionMap[state.region]);
+      } else {
+        tags.push(regionLabel);
+      }
+    }
   }
 
-  return { type, tag: '热门' };
+  if (state.genre !== 'all') {
+    const genreLabel = GENRE_OPTIONS.find((g) => g.id === state.genre)?.label;
+    if (genreLabel && !tags.includes(genreLabel)) {
+      tags.push(genreLabel);
+    }
+  }
+
+  const tag =
+    tags.length > 0
+      ? tags.join(',')
+      : state.sort === 'rating'
+        ? '豆瓣高分'
+        : state.sort === 'latest'
+          ? '最新'
+          : '热门';
+
+  return sort ? { type, tag, sort } : { type, tag };
 }
 
 /**

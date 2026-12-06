@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import { api } from '@/lib/client-api';
 import { copyToClipboard } from '@/lib/clipboard';
 import { Header } from '@/components/header';
@@ -86,37 +86,43 @@ function LiveContent() {
     return allLiveSources({ liveEnvSources, liveSubscriptions }).filter((s) => selected.has(s.url));
   }, [liveSelectedUrls, liveEnvSources, liveSubscriptions]);
 
-  // 聚合全部直播源的 M3U 解析结果（单源失败不影响整体）
-  const playlistsQuery = useQuery({
-    queryKey: ['livePlaylists', sources.map((s) => s.url).join('|')],
-    queryFn: async () => {
-      const results = await Promise.allSettled(sources.map((s) => api.livePlaylist(s.url)));
-      return sources.map((source, i) => ({ source, result: results[i] }));
-    },
-    enabled: verified && sources.length > 0,
-    staleTime: 10 * 60_000,
+  // 逐源独立拉取 M3U：任一可用源返回后立即展示频道，不被个别慢源/死链拖住整页
+  const playlistQueries = useQueries({
+    queries: sources.map((source) => ({
+      queryKey: ['livePlaylist', source.url],
+      queryFn: ({ signal }: { signal: AbortSignal }) => api.livePlaylist(source.url, false, signal),
+      enabled: verified,
+      staleTime: 10 * 60_000,
+      retry: false,
+    })),
   });
+
+  const pendingCount = playlistQueries.filter((q) => q.isLoading).length;
+  const anyLoading = pendingCount > 0;
 
   const { channels, groups, failedCount } = useMemo(() => {
     const list: LiveChannelItem[] = [];
     const seen = new Set<string>();
     let failed = 0;
-    for (const { source, result } of playlistsQuery.data ?? []) {
-      if (result.status !== 'fulfilled') {
+    sources.forEach((source, i) => {
+      const q = playlistQueries[i];
+      if (!q) return;
+      if (q.isError) {
         failed++;
-        continue;
+        return;
       }
-      for (const c of result.value.channels) {
+      if (!q.data) return;
+      for (const c of q.data.channels) {
         if (seen.has(c.url)) continue;
         seen.add(c.url);
         list.push({ ...c, epg: source.epg, sourceUrl: source.url });
       }
-    }
+    });
     const groups = [...new Set(list.map((c) => c.group).filter((g): g is string => Boolean(g)))].sort(
       (a, b) => a.localeCompare(b, 'zh')
     );
     return { channels: list, groups, failedCount: failed };
-  }, [playlistsQuery.data]);
+  }, [sources, playlistQueries]);
 
   // 当前频道：优先取列表内完整对象（含台标），否则由 URL 参数重建
   const currentUrl = searchParams.get('url') || '';
@@ -430,7 +436,7 @@ function LiveContent() {
                       ? liveEnvSources.length + liveSubscriptions.length > 0
                         ? '所有直播源均已停用，请在设置中勾选启用'
                         : '请先在设置中添加直播源（M3U 订阅）'
-                      : playlistsQuery.isLoading
+                      : anyLoading && channels.length === 0
                         ? '频道列表加载中...'
                         : '从右侧选择一个频道开始观看'}
                   </p>
@@ -690,7 +696,7 @@ function LiveContent() {
               </button>
             </div>
             <div className="flex-1 min-h-0 flex flex-col">
-              {playlistsQuery.isLoading && channels.length === 0 ? (
+              {anyLoading && channels.length === 0 ? (
                 <div className="flex-1 flex items-center justify-center">
                   <Spinner size="lg" />
                 </div>
@@ -703,13 +709,13 @@ function LiveContent() {
                   onFilteredChange={handleFilteredChange}
                 />
               )}
-              {(failedCount > 0 || sources.length === 0) && (
+              {(failedCount > 0 || pendingCount > 0 || sources.length === 0) && (
                 <p className="text-[10px] text-faint px-3 py-1.5 border-t border-line shrink-0">
                   {sources.length === 0
                     ? liveEnvSources.length + liveSubscriptions.length > 0
                       ? '所有直播源均已停用，请在设置中勾选启用'
                       : '暂无直播源，请在设置 → 直播源中添加'
-                    : `${failedCount > 0 ? `${failedCount} 个订阅拉取失败 · ` : ''}共 ${sources.length} 个已启用源`}
+                    : `${pendingCount > 0 ? `正在拉取其余 ${pendingCount} 个源 · ` : ''}${failedCount > 0 ? `${failedCount} 个订阅拉取失败 · ` : ''}共 ${sources.length} 个已启用源`}
                 </p>
               )}
             </div>

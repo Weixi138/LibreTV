@@ -33,7 +33,8 @@ interface BangumiCalendarDay {
 /** 单条 subject → DoubanItem；缺标题或封面的条目视为脏数据丢弃 */
 export function subjectToItem(subject: BangumiSubject): DoubanItem | undefined {
   const title = subject.name_cn || subject.name;
-  const cover = subject.images?.large || subject.images?.common || subject.images?.medium;
+  const rawCover = subject.images?.large || subject.images?.common || subject.images?.medium;
+  const cover = rawCover?.replace(/^http:\/\/lain\.bgm\.tv\//i, 'https://lain.bgm.tv/');
   if (!subject.id || !title || !cover) return undefined;
   const score = subject.rating?.score ?? 0;
   return {

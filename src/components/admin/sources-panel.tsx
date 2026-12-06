@@ -1,16 +1,24 @@
 'use client';
 
-import { useState } from 'react';
-import type { AdminLiveSource, AdminVodSource, PublicPrivateMediaSource } from '@/lib/server-store';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AdminLiveSource,
+  AdminSubscription,
+  AdminVodSource,
+  PublicPrivateMediaSource,
+} from '@/lib/server-store';
 import { Icon } from '@/components/icon';
 import { useToast } from '@/components/toast';
+import { useAppStore } from '@/lib/store';
 import { adminJson } from './admin-types';
-import { cn } from '@/lib/utils';
+import { cn, hostnameOf } from '@/lib/utils';
 
 export function SourcesPanel({
   sources,
   liveSources,
   privateSources = [],
+  subscriptions = [],
+  focusSignal = 0,
   onChange,
   onProbeAll,
   probing,
@@ -18,27 +26,84 @@ export function SourcesPanel({
   sources: AdminVodSource[];
   liveSources: AdminLiveSource[];
   privateSources?: PublicPrivateMediaSource[];
-  onChange: (nextVod: AdminVodSource[], nextLive: AdminLiveSource[], nextPrivate?: PublicPrivateMediaSource[]) => void;
+  subscriptions?: AdminSubscription[];
+  focusSignal?: number;
+  onChange: (
+    nextVod: AdminVodSource[],
+    nextLive: AdminLiveSource[],
+    nextPrivate?: PublicPrivateMediaSource[],
+    nextSubscriptions?: AdminSubscription[]
+  ) => void;
   onProbeAll: () => void;
   probing: boolean;
 }) {
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [syncingSubUrl, setSyncingSubUrl] = useState<string | null>(null);
+
+  // 订阅 / 批量导入
+  const [subUrl, setSubUrl] = useState('');
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState('');
+
+  // 单条添加：影视与短剧源
   const [newName, setNewName] = useState('');
   const [newUrl, setNewUrl] = useState('');
   const [newCategory, setNewCategory] = useState<'vod' | 'short'>('vod');
   const [newIsAdult, setNewIsAdult] = useState(false);
+  const [vodSearch, setVodSearch] = useState('');
 
+  // 单条添加：IPTV 直播源
   const [newLiveName, setNewLiveName] = useState('');
   const [newLiveUrl, setNewLiveUrl] = useState('');
   const [newLiveEpg, setNewLiveEpg] = useState('');
 
+  // 单条添加：私有 NAS / Alist / WebDAV
   const [privName, setPrivName] = useState('');
   const [privType, setPrivType] = useState<'alist' | 'webdav'>('alist');
   const [privUrl, setPrivUrl] = useState('');
   const [privRoot, setPrivRoot] = useState('/');
   const [privUser, setPrivUser] = useState('');
   const [privSecret, setPrivSecret] = useState('');
+
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (focusSignal > 0 && importInputRef.current) {
+      importInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      importInputRef.current.focus();
+    }
+  }, [focusSignal]);
+
+  // 检测当前浏览器本地设置中已导入、尚未同步至服务端后台的数据源
+  const localCustomAPIs = useAppStore((s) => s.customAPIs);
+  const localLiveSubs = useAppStore((s) => s.liveSubscriptions);
+  const localSubscriptions = useAppStore((s) => s.subscriptions);
+
+  const unsyncedLocal = useMemo(() => {
+    const serverVodUrls = new Set(sources.map((s) => s.url.replace(/\/+$/, '')));
+    const serverLiveUrls = new Set(liveSources.map((s) => s.url.trim()));
+    const serverSubUrls = new Set(subscriptions.map((s) => s.url.replace(/\/+$/, '')));
+
+    const vod = localCustomAPIs.filter((s) => s.url && !serverVodUrls.has(s.url.replace(/\/+$/, '')));
+    const live = localLiveSubs.filter((s) => s.url && !serverLiveUrls.has(s.url.trim()));
+    const subs = localSubscriptions.filter((s) => s.url && !serverSubUrls.has(s.url.replace(/\/+$/, '')));
+    return { vod, live, subs, total: vod.length + live.length + subs.length };
+  }, [localCustomAPIs, localLiveSubs, localSubscriptions, sources, liveSources, subscriptions]);
+
+  const filteredVodSources = useMemo(() => {
+    const q = vodSearch.trim().toLowerCase();
+    if (!q) return sources;
+    return sources.filter(
+      (s) => s.name.toLowerCase().includes(q) || s.url.toLowerCase().includes(q)
+    );
+  }, [sources, vodSearch]);
+
+  const offlineVodCount = useMemo(
+    () => sources.filter((s) => s.lastOk === false).length,
+    [sources]
+  );
 
   const saveAll = async (
     nextVod: AdminVodSource[],
@@ -52,7 +117,9 @@ export function SourcesPanel({
       username?: string;
       secret?: string;
       enabled?: boolean;
-    }>
+    }>,
+    nextSubscriptions?: AdminSubscription[],
+    successMsg = '已保存并全局下发'
   ) => {
     setSaving(true);
     try {
@@ -60,25 +127,152 @@ export function SourcesPanel({
         sources: AdminVodSource[];
         liveSources: AdminLiveSource[];
         privateSources?: PublicPrivateMediaSource[];
-      }>(
-        '/api/admin/sources',
-        {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sources: nextVod,
-            liveSources: nextLive,
-            ...(nextPrivatePayload !== undefined ? { privateSources: nextPrivatePayload } : {}),
-          }),
-        }
-      );
-      onChange(res.sources, res.liveSources, res.privateSources);
-      toast('已保存并全局下发', 'success');
+        subscriptions?: AdminSubscription[];
+      }>('/api/admin/sources', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sources: nextVod,
+          liveSources: nextLive,
+          ...(nextPrivatePayload !== undefined ? { privateSources: nextPrivatePayload } : {}),
+          ...(nextSubscriptions !== undefined ? { subscriptions: nextSubscriptions } : {}),
+        }),
+      });
+      onChange(res.sources, res.liveSources, res.privateSources, res.subscriptions);
+      toast(successMsg, 'success');
     } catch (err) {
       toast(err instanceof Error ? err.message : '保存失败', 'error');
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleImportSubscription = async (
+    url: string,
+    opts: { saveAsSubscription: boolean; importToGlobal: boolean }
+  ) => {
+    const clean = url.trim();
+    if (!/^https?:\/\//.test(clean)) {
+      toast('请填写以 http:// 或 https:// 开头的订阅地址', 'error');
+      return;
+    }
+    setImporting(true);
+    setSyncingSubUrl(clean);
+    try {
+      const res = await adminJson<{
+        name?: string;
+        parsedVod: number;
+        parsedLive: number;
+        addedVod: number;
+        addedLive: number;
+        statsSummary?: string;
+        sources: AdminVodSource[];
+        liveSources: AdminLiveSource[];
+        privateSources?: PublicPrivateMediaSource[];
+        subscriptions?: AdminSubscription[];
+      }>('/api/admin/sources', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: clean,
+          saveAsSubscription: opts.saveAsSubscription,
+          importToGlobal: opts.importToGlobal,
+        }),
+      });
+      onChange(res.sources, res.liveSources, res.privateSources, res.subscriptions);
+      setSubUrl('');
+      const msg = opts.importToGlobal
+        ? `导入成功：新增 ${res.addedVod} 个点播源、${res.addedLive} 个直播源（共解析 ${res.parsedVod}/${res.parsedLive}）`
+        : `已添加全局订阅「${res.name || hostnameOf(clean)}」（含 ${res.parsedVod} 点播 / ${res.parsedLive} 直播）`;
+      toast(res.statsSummary ? `${msg}；${res.statsSummary}` : msg, 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '订阅导入失败', 'error');
+    } finally {
+      setImporting(false);
+      setSyncingSubUrl(null);
+    }
+  };
+
+  const handleBulkImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bulkText.trim()) {
+      toast('请粘贴 JSON 配置或每行「名称,接口地址」文本', 'warning');
+      return;
+    }
+    setImporting(true);
+    try {
+      const res = await adminJson<{
+        parsedVod: number;
+        parsedLive: number;
+        addedVod: number;
+        addedLive: number;
+        statsSummary?: string;
+        sources: AdminVodSource[];
+        liveSources: AdminLiveSource[];
+        privateSources?: PublicPrivateMediaSource[];
+        subscriptions?: AdminSubscription[];
+      }>('/api/admin/sources', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rawText: bulkText,
+          importToGlobal: true,
+        }),
+      });
+      onChange(res.sources, res.liveSources, res.privateSources, res.subscriptions);
+      setBulkText('');
+      setBulkOpen(false);
+      toast(
+        `批量导入完成：新增 ${res.addedVod} 个点播源、${res.addedLive} 个直播源`,
+        'success'
+      );
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '批量解析失败', 'error');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleSyncLocalToAdmin = async () => {
+    const now = Date.now();
+    const mergedVod: AdminVodSource[] = [
+      ...sources,
+      ...unsyncedLocal.vod.map((s, idx): AdminVodSource => ({
+        key: `adm_loc_${now}_${idx}`,
+        name: s.name,
+        url: s.url.replace(/\/+$/, ''),
+        detail: s.detail,
+        isAdult: Boolean(s.isAdult),
+        category: /(短剧|微短剧|竖屏|duanju|short)/i.test(`${s.name}${s.url}`) ? 'short' : 'vod',
+        enabled: true,
+      })),
+    ];
+    const mergedLive: AdminLiveSource[] = [
+      ...liveSources,
+      ...unsyncedLocal.live.map((s, idx): AdminLiveSource => ({
+        key: `live_loc_${now}_${idx}`,
+        name: s.name || hostnameOf(s.url),
+        url: s.url,
+        epg: s.epg,
+        enabled: true,
+      })),
+    ];
+    const mergedSubs: AdminSubscription[] = [
+      ...subscriptions,
+      ...unsyncedLocal.subs.map((s): AdminSubscription => ({
+        url: s.url,
+        name: s.name,
+        refreshDays: s.refreshDays ?? 1,
+        enabled: s.enabled !== false,
+      })),
+    ];
+    await saveAll(
+      mergedVod,
+      mergedLive,
+      undefined,
+      mergedSubs,
+      `已同步 ${unsyncedLocal.vod.length} 个点播源、${unsyncedLocal.live.length} 个直播源、${unsyncedLocal.subs.length} 个订阅到后台并全局下发`
+    );
   };
 
   const addVodSource = (e: React.FormEvent) => {
@@ -124,14 +318,255 @@ export function SourcesPanel({
 
   return (
     <div className="space-y-6">
-      {/* 点播与短剧源 */}
+      {/* 检测到浏览器本地源：一键同步到服务端后台 */}
+      {unsyncedLocal.total > 0 && (
+        <section className="rounded-2xl bg-surface border border-accent/20 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-[0_6px_24px_rgba(17,19,21,0.05)]">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-success shrink-0" />
+              <h2 className="text-sm font-semibold text-content">
+                检测到当前浏览器已有本地数据源尚未同步到后台
+              </h2>
+            </div>
+            <p className="text-xs text-muted mt-1">
+              可一键将前端设置里添加的{' '}
+              <strong className="text-content">{unsyncedLocal.vod.length}</strong> 个点播源、
+              <strong className="text-content">{unsyncedLocal.live.length}</strong> 个直播源、
+              <strong className="text-content">{unsyncedLocal.subs.length}</strong> 个订阅写入服务端全局下发配置
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSyncLocalToAdmin()}
+            className="btn-primary h-9 text-xs sm:text-sm shrink-0"
+          >
+            <Icon name="server" className="w-3.5 h-3.5" />
+            {saving ? '同步中...' : '一键同步至后台'}
+          </button>
+        </section>
+      )}
+
+      {/* 1. 数据源订阅与批量导入 */}
       <section className="rounded-2xl bg-surface border border-line/80 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h2 className="text-base font-semibold text-content">影视与短剧采集源（全局下发）</h2>
+            <h2 className="text-base font-semibold text-content">数据源订阅与批量导入（全局下发）</h2>
+            <p className="text-xs text-muted mt-0.5">
+              支持 LibreTV 源列表 JSON、TVBOX 配置 JSON 订阅链接，或直接粘贴 JSON / 文本批量导入点播源与直播源
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBulkOpen((v) => !v)}
+            className="btn-sm btn-ghost"
+          >
+            <Icon name="link" className="w-3.5 h-3.5" />
+            {bulkOpen ? '收起文本导入' : 'JSON / 文本批量导入'}
+          </button>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleImportSubscription(subUrl, { saveAsSubscription: true, importToGlobal: true });
+          }}
+          className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 mb-4 p-3.5 rounded-xl bg-chip/60 border border-line/60"
+        >
+          <input
+            ref={importInputRef}
+            type="url"
+            value={subUrl}
+            onChange={(e) => setSubUrl(e.target.value)}
+            placeholder="订阅地址（如 https://raw.githubusercontent.com/.../libretv-sources.json 或 TVBOX JSON）"
+            className="input sm:col-span-7 bg-surface"
+          />
+          <button
+            type="submit"
+            disabled={importing || saving || !subUrl.trim()}
+            className="btn-primary sm:col-span-3 h-10 text-xs sm:text-sm"
+          >
+            <Icon name="plus" className="w-4 h-4" />
+            {importing ? '解析导入中...' : '解析并导入全局源'}
+          </button>
+          <button
+            type="button"
+            disabled={importing || saving || !subUrl.trim()}
+            onClick={() =>
+              void handleImportSubscription(subUrl, { saveAsSubscription: true, importToGlobal: false })
+            }
+            className="btn-ghost sm:col-span-2 h-10 text-xs bg-surface"
+            title="仅保存订阅链接并下发至所有客户端自动拉取"
+          >
+            仅存为订阅
+          </button>
+        </form>
+
+        {bulkOpen && (
+          <form
+            onSubmit={handleBulkImport}
+            className="mb-4 p-3.5 rounded-xl bg-chip/50 border border-line/60 space-y-2.5"
+          >
+            <textarea
+              rows={5}
+              value={bulkText}
+              onChange={(e) => setBulkText(e.target.value)}
+              placeholder={'支持直接粘贴 LibreTV-SourceList JSON、TVBOX JSON，或每行一条：\n爱奇艺资源,https://iqiyizyapi.com/api.php/provide/vod\n央视直播,https://example.com/cn.m3u'}
+              className="input w-full bg-surface font-mono text-xs leading-relaxed"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button type="button" onClick={() => setBulkOpen(false)} className="btn-ghost btn-sm">
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={importing || !bulkText.trim()}
+                className="btn-primary btn-sm"
+              >
+                {importing ? '解析中...' : '批量解析并导入'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* 已保存的全局订阅列表 */}
+        <div className="divide-y divide-line/60">
+          {subscriptions.length === 0 ? (
+            <p className="text-xs text-faint py-3 text-center">
+              暂无全局数据源订阅；填入上方 JSON 订阅链接即可一键导入全套点播源与直播源
+            </p>
+          ) : (
+            subscriptions.map((sub) => {
+              const busy = syncingSubUrl === sub.url;
+              return (
+                <div key={sub.url} className="py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          'w-2 h-2 rounded-full shrink-0',
+                          sub.enabled ? 'bg-success' : 'bg-faint'
+                        )}
+                      />
+                      <span className="text-sm font-medium text-content truncate">
+                        {sub.name || hostnameOf(sub.url)}
+                      </span>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-chip text-muted">
+                        全局订阅
+                      </span>
+                    </div>
+                    <p className="text-xs text-faint mt-0.5 truncate">{sub.url}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={importing}
+                      onClick={() =>
+                        void handleImportSubscription(sub.url, {
+                          saveAsSubscription: true,
+                          importToGlobal: true,
+                        })
+                      }
+                      className="btn-ghost btn-sm text-xs"
+                      title="重新拉取该订阅并合并新增源到全局列表"
+                    >
+                      <Icon name="refresh" className={cn('w-3.5 h-3.5', busy && 'animate-spin')} />
+                      同步导入
+                    </button>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={sub.enabled}
+                      onClick={() => {
+                        const next = subscriptions.map((x) =>
+                          x.url === sub.url ? { ...x, enabled: !x.enabled } : x
+                        );
+                        void saveAll(sources, liveSources, undefined, next);
+                      }}
+                      className={cn(
+                        'w-10 h-6 rounded-full p-0.5 transition-colors',
+                        sub.enabled ? 'bg-success' : 'bg-chip border border-line'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'block w-5 h-5 rounded-full bg-white shadow transition-transform',
+                          sub.enabled ? 'translate-x-4' : 'translate-x-0'
+                        )}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`删除订阅 ${sub.name || sub.url}`}
+                      onClick={() =>
+                        void saveAll(
+                          sources,
+                          liveSources,
+                          undefined,
+                          subscriptions.filter((x) => x.url !== sub.url)
+                        )
+                      }
+                      className="p-1.5 rounded-full text-faint hover:text-danger hover:bg-danger/10 transition-colors"
+                    >
+                      <Icon name="trash" className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </section>
+
+      {/* 2. 点播与短剧源 */}
+      <section className="rounded-2xl bg-surface border border-line/80 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-content">影视与短剧采集源（全局下发）</h2>
+              <span className="text-xs text-muted tabular-nums">
+                共 {sources.length} 个 · 已启用 {sources.filter((s) => s.enabled).length}
+              </span>
+            </div>
             <p className="text-xs text-muted mt-0.5">启用后的源站将作为默认源下发至所有成员端，支持 Apple CMS / 短剧专线</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {sources.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    const allOn = sources.every((s) => s.enabled);
+                    void saveAll(
+                      sources.map((s) => ({ ...s, enabled: !allOn })),
+                      liveSources
+                    );
+                  }}
+                  className="btn-sm btn-ghost"
+                >
+                  {sources.every((s) => s.enabled) ? '全部停用' : '全部启用'}
+                </button>
+                {offlineVodCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                      void saveAll(
+                        sources.filter((s) => s.lastOk !== false),
+                        liveSources,
+                        undefined,
+                        undefined,
+                        `已移除 ${offlineVodCount} 个测活离线源`
+                      )
+                    }
+                    className="btn-sm btn-ghost text-danger"
+                  >
+                    清除离线源 ({offlineVodCount})
+                  </button>
+                )}
+              </>
+            )}
             <button type="button" onClick={onProbeAll} disabled={probing} className="btn-sm btn-ghost">
               <Icon name="refresh" className={cn('w-3.5 h-3.5', probing && 'animate-spin')} />
               {probing ? '测活中...' : '一键全量测活'}
@@ -139,7 +574,7 @@ export function SourcesPanel({
           </div>
         </div>
 
-        <form onSubmit={addVodSource} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 mb-5 p-3.5 rounded-xl bg-chip/60 border border-line/60">
+        <form onSubmit={addVodSource} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 mb-4 p-3.5 rounded-xl bg-chip/60 border border-line/60">
           <input
             type="text"
             value={newName}
@@ -177,11 +612,25 @@ export function SourcesPanel({
           </label>
         </form>
 
-        <div className="divide-y divide-line/60">
+        {sources.length > 6 && (
+          <div className="mb-3">
+            <input
+              type="search"
+              value={vodSearch}
+              onChange={(e) => setVodSearch(e.target.value)}
+              placeholder={`搜索已配置的 ${sources.length} 个点播源（按名称或域名）...`}
+              className="input w-full text-xs"
+            />
+          </div>
+        )}
+
+        <div className="divide-y divide-line/60 max-h-[520px] overflow-y-auto scrollbar-thin pr-1">
           {sources.length === 0 ? (
-            <p className="text-sm text-muted py-6 text-center">暂无配置，当前将回落读取环境变量 DEFAULT_SOURCES</p>
+            <p className="text-sm text-muted py-6 text-center">暂无配置，可在上方导入订阅链接或手动添加单个点播源</p>
+          ) : filteredVodSources.length === 0 ? (
+            <p className="text-sm text-muted py-6 text-center">没有匹配「{vodSearch}」的点播源</p>
           ) : (
-            sources.map((s) => (
+            filteredVodSources.map((s) => (
               <div key={s.key} className="py-3 flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
@@ -215,7 +664,7 @@ export function SourcesPanel({
                     aria-checked={s.enabled}
                     onClick={() => {
                       const next = sources.map((x) => (x.key === s.key ? { ...x, enabled: !x.enabled } : x));
-                      saveAll(next, liveSources);
+                      void saveAll(next, liveSources);
                     }}
                     className={cn(
                       'w-10 h-6 rounded-full p-0.5 transition-colors',
@@ -232,7 +681,7 @@ export function SourcesPanel({
                   <button
                     type="button"
                     aria-label={`删除 ${s.name}`}
-                    onClick={() => saveAll(sources.filter((x) => x.key !== s.key), liveSources)}
+                    onClick={() => void saveAll(sources.filter((x) => x.key !== s.key), liveSources)}
                     className="p-1.5 rounded-full text-faint hover:text-danger hover:bg-danger/10 transition-colors"
                   >
                     <Icon name="trash" className="w-4 h-4" />
@@ -244,9 +693,12 @@ export function SourcesPanel({
         </div>
       </section>
 
-      {/* IPTV 直播源 */}
+      {/* 3. IPTV 直播源 */}
       <section className="rounded-2xl bg-surface border border-line/80 p-5 sm:p-6">
-        <h2 className="text-base font-semibold text-content mb-1">IPTV 直播源（M3U + EPG）</h2>
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <h2 className="text-base font-semibold text-content">IPTV 直播源（M3U + EPG）</h2>
+          <span className="text-xs text-muted tabular-nums">共 {liveSources.length} 个</span>
+        </div>
         <p className="text-xs text-muted mb-4">下发给 /live 直播页使用的全局频道订阅</p>
 
         <form onSubmit={addLiveSource} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 mb-5 p-3.5 rounded-xl bg-chip/60 border border-line/60">
@@ -279,7 +731,7 @@ export function SourcesPanel({
 
         <div className="divide-y divide-line/60">
           {liveSources.length === 0 ? (
-            <p className="text-sm text-muted py-4 text-center">暂无自定义直播源（将回落读取 DEFAULT_LIVE_SOURCES）</p>
+            <p className="text-sm text-muted py-4 text-center">暂无自定义直播源（可在上方订阅导入或手动添加）</p>
           ) : (
             liveSources.map((s) => (
               <div key={s.key} className="py-3 flex items-center justify-between gap-3">
@@ -296,6 +748,7 @@ export function SourcesPanel({
                   <p className="text-xs text-faint mt-0.5 truncate tabular-nums">
                     {s.url}
                     {typeof s.latencyMs === 'number' && ` · ${s.latencyMs}ms`}
+                    {s.lastError && ` · ${s.lastError}`}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -305,7 +758,7 @@ export function SourcesPanel({
                     aria-checked={s.enabled}
                     onClick={() => {
                       const next = liveSources.map((x) => (x.key === s.key ? { ...x, enabled: !x.enabled } : x));
-                      saveAll(sources, next);
+                      void saveAll(sources, next);
                     }}
                     className={cn(
                       'w-10 h-6 rounded-full p-0.5 transition-colors',
@@ -322,7 +775,7 @@ export function SourcesPanel({
                   <button
                     type="button"
                     aria-label={`删除 ${s.name}`}
-                    onClick={() => saveAll(sources, liveSources.filter((x) => x.key !== s.key))}
+                    onClick={() => void saveAll(sources, liveSources.filter((x) => x.key !== s.key))}
                     className="p-1.5 rounded-full text-faint hover:text-danger hover:bg-danger/10 transition-colors"
                   >
                     <Icon name="trash" className="w-4 h-4" />
@@ -334,7 +787,7 @@ export function SourcesPanel({
         </div>
       </section>
 
-      {/* 私有 NAS / Alist / WebDAV 混合源 */}
+      {/* 4. 私有 NAS / Alist / WebDAV 混合源 */}
       <section className="rounded-2xl bg-surface border border-line/80 p-5 sm:p-6">
         <div className="mb-4">
           <div className="flex items-center gap-2">
@@ -381,7 +834,7 @@ export function SourcesPanel({
             setPrivRoot('/');
             setPrivUser('');
             setPrivSecret('');
-            saveAll(sources, liveSources, nextPayload);
+            void saveAll(sources, liveSources, nextPayload);
           }}
           className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 mb-5 p-3.5 rounded-xl bg-chip/60 border border-line/60"
         >
@@ -478,7 +931,7 @@ export function SourcesPanel({
                         username: x.username,
                         enabled: x.key === p.key ? !x.enabled : x.enabled,
                       }));
-                      saveAll(sources, liveSources, nextPayload);
+                      void saveAll(sources, liveSources, nextPayload);
                     }}
                     className={cn(
                       'w-10 h-6 rounded-full p-0.5 transition-colors',
@@ -507,7 +960,7 @@ export function SourcesPanel({
                           username: x.username,
                           enabled: x.enabled,
                         }));
-                      saveAll(sources, liveSources, nextPayload);
+                      void saveAll(sources, liveSources, nextPayload);
                     }}
                     className="p-1.5 rounded-full text-faint hover:text-danger hover:bg-danger/10 transition-colors"
                   >

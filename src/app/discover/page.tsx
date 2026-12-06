@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Header } from '@/components/header';
 import { SiteFooter } from '@/components/site-footer';
@@ -152,14 +152,44 @@ function DiscoverContent() {
     return merged;
   }, [calendarQuery.data, filterState.day, hotTvQuery.data]);
 
-  // 多维筛选推荐列表
+  // 多维筛选推荐列表（支持翻页加载更多）
   const doubanQueryParams = useMemo(() => resolveDoubanQueryForFilters(filterState), [filterState]);
+  const DISCOVER_PAGE_SIZE = 25;
 
-  const recommendQuery = useQuery({
-    queryKey: ['discover-recommend', doubanQueryParams.type, doubanQueryParams.tag],
-    queryFn: () => api.douban(doubanQueryParams.type, doubanQueryParams.tag, 0, 25),
+  const recommendQuery = useInfiniteQuery({
+    queryKey: ['discover-recommend', doubanQueryParams.type, doubanQueryParams.tag, doubanQueryParams.sort ?? ''],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      api.douban(
+        doubanQueryParams.type,
+        doubanQueryParams.tag,
+        pageParam,
+        DISCOVER_PAGE_SIZE,
+        signal,
+        doubanQueryParams.sort
+      ),
+    getNextPageParam: (last, pages, offset) => {
+      if (last.items.length === 0) return undefined;
+      const prevIds = new Set(pages.slice(0, -1).flatMap((p) => p.items.map((i) => i.id)));
+      return last.items.some((i) => !prevIds.has(i.id)) ? offset + DISCOVER_PAGE_SIZE : undefined;
+    },
     staleTime: 5 * 60 * 1000,
+    retry: false,
   });
+
+  const mergedRecommendItems = useMemo(() => {
+    const seen = new Set<string>();
+    const out: DoubanItem[] = [];
+    for (const page of recommendQuery.data?.pages ?? []) {
+      for (const item of page.items) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          out.push(item);
+        }
+      }
+    }
+    return out;
+  }, [recommendQuery.data]);
 
   const preferredKeywords = useMemo(() => {
     const fromHistory = (historyList ?? []).map((h) => h.title.slice(0, 2)).filter(Boolean);
@@ -168,12 +198,12 @@ function DiscoverContent() {
 
   const rankedItems = useMemo(
     () =>
-      rankDiscoverItems(recommendQuery.data?.items ?? [], {
+      rankDiscoverItems(mergedRecommendItems, {
         sort: filterState.sort,
         dislikedTitles: disliked,
         preferredKeywords,
       }),
-    [disliked, filterState.sort, preferredKeywords, recommendQuery.data?.items]
+    [disliked, filterState.sort, preferredKeywords, mergedRecommendItems]
   );
 
   const handleAiCalibrate = async () => {
@@ -421,7 +451,30 @@ function DiscoverContent() {
             )}
           </div>
 
-          {recommendQuery.isLoading ? (
+          {recommendQuery.isError && rankedItems.length === 0 ? (
+            <div className="rounded-2xl bg-surface border border-line/80 p-12 text-center">
+              <p className="text-sm font-medium text-content">推荐内容加载失败</p>
+              <p className="text-xs text-muted mt-1">
+                {recommendQuery.error instanceof Error ? recommendQuery.error.message : '请稍后重试或切换筛选条件'}
+              </p>
+              <div className="mt-4 flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void recommendQuery.refetch()}
+                  className="btn-primary btn-sm"
+                >
+                  重试
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateFilters({ channel: 'all', region: 'all', genre: 'all', sort: 'recommend' })}
+                  className="btn-ghost btn-sm"
+                >
+                  重置筛选
+                </button>
+              </div>
+            </div>
+          ) : recommendQuery.isLoading ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-7">
               {Array.from({ length: 10 }).map((_, i) => (
                 <div key={i} className="space-y-2 animate-pulse">
@@ -442,55 +495,69 @@ function DiscoverContent() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-7">
-              {rankedItems.map((item) => (
-                <div key={`${item.id}-${item.title}`} className="group relative">
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => router.push(`/?s=${encodeURIComponent(item.title)}`)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        router.push(`/?s=${encodeURIComponent(item.title)}`);
-                      }
-                    }}
-                    className="aspect-[2/3] rounded-[12px] overflow-hidden bg-chip shadow-[0_6px_20px_rgba(17,19,21,0.08)] group-hover:shadow-[0_12px_28px_rgba(17,19,21,0.14)] group-hover:-translate-y-0.5 transition-all cursor-pointer"
-                  >
-                    <SmartImage
-                      url={item.cover}
-                      mode={imageProxyMode}
-                      customProxy={customImageProxy}
-                      alt={item.title}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="mt-2 flex items-baseline justify-between gap-2">
-                    <button
-                      type="button"
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-7">
+                {rankedItems.map((item) => (
+                  <div key={`${item.id}-${item.title}`} className="group relative">
+                    <div
+                      role="button"
+                      tabIndex={0}
                       onClick={() => router.push(`/?s=${encodeURIComponent(item.title)}`)}
-                      className="text-sm font-medium text-content truncate hover:underline text-left"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          router.push(`/?s=${encodeURIComponent(item.title)}`);
+                        }
+                      }}
+                      className="aspect-[2/3] rounded-[12px] overflow-hidden bg-chip shadow-[0_6px_20px_rgba(17,19,21,0.08)] group-hover:shadow-[0_12px_28px_rgba(17,19,21,0.14)] group-hover:-translate-y-0.5 transition-all cursor-pointer"
                     >
-                      {item.title}
-                    </button>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {item.rating && (
-                        <span className="text-sm font-medium text-rating tabular-nums">{item.rating}</span>
-                      )}
+                      <SmartImage
+                        url={item.cover}
+                        mode={imageProxyMode}
+                        customProxy={customImageProxy}
+                        alt={item.title}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="mt-2 flex items-baseline justify-between gap-2">
                       <button
                         type="button"
-                        title="不感兴趣"
-                        aria-label={`不感兴趣：${item.title}`}
-                        onClick={() => markDisliked(item.title)}
-                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 rounded-full text-faint hover:text-content transition-opacity"
+                        onClick={() => router.push(`/?s=${encodeURIComponent(item.title)}`)}
+                        className="text-sm font-medium text-content truncate hover:underline text-left"
                       >
-                        <Icon name="close" className="w-3.5 h-3.5" />
+                        {item.title}
                       </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {item.rating && (
+                          <span className="text-sm font-medium text-rating tabular-nums">{item.rating}</span>
+                        )}
+                        <button
+                          type="button"
+                          title="不感兴趣"
+                          aria-label={`不感兴趣：${item.title}`}
+                          onClick={() => markDisliked(item.title)}
+                          className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-0.5 rounded-full text-faint hover:text-content transition-opacity"
+                        >
+                          <Icon name="close" className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
+                ))}
+              </div>
+              {recommendQuery.hasNextPage && (
+                <div className="text-center pt-7">
+                  <button
+                    type="button"
+                    disabled={recommendQuery.isFetchingNextPage}
+                    onClick={() => void recommendQuery.fetchNextPage()}
+                    className="btn-ghost btn-sm"
+                  >
+                    {recommendQuery.isFetchingNextPage ? '加载中...' : '加载更多影片'}
+                  </button>
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           )}
         </section>
       </main>
