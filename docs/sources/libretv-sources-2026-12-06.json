@@ -1,0 +1,168 @@
+{
+  "name": "LibreTV 实测可用源清单（2026-12-06）",
+  "version": 2,
+  "sources": [
+    {
+      "name": "虎牙资源",
+      "url": "https://www.huyaapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "速播资源",
+      "url": "https://subocj.com/api.php/provide/vod"
+    },
+    {
+      "name": "U酷88资源",
+      "url": "https://api.ukuapi88.com/api.php/provide/vod"
+    },
+    {
+      "name": "非凡资源",
+      "url": "http://ffzy1.tv/api.php/provide/vod"
+    },
+    {
+      "name": "辣椒资源",
+      "url": "http://apilj.com/api.php/provide/vod",
+      "isAdult": true
+    },
+    {
+      "name": "电影天堂",
+      "url": "http://caiji.dyttzyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "极速资源",
+      "url": "https://jszyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "豪华资源",
+      "url": "https://hhzyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "暴风资源",
+      "url": "https://bfzyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "155资源",
+      "url": "https://155api.com/api.php/provide/vod",
+      "isAdult": true
+    },
+    {
+      "name": "猫眼资源",
+      "url": "https://api.maoyanapi.top/api.php/provide/vod"
+    },
+    {
+      "name": "非凡资源",
+      "url": "http://ffzy5.tv/api.php/provide/vod"
+    },
+    {
+      "name": "建安采集",
+      "url": "http://154.219.117.232:9981/jacloudapi.php/provide/vod"
+    },
+    {
+      "name": "魔都动漫",
+      "url": "https://caiji.moduapi.cc/api.php/provide/vod"
+    },
+    {
+      "name": "最大资源",
+      "url": "https://api.zuidapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "暴风资源",
+      "url": "https://bfzy2.tv/api.php/provide/vod"
+    },
+    {
+      "name": "金鹰资源",
+      "url": "https://jyzyapi.com/provide/vod"
+    },
+    {
+      "name": "最大资源",
+      "url": "http://zuidazy.me/api.php/provide/vod"
+    },
+    {
+      "name": "魔都资源",
+      "url": "https://www.mdzyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "新浪资源",
+      "url": "http://api.xinlangapi.com/xinlangapi.php/provide/vod"
+    },
+    {
+      "name": "优质资源",
+      "url": "https://api.1080zyku.com/inc/api_mac10.php"
+    },
+    {
+      "name": "无尽资源",
+      "url": "https://api.wujinapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "光速资源",
+      "url": "https://api.guangsuapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "红牛资源",
+      "url": "https://www.hongniuzy2.com/api.php/provide/vod"
+    },
+    {
+      "name": "LSB资源",
+      "url": "https://apilsbzy1.com/api.php/provide/vod",
+      "isAdult": true
+    },
+    {
+      "name": "360资源",
+      "url": "https://360zy.com/api.php/provide/vod"
+    },
+    {
+      "name": "玉兔资源",
+      "url": "https://apiyutu.com/api.php/provide/vod",
+      "isAdult": true
+    },
+    {
+      "name": "如意资源",
+      "url": "http://cj.rycjapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "IKUN资源",
+      "url": "https://ikunzyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "创享资源",
+      "url": "https://ys.cxkjg.cn/api/provide/vod"
+    },
+    {
+      "name": "量子资源",
+      "url": "https://cj.lziapi.com/api.php/provide/vod/from/lzm3u8"
+    },
+    {
+      "name": "巨量资源",
+      "url": "https://api.juliang.live/api/provide/vod"
+    },
+    {
+      "name": "麒麟影音",
+      "url": "https://www.qlys.cc/api.php/provide/vod"
+    },
+    {
+      "name": "滴滴资源",
+      "url": "https://api.ddapi.cc/api.php/provide/vod",
+      "isAdult": true
+    },
+    {
+      "name": "秒播资源",
+      "url": "https://api.zeqaht.com/api.php/provide/vod"
+    },
+    {
+      "name": "鲨鱼资源",
+      "url": "https://shayuapi.com/api.php/provide/vod",
+      "isAdult": true
+    },
+    {
+      "name": "蜜源资源",
+      "url": "https://iqiyizyapi.com/api.php/provide/vod"
+    },
+    {
+      "name": "精品资源",
+      "url": "https://www.jingpinx.com/api.php/provide/vod"
+    },
+    {
+      "name": "蕃茄资源",
+      "url": "https://fqzy.me/api.php/provide/vod"
+    }
+  ]
+}

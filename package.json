@@ -1,24 +1,33 @@
 {
   "name": "libretv",
-  "version": "2.24.1",
+  "version": "4.0.0",
   "private": true,
-  "description": "免费在线视频搜索与观看平台（Next.js 重构版）",
+  "description": "免费在线视频搜索与观看平台（前后端分离 Monorepo）",
   "license": "AGPL-3.0-or-later",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "dev": "next dev -p 8080",
-    "build": "next build",
-    "start": "next start -p 8080",
-    "lint": "eslint src",
-    "typecheck": "tsc --noEmit",
+    "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev -w @libretv/api\" \"npm:dev -w @libretv/web\"",
+    "dev:api": "npm run dev -w @libretv/api",
+    "dev:web": "npm run dev -w @libretv/web",
+    "build": "npm run build -w @libretv/shared && npm run build -w @libretv/api && npm run build -w @libretv/web",
+    "start": "npm run start -w @libretv/api",
+    "lint": "eslint apps/web/src apps/api/src packages/shared/src tests",
+    "typecheck": "npm run typecheck -w @libretv/shared && npm run typecheck -w @libretv/api && npm run typecheck -w @libretv/web",
     "test": "vitest run"
   },
   "dependencies": {
+    "@hono/node-server": "^1.14.0",
     "@tanstack/react-query": "^5.59.0",
     "@tanstack/react-virtual": "^3.14.12",
     "artplayer": "^5.2.3",
+    "concurrently": "^9.2.1",
     "dexie": "^4.0.8",
     "dexie-react-hooks": "^1.1.7",
     "hls.js": "^1.5.17",
+    "hono": "^4.7.0",
     "mpegts.js": "^1.8.2",
     "mux.js": "^6.3.0",
     "next": "^15.1.0",
@@ -36,6 +45,7 @@
     "eslint-config-next": "^15.5.25",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.15",
+    "tsx": "^4.20.0",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
   }
