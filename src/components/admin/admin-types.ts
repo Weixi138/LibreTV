@@ -13,10 +13,11 @@ import type {
   PublicAiRelay,
   PublicPrivateMediaSource,
   PublicUser,
+  SiteConfig,
 } from '@/lib/server-store';
 import type { DeviceSessionInfo } from '@/lib/types';
 
-export type AdminTab = 'overview' | 'sources' | 'ai' | 'danmaku' | 'users' | 'system';
+export type AdminTab = 'overview' | 'sources' | 'ai' | 'danmaku' | 'site' | 'users' | 'system';
 
 export interface OverviewData {
   sources: {
@@ -75,9 +76,17 @@ export interface UsersData {
   sessions: DeviceSessionInfo[];
 }
 
+export interface SiteData {
+  siteConfig: SiteConfig;
+}
+
 export interface DanmakuData {
   danmakuConfig: DanmakuConfig;
   adBlacklist: string[];
+}
+
+export interface RegistrationData {
+  registrationConfig: import('./registration-panel').RegistrationConfigView;
 }
 
 export interface SystemData {

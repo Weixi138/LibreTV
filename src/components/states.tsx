@@ -7,7 +7,7 @@ import { Icon, type IconName } from './icon';
 /**
  * 全站统一的状态呈现：加载中 / 空态 / 错误态。
  * 此前各处以 h-5/h-8/h-9 × border-2/3/4 的多种 spinner、
- * 「图标+标题」/「虚线框」/`❌` emoji / 纯文字四种空态混用，这里收敛为三个组件。
+ * 「图标+标题」/「虚线框」/纯文字三种空态混用，这里收敛为三个组件。
  */
 
 const SPINNER_SIZE = {

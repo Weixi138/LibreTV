@@ -12,11 +12,15 @@ import { SearchHistoryDropdown, useSearchHistory } from './search-history';
 import { UserMenu } from './user-menu';
 import { openCommandPalette } from './command-palette';
 import { useAppStore } from '@/lib/store';
+import { useAuth } from './auth';
+import { SiteAnnouncement } from './site-chrome';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS: Array<{ href: string; label: string; icon: IconName }> = [
   { href: '/', label: '发现', icon: 'home' },
   { href: '/discover', label: '分类', icon: 'filter' },
+  { href: '/weekly', label: '本周更新', icon: 'calendar' },
+  { href: '/anime', label: '动漫', icon: 'tv' },
   { href: '/shorts', label: '短剧', icon: 'playSolid' },
   { href: '/library', label: '片库', icon: 'clock' },
   { href: '/live', label: '直播', icon: 'bolt' },
@@ -45,6 +49,7 @@ export function Header({
   const [isMac, setIsMac] = useState(false);
   const incognitoMode = useAppStore((s) => s.incognitoMode);
   const updateSettings = useAppStore((s) => s.updateSettings);
+  const { siteConfig } = useAuth();
   const desktopInputRef = useRef<HTMLInputElement>(null);
   const mobileInputRef = useRef<HTMLInputElement>(null);
 
@@ -87,21 +92,27 @@ export function Header({
 
   return (
     <>
+      <SiteAnnouncement />
       <header className="sticky top-3 sm:top-5 z-40 px-3 sm:px-4 pointer-events-none">
-        <div className="pointer-events-auto mx-auto max-w-[980px] h-[52px] sm:h-[54px] px-3 sm:px-4 rounded-full floating-nav-glass flex items-center gap-2 sm:gap-2.5">
+        <div className="pointer-events-auto mx-auto max-w-[1160px] h-[52px] sm:h-[54px] px-3 sm:px-4 rounded-full floating-nav-glass flex items-center gap-2 sm:gap-2.5">
           {/* 品牌标识 */}
           <Link
             href="/"
             onClick={() => setQuery('')}
-            aria-label="LibreTV 首页"
+            aria-label={`${siteConfig?.siteName || 'LibreTV'} 首页`}
             className="flex items-center gap-2 shrink-0 pl-0.5 pr-1 text-content hover:opacity-80 transition-opacity"
           >
-            <Icon name="playSolid" className="w-[18px] h-[18px] shrink-0" />
-            <span className="font-bold tracking-tight text-[15px]">LibreTV</span>
+            {siteConfig?.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={siteConfig.logoUrl} alt="" className="w-[18px] h-[18px] rounded-[4px] object-cover shrink-0" />
+            ) : (
+              <Icon name="playSolid" className="w-[18px] h-[18px] shrink-0" />
+            )}
+            <span className="font-bold tracking-tight text-[15px]">{siteConfig?.siteName || 'LibreTV'}</span>
           </Link>
 
           {/* 桌面端 & 平板端主导航 */}
-          <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 shrink-0" aria-label="主导航">
+          <nav className="hidden md:flex items-center gap-0.5 lg:gap-0.5 shrink-0" aria-label="主导航">
             {NAV_ITEMS.map((item) => {
               const active =
                 item.href === '/'
@@ -120,7 +131,7 @@ export function Header({
 
           {/* 桌面端 & 平板端内嵌搜索胶囊 */}
           <form
-            className="hidden md:block flex-1 min-w-[150px] max-w-[260px]"
+            className="hidden md:block flex-1 min-w-[120px] max-w-[220px]"
             onSubmit={(e) => {
               e.preventDefault();
               submitSearch(query);
@@ -275,7 +286,7 @@ export function Header({
       {/* 手机端底部悬浮液态玻璃主导航 Dock（safe-area-inset-bottom） */}
       <nav
         aria-label="移动端主导航"
-        className="md:hidden fixed bottom-[max(0.85rem,env(safe-area-inset-bottom))] inset-x-4 mx-auto max-w-[380px] z-40 rounded-full floating-nav-glass px-1.5 py-1.5 flex items-center justify-between gap-1"
+        className="md:hidden fixed bottom-[max(0.85rem,env(safe-area-inset-bottom))] inset-x-3 mx-auto max-w-[400px] z-40 rounded-full floating-nav-glass px-1.5 py-1.5 flex items-center justify-between gap-0.5 overflow-x-auto"
       >
         {NAV_ITEMS.map((item) => {
           const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
@@ -284,13 +295,13 @@ export function Header({
               key={item.href}
               href={item.href}
               className={cn(
-                'flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-full text-xs font-medium transition-all',
+                'flex-1 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap',
                 active
                   ? 'bg-accent text-on-accent shadow-sm'
                   : 'text-muted hover:text-content'
               )}
             >
-              <Icon name={item.icon} className="w-3.5 h-3.5 shrink-0 hidden min-[370px]:block" />
+              <Icon name={item.icon} className="w-3.5 h-3.5 shrink-0 hidden min-[420px]:block" />
               <span>{item.label}</span>
             </Link>
           );
@@ -298,8 +309,7 @@ export function Header({
       </nav>
 
       <SourceManagerDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <HistoryPanel open={historyOpen} onClose={() => setHistoryOpen(false)} />
-    </>
+      <HistoryPanel open={historyOpen} onClose={() => setHistoryOpen(false)} />    </>
   );
 }
 

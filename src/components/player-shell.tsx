@@ -15,6 +15,7 @@ import { CONTROL_SHOW_CLASS, syncMiniProgressBar } from '@/lib/mini-progress-bar
 import { loadCacheSettings } from '@/lib/video-cache';
 import { formatTime } from '@/lib/utils';
 import { usePlayerGestures } from './player-gestures';
+import { Icon } from './icon';
 import { prefersTouchPointer } from '@/lib/touch-pointer';
 import {
   DEFAULT_DANMAKU_SETTINGS,
@@ -1504,7 +1505,7 @@ export function PlayerShell({
       {audioOnlyMode && !error && (
         <div className="absolute inset-0 z-15 flex flex-col items-center justify-center gap-3 bg-[#141518] text-white px-6 text-center">
           <div className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center animate-pulse">
-            <span className="text-lg">🎧</span>
+            <Icon name="headphones" className="w-6 h-6" />
           </div>
           <div>
             <p className="text-sm font-medium">{title}</p>
@@ -1582,7 +1583,7 @@ export function PlayerShell({
       {undoSkip && (
         <div className="absolute bottom-16 left-4 z-10 flex items-center gap-2 rounded-full bg-black/75 backdrop-blur-md border border-white/10 px-3.5 py-1.5 text-xs text-white shadow-lg animate-fade-in">
           <span className="pointer-events-none">
-            ⚡ 已智能跳过{SEGMENT_LABELS[undoSkip.segment.type]} ({formatTime(undoSkip.segment.start)} - {formatTime(undoSkip.segment.end)})
+            <Icon name="bolt" className="w-3.5 h-3.5 inline -mt-0.5" /> 已智能跳过{SEGMENT_LABELS[undoSkip.segment.type]} ({formatTime(undoSkip.segment.start)} - {formatTime(undoSkip.segment.end)})
           </span>
           <button
             type="button"
@@ -1618,7 +1619,7 @@ export function PlayerShell({
             aria-label="解锁播放器"
             className="absolute bottom-4 right-4 z-50 flex items-center gap-1.5 rounded-full bg-black/70 backdrop-blur-sm px-3.5 py-2 text-xs text-white"
           >
-            🔒 已锁定 · 点此解锁
+            <Icon name="lock" className="w-3.5 h-3.5" /> 已锁定 · 点此解锁
           </button>
         </>
       ) : (
@@ -1630,7 +1631,7 @@ export function PlayerShell({
             title="锁定后屏蔽手势与点按（防误触）"
             className="absolute bottom-4 right-4 z-30 flex items-center gap-1.5 rounded-full bg-black/40 backdrop-blur-sm px-2.5 py-1 text-[10px] text-white/70 md:hidden hover:bg-black/60 transition-colors"
           >
-            🔓 锁定
+            <Icon name="unlock" className="w-3.5 h-3.5" /> 锁定
           </button>
         )
       )}

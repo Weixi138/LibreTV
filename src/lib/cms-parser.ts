@@ -71,6 +71,45 @@ export function extractEpisodesFromPlayUrl(playUrl: string): string[] {
   return groups.find((eps) => eps.some((url) => url.includes('.m3u8'))) ?? groups[0];
 }
 
+/** 解析单条线路的分集地址与原始集名（集名在 $ 前） */
+export function parsePlayGroup(group: string): { episodes: string[]; labels: string[] } {
+  const episodes: string[] = [];
+  const labels: string[] = [];
+  for (const ep of group.split('#')) {
+    const parts = ep.split('$');
+    const url = parts.length > 1 ? parts[1] : '';
+    if (!url.startsWith('http://') && !url.startsWith('https://')) continue;
+    episodes.push(url);
+    labels.push((parts[0] || '').trim());
+  }
+  return { episodes, labels };
+}
+
+/**
+ * 解析全部可播线路：vod_play_from 与 vod_play_url 的 $$$ 分段一一对应。
+ * 不再丢弃同源站内的第 2/3 条备用 m3u8 线路。
+ */
+export function parsePlayRoutes(
+  playFrom: string | undefined,
+  playUrl: string | undefined
+): Array<{ name: string; episodes: string[]; episodeLabels?: string[] }> | undefined {
+  if (!playUrl) return undefined;
+  const names = (playFrom || '').split('$$$').map((s) => s.trim());
+  const groups = playUrl.split('$$$');
+  const routes: Array<{ name: string; episodes: string[]; episodeLabels?: string[] }> = [];
+  groups.forEach((group, i) => {
+    const { episodes, labels } = parsePlayGroup(group);
+    if (episodes.length === 0) return;
+    const hasLabels = labels.some(Boolean);
+    routes.push({
+      name: names[i] || `线路 ${i + 1}`,
+      episodes,
+      ...(hasLabels ? { episodeLabels: labels } : {}),
+    });
+  });
+  return routes.length > 0 ? routes : undefined;
+}
+
 /** 从简介文本中兜底提取 m3u8 链接 */
 export function extractM3u8FromText(text: string): string[] {
   if (!text) return [];
@@ -92,8 +131,20 @@ export function parseDetail(
   if (episodes.length === 0) {
     episodes = extractM3u8FromText(String(vod.vod_content ?? ''));
   }
+  const playRoutes = parsePlayRoutes(
+    typeof vod.vod_play_from === 'string' ? vod.vod_play_from : undefined,
+    typeof vod.vod_play_url === 'string' ? vod.vod_play_url : undefined
+  );
+  // 集名与 episodes 使用同一条线路（优先含 m3u8 的那组）
+  const primaryRoute = playRoutes?.find((r) => r.episodes.join('|') === episodes.join('|')) ?? playRoutes?.[0];
+  const episodeLabels =
+    primaryRoute?.episodeLabels && primaryRoute.episodeLabels.length === episodes.length
+      ? primaryRoute.episodeLabels
+      : playRoutes?.[0]?.episodeLabels;
   return {
     episodes,
+    ...(episodeLabels ? { episodeLabels } : {}),
+    ...(playRoutes ? { playRoutes } : {}),
     videoInfo: {
       title: str(vod.vod_name),
       cover: str(vod.vod_pic),

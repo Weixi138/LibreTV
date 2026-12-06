@@ -1,9 +1,13 @@
 /**
  * 跨站聚合弹幕核心库：
- * - 弹幕数据结构、默认配置、弹弹play / 通用 JSON / XML 解析
+ * - 弹幕数据结构、弹弹play / 通用 JSON / XML 解析
+ * - 弹弹play 兼容源签名（X-AppId / X-Timestamp / X-Signature）
+ * - 三种协议（dandan-compat / direct-template / xml-url）的服务端拉取
  * - 跨站去重与屏蔽词过滤
  * - 进度条「弹幕高能曲线」采样与 SVG 路径生成
  */
+
+import type { DanmakuProvider } from './server-store';
 
 export type DanmakuMode = 'scroll' | 'top' | 'bottom';
 
@@ -311,4 +315,115 @@ export function buildEnergyCurveSvgPath(
   linePath += ` L ${last.x} ${last.y}`;
   const areaPath = `${linePath} L ${width} ${height} L 0 ${height} Z`;
   return { linePath, areaPath };
+}
+
+// —— 弹弹play v2 兼容协议（自建 danmu_api） ——
+
+export interface DandanSearchEpisodeRaw {
+  episodeId?: number;
+  episodeTitle?: string;
+}
+
+export interface DandanSearchAnimeRaw {
+  animeId?: number;
+  animeTitle?: string;
+  typeDescription?: string;
+  episodes?: DandanSearchEpisodeRaw[];
+}
+
+export interface DandanSearchResponseRaw {
+  animes?: DandanSearchAnimeRaw[];
+}
+
+export interface DanmakuDiagnostic {
+  providerName: string;
+  ok: boolean;
+  count: number;
+  error?: string;
+  latencyMs?: number;
+}
+
+/** 填充 direct-template 占位符；无占位符时把 title/episode 追加为 query 参数 */
+export function fillDanmakuTemplate(
+  template: string,
+  params: { title: string; episode: number; episodeId?: number; url?: string }
+): string {
+  const encoded = encodeURIComponent(params.title);
+  if (/\{(title|episode|episodeId|url)\}/.test(template)) {
+    return template
+      .replace(/\{title\}/g, encoded)
+      .replace(/\{episode\}/g, String(params.episode))
+      .replace(/\{episodeId\}/g, params.episodeId ? String(params.episodeId) : '')
+      .replace(/\{url\}/g, encodeURIComponent(params.url || ''));
+  }
+  try {
+    const u = new URL(template);
+    if (params.title && !u.searchParams.has('title')) u.searchParams.set('title', params.title);
+    if (!u.searchParams.has('episode')) u.searchParams.set('episode', String(params.episode));
+    if (params.episodeId && !u.searchParams.has('episodeId')) {
+      u.searchParams.set('episodeId', String(params.episodeId));
+    }
+    return u.toString();
+  } catch {
+    return template;
+  }
+}
+
+/** 清洗搜索标题：去括号注记与画质标签，避免污染弹幕库检索 */
+export function cleanDanmakuSearchTitle(title: string): string {
+  return title
+    .replace(/[【\[（(].*?[】\]）)]/g, ' ')
+    .replace(/\b(4K|1080P|720P|HD|BD|DVD|国语|中字|双语|粤语|完结|全集)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * 按集数在候选剧集里挑最佳匹配：
+ * 精确片名 > 包含片名 > 首项；集数先按标题数字匹配，再按下标回退。
+ * 返回空数组表示没有可用剧集。
+ */
+export function pickEpisodeByTitle<T extends { episodeTitle: string }>(
+  episodes: T[],
+  episodeNumber: number
+): T | undefined {
+  if (episodes.length === 0) return undefined;
+  const epRegex = new RegExp(`(?:^|\D)0*${episodeNumber}(?:\D|$)`);
+  return episodes.find((ep) => epRegex.test(ep.episodeTitle)) ?? episodes[episodeNumber - 1] ?? episodes[0];
+}
+
+/** 归一化弹弹play 搜索响应（过滤脏数据） */
+export function normalizeDandanSearchResponse(raw: unknown): DandanSearchAnimeRaw[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const animes = (raw as DandanSearchResponseRaw).animes;
+  if (!Array.isArray(animes)) return [];
+  return animes
+    .filter((a) => typeof a.animeId === 'number' && typeof a.animeTitle === 'string')
+    .map((a) => ({
+      ...a,
+      episodes: (a.episodes ?? []).filter(
+        (e) => typeof e.episodeId === 'number' && typeof e.episodeTitle === 'string'
+      ),
+    }));
+}
+
+/** 弹幕源按其协议生成显示标签 */
+export function danmakuProviderTypeLabel(type: DanmakuProvider['type']): string {
+  if (type === 'direct-template') return 'URL 模板';
+  if (type === 'xml-url') return 'B站 XML';
+  return '弹弹play 兼容';
+}
+
+// —— 弹幕缓存版本：后台配置变更即刻整体失效 ——
+
+let danmakuCacheEpoch = 0;
+
+/** 后台保存/增删弹幕源后调用，旧缓存键自动失效 */
+export function bumpDanmakuCacheEpoch(): void {
+  danmakuCacheEpoch += 1;
+}
+
+/** 生成带版本的弹幕缓存键 */
+export function danmakuCacheKey(base: string): string {
+  return `dm:e${danmakuCacheEpoch}:${base}`;
 }

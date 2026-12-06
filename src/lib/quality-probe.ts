@@ -321,7 +321,8 @@ async function probeEpisode(
   target: string,
   source: SourceConfig,
   merged: AbortSignal,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  depth = 0
 ): Promise<{ height?: number; error?: string }> {
   // 末尾允许 ?query / #fragment：不少源在 .m3u8 后挂鉴权参数或分片锚点
   const isM3u8 = /\.m3u8([?#]|$)/i.test(target);
@@ -343,6 +344,14 @@ async function probeEpisode(
 
   const height = parseBestHeight(text);
   if (height !== undefined) return { height };
+
+  // 二级嵌套：部分源返回的 index.m3u8 既无 STREAM-INF，首条又指向另一个 m3u8
+  // （如 2000k/hls/mixed.m3u8），必须再跟跳一层才能拿到档位信息。
+  const list = parseMediaPlaylist(text);
+  if (depth < 2 && list.firstSegment && /\.m3u8([?#]|$)/i.test(list.firstSegment)) {
+    const nestedUrl = resolveUrl(target, list.firstSegment);
+    if (nestedUrl) return probeEpisode(nestedUrl, source, merged, signal, depth + 1);
+  }
 
   // 单码率媒体列表：m3u8 里没有档位信息，下沉到分片挖分辨率
   return { height: await withSegmentBudget(target, text, source, merged, signal) };

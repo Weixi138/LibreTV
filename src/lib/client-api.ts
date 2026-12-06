@@ -1,6 +1,6 @@
 'use client';
 
-import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, AuthUserInfo, DeviceSessionInfo, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult } from './types';
+import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, AuthUserInfo, DeviceSessionInfo, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, WeeklyChannel, WeeklySort, WeeklyResponse } from './types';
 
 /**
  * 客户端 API 封装。401 时触发全局事件打开登录框，
@@ -150,6 +150,24 @@ export const api = {
 
   logout: () => request<{ success: boolean }>('/api/auth', { method: 'DELETE' }),
 
+  /** 注册账号：closed 返回 403，approval 返回 { pending: true }，其余直接创建并签发会话 */
+  register: (payload: {
+    username: string;
+    displayName?: string;
+    password: string;
+    inviteCode?: string;
+    reason?: string;
+    remember?: boolean;
+  }) =>
+    request<{ success: boolean; pending?: boolean; message?: string; user?: AuthUserInfo }>(
+      '/api/auth/register',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    ),
+
   /**
    * 聚合搜索。传入 onSource 时走 /api/search?stream=1 的 NDJSON 流：
    * 每个源结算立即回调（健康源结果不再等坏源超时），最终以聚合结果 resolve。
@@ -245,6 +263,24 @@ export const api = {
 
   /** Bangumi 每日放送（免 key），首页推荐的另一数据源 */
   bangumiCalendar: (signal?: AbortSignal) => request<BangumiCalendarResponse>('/api/bangumi/calendar', { signal }),
+
+  /** 本周更新聚合（采集站近 7 天 + Bangumi 全量放送 + 豆瓣/百度热榜） */
+  weekly: (params: {
+    day?: 'all' | 'today' | number;
+    channel?: WeeklyChannel;
+    sort?: WeeklySort;
+    page?: number;
+    pageSize?: number;
+    signal?: AbortSignal;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params.day !== undefined) sp.set('day', String(params.day));
+    if (params.channel) sp.set('channel', params.channel);
+    if (params.sort) sp.set('sort', params.sort);
+    if (params.page) sp.set('page', String(params.page));
+    if (params.pageSize) sp.set('pageSize', String(params.pageSize));
+    return request<WeeklyResponse>(`/api/weekly?${sp.toString()}`, { signal: params.signal });
+  },
 
   /** 影视热榜（60s API 免 key）：豆瓣周榜五个类目 + 百度热播剧 */
   hotList: (id: string, signal?: AbortSignal) => {

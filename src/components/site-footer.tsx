@@ -105,25 +105,38 @@ function UpdateTip({ update }: { update: UpstreamUpdate | null }) {
   );
 }
 
-/** 全站统一页脚：仓库链接 + 版本号（悬停显示上游更新检测结果） */
+/** 全站统一页脚：仓库链接 + 版本号（悬停显示上游更新检测结果），并支持后台自定义文案 */
 export function SiteFooter() {
-  const { version } = useAuth();
+  const { version, siteConfig } = useAuth();
   const upstreamUpdate = useUpstreamUpdate(version);
+  const brand = siteConfig?.siteName || 'LibreTV';
+  const customText = siteConfig?.footerText?.trim();
   return (
     <footer className="border-t border-line/60 py-8">
       <p className="text-center text-xs text-faint">
-        <a
-          href="https://github.com/LibreSpark/LibreTV"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="group relative inline-block cursor-help hover:text-accent"
-        >
-          LibreTV{version ? ` v${version}` : ''}
-          {version && <UpdateTip update={upstreamUpdate} />}
-        </a>
+        {siteConfig?.hideGithubLink ? (
+          <span>{customText || brand}{version ? ` v${version}` : ''}</span>
+        ) : (
+          <a
+            href="https://github.com/LibreSpark/LibreTV"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group relative inline-block cursor-help hover:text-accent"
+          >
+            {brand}
+            {version ? ` v${version}` : ''}
+            {version && <UpdateTip update={upstreamUpdate} />}
+          </a>
+        )}
         {' · '}
         AGPL-3.0 License
       </p>
+      {customText && siteConfig?.hideGithubLink && (
+        <p className="text-center text-xs text-faint mt-1">{customText}</p>
+      )}
+      {siteConfig?.icpRecord && (
+        <p className="text-center text-xs text-faint mt-1">{siteConfig.icpRecord}</p>
+      )}
     </footer>
   );
 }

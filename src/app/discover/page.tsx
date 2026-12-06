@@ -2,7 +2,8 @@
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Header } from '@/components/header';
 import { SiteFooter } from '@/components/site-footer';
@@ -18,7 +19,6 @@ import {
   GENRE_OPTIONS,
   REGION_OPTIONS,
   SORT_OPTIONS,
-  WEEKDAY_LABELS,
   parseDiscoverParams,
   rankDiscoverItems,
   resolveDoubanQueryForFilters,
@@ -30,8 +30,6 @@ import { cn } from '@/lib/utils';
 
 const FOLLOWED_KEY = 'libretv-followed-shows';
 const DISLIKED_KEY = 'libretv-disliked-titles';
-
-const BROADCAST_TIMES = ['19:30', '20:00', '21:30', '22:30', '23:00', '00:00', '18:00', '21:00'];
 
 export default function DiscoverPage() {
   return (
@@ -75,20 +73,6 @@ function DiscoverContent() {
     router.replace(`/discover?${serializeDiscoverParams(next)}`, { scroll: false });
   };
 
-  const toggleFollow = (title: string) => {
-    setFollowed((prev) => {
-      const exists = prev.includes(title);
-      const next = exists ? prev.filter((t) => t !== title) : [...prev, title];
-      try {
-        localStorage.setItem(FOLLOWED_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      toast(exists ? `已取消追更「${title}」` : `已加入追更「${title}」`, exists ? 'info' : 'success');
-      return next;
-    });
-  };
-
   const markDisliked = (title: string) => {
     setDisliked((prev) => {
       if (prev.includes(title)) return prev;
@@ -117,40 +101,6 @@ function DiscoverContent() {
       return next;
     });
   };
-
-  // 本周更新：Bangumi 放送表
-  const calendarQuery = useQuery({
-    queryKey: ['bangumi-calendar'],
-    queryFn: () => api.bangumiCalendar(),
-    staleTime: 30 * 60 * 1000,
-  });
-
-  // 补充热播剧集用于丰富周更卡片
-  const hotTvQuery = useQuery({
-    queryKey: ['douban', 'tv', '热门', 0],
-    queryFn: () => api.douban('tv', '热门', 0, 12),
-    staleTime: 10 * 60 * 1000,
-  });
-
-  const weeklyItems = useMemo(() => {
-    const dayEntry = calendarQuery.data?.days.find((d) => d.weekday === filterState.day);
-    const bgm = dayEntry?.items ?? [];
-    const hotTv = hotTvQuery.data?.items ?? [];
-    // 若某天新番不足 4 条，用当日对应的热门剧集切片补齐展示位
-    if (bgm.length >= 8) return bgm.slice(0, 8);
-    const offset = ((filterState.day - 1) * 2) % Math.max(1, hotTv.length);
-    const extra = [...hotTv.slice(offset), ...hotTv.slice(0, offset)];
-    const merged: DoubanItem[] = [...bgm];
-    const seen = new Set(merged.map((m) => m.title));
-    for (const tv of extra) {
-      if (merged.length >= 8) break;
-      if (!seen.has(tv.title)) {
-        seen.add(tv.title);
-        merged.push(tv);
-      }
-    }
-    return merged;
-  }, [calendarQuery.data, filterState.day, hotTvQuery.data]);
 
   // 多维筛选推荐列表（支持翻页加载更多）
   const doubanQueryParams = useMemo(() => resolveDoubanQueryForFilters(filterState), [filterState]);
@@ -261,113 +211,25 @@ function DiscoverContent() {
       <Header />
 
       <main className="flex-1 max-w-[1160px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-10 space-y-8">
-        {/* 1. 本周更新追更日历 */}
-        <section aria-label="本周更新">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div className="flex items-baseline gap-3">
+        {/* 1. 页面标题 + 本周更新入口 */}
+        <section aria-label="分类发现">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
               <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-content">
-                本周更新
+                分类发现
               </h1>
-              <span className="text-xs text-muted tabular-nums">
-                实时同步 · {selectedKeys.length} 个已启用源
-              </span>
+              <p className="text-sm text-muted mt-1">
+                多维筛选 · AI 口味校准 · 实时同步 {selectedKeys.length} 个已启用源
+              </p>
             </div>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-              {WEEKDAY_LABELS.map((w) => {
-                const active = filterState.day === w.day;
-                return (
-                  <button
-                    key={w.day}
-                    type="button"
-                    onClick={() => updateFilters({ day: w.day })}
-                    className={cn(
-                      'px-3 py-1 rounded-full text-xs font-medium transition-colors whitespace-nowrap',
-                      active
-                        ? 'bg-accent text-on-accent'
-                        : 'bg-surface border border-line text-muted hover:text-content hover:bg-hover'
-                    )}
-                  >
-                    {w.label}
-                  </button>
-                );
-              })}
-            </div>
+            <Link
+              href="/weekly"
+              className="inline-flex items-center gap-1.5 rounded-full bg-surface border border-line px-3.5 py-1.5 text-xs font-medium text-content hover:bg-hover transition-colors"
+            >
+              查看本周更新
+              <Icon name="arrowLeft" className="w-3.5 h-3.5 rotate-180" />
+            </Link>
           </div>
-
-          {calendarQuery.isLoading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="space-y-2.5 animate-pulse">
-                  <div className="aspect-[16/9] rounded-[14px] bg-chip" />
-                  <div className="h-4 bg-chip rounded w-2/3" />
-                  <div className="h-6 bg-chip rounded-full w-1/2" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {weeklyItems.slice(0, 4).map((item, idx) => {
-                const isFollowed = followed.includes(item.title);
-                const timeLabel = BROADCAST_TIMES[idx % BROADCAST_TIMES.length];
-                return (
-                  <div key={`${item.id}-${idx}`} className="group">
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => router.push(`/?s=${encodeURIComponent(item.title)}`)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          router.push(`/?s=${encodeURIComponent(item.title)}`);
-                        }
-                      }}
-                      className="aspect-[16/9] rounded-[14px] overflow-hidden bg-chip shadow-[0_6px_20px_rgba(17,19,21,0.08)] group-hover:shadow-[0_12px_28px_rgba(17,19,21,0.14)] transition-all cursor-pointer"
-                    >
-                      <SmartImage
-                        url={item.cover}
-                        mode={imageProxyMode}
-                        customProxy={customImageProxy}
-                        alt={item.title}
-                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                      />
-                    </div>
-                    <div className="mt-2.5 flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => router.push(`/?s=${encodeURIComponent(item.title)}`)}
-                        className="text-sm font-semibold text-content truncate hover:underline text-left"
-                      >
-                        {item.title}
-                      </button>
-                      {item.rating && (
-                        <span className="text-xs font-semibold text-rating tabular-nums shrink-0">
-                          {item.rating}
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-content/90 text-on-accent text-[11px] tabular-nums">
-                        更新放送 · {timeLabel}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => toggleFollow(item.title)}
-                        className={cn(
-                          'px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition-colors',
-                          isFollowed
-                            ? 'bg-accent text-on-accent border-accent'
-                            : 'bg-surface text-muted border-line hover:text-content hover:bg-hover'
-                        )}
-                      >
-                        {isFollowed ? '已追更' : '追更'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </section>
 
         {/* 2. 多维筛选栏 */}

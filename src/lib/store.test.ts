@@ -26,6 +26,7 @@ beforeEach(() => {
     liveRecent: [],
     yellowFilter: false,
     skipMarks: {},
+    announcementDismissedText: '',
   });
 });
 
@@ -519,6 +520,16 @@ describe('订阅自动刷新状态', () => {
 
     expect(find(subUrl)?.refreshDays).toBe(3);
     expect(find(subUrl)?.failStreak).toBe(2);
+  });
+});
+
+describe('公告关闭状态按正文记录', () => {
+  it('记录被关闭的公告正文，管理员改写后新文案重新可见', () => {
+    expect(store().announcementDismissedText).toBe('');
+    store().updateSettings({ announcementDismissedText: '旧公告' });
+    expect(store().announcementDismissedText).toBe('旧公告');
+    store().updateSettings({ announcementDismissedText: '新公告' });
+    expect(store().announcementDismissedText).toBe('新公告');
   });
 });
 

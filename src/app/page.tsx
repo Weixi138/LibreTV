@@ -308,7 +308,16 @@ function HomeContent() {
                     <button
                       key={q.id}
                       type="button"
-                      onClick={() => setQualityTier(q.id)}
+                      onClick={() => {
+                        setQualityTier(q.id);
+                        // 画质筛选依赖已探测结果：仍在探测中时给出轻微提示
+                        if (q.id !== 'all') {
+                          const pending = groups.some(
+                            (g) => g.items.some((i) => !qualityMap[`${i.sourceKey}:${i.vodId}`])
+                          );
+                          if (pending) toast('正在补测剩余源画质，稍候即会显示 4K/1080P 结果', 'info');
+                        }
+                      }}
                       className={cn(
                         'px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
                         qualityTier === q.id
@@ -357,7 +366,9 @@ function HomeContent() {
                 <span className="text-faint">{isSearching ? '以下源暂时无响应：' : '部分点播源请求失败：'}</span>
                 {failures.map((f) => (
                   <span key={f.sourceKey} className={f.timedOut ? 'text-warning' : 'text-faint'}>
-                    {f.timedOut ? '⏱' : '✗'} {sourceName(f.sourceKey)}
+                    <Icon name={f.timedOut ? 'clock' : 'close'} className="w-3 h-3 inline mr-0.5" />
+                    {' '}
+                    {sourceName(f.sourceKey)}
                     {f.timedOut ? ' 超时' : ''}
                   </span>
                 ))}

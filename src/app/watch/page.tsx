@@ -37,7 +37,8 @@ import { resolveSource, useAppStore } from '@/lib/store';
 import { qualityKey } from '@/lib/quality';
 import { copyToClipboard } from '@/lib/clipboard';
 import { alignEpisodeIndex } from '@/lib/episode-align';
-import type { DanmakuItem } from '@/lib/danmaku';
+import { normalizeMediaTitle } from '@/lib/title-normalize';
+import type { DanmakuDiagnostic, DanmakuItem } from '@/lib/danmaku';
 import {
   detectAndDecodeSubtitle,
   parseSubtitle,
@@ -122,6 +123,7 @@ function WatchContent() {
   const [danmakuComments, setDanmakuComments] = useState<DanmakuItem[]>([]);
   const [danmakuSources, setDanmakuSources] = useState<string[]>([]);
   const [danmakuMatchedTitle, setDanmakuMatchedTitle] = useState<string | undefined>(undefined);
+  const [danmakuDiagnostics, setDanmakuDiagnostics] = useState<DanmakuDiagnostic[]>([]);
   const [danmakuLoading, setDanmakuLoading] = useState(false);
   const [manualDanmakuEpId, setManualDanmakuEpId] = useState<{ episodeId: number; label: string } | null>(null);
   const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
@@ -207,7 +209,35 @@ function WatchContent() {
     staleTime: 5 * 60_000,
   });
 
-  const episodes = useMemo(() => detailQuery.data?.episodes ?? [], [detailQuery.data]);
+  const routeParam = searchParams.get('route') || '';
+
+  // 站内备用线路：URL 的 route 参数优先；缺省时回退到与 detail.episodes 完全一致的那条（cms-parser 的「主线路」不一定是 playRoutes[0]）；再不行默认 0
+  const routeIdx = useMemo(() => {
+    const routes = detailQuery.data?.playRoutes;
+    if (!routes || routes.length === 0) return 0;
+    if (/^\d+$/.test(routeParam)) {
+      const parsed = Number(routeParam);
+      if (parsed >= 0 && parsed < routes.length) return parsed;
+    }
+    const base = detailQuery.data?.episodes;
+    if (base && base.length > 0) {
+      const matched = routes.findIndex(
+        (r) => r.episodes.length === base.length && r.episodes.every((ep, i) => ep === base[i])
+      );
+      if (matched >= 0) return matched;
+    }
+    return 0;
+  }, [detailQuery.data, routeParam]);
+
+  // 选集优先取当前线路，缺失时回退整片默认线路
+  const episodes = useMemo(() => {
+    const routed = detailQuery.data?.playRoutes?.[routeIdx]?.episodes;
+    return routed && routed.length > 0 ? routed : detailQuery.data?.episodes ?? [];
+  }, [detailQuery.data, routeIdx]);
+
+  const episodeLabels = useMemo(() => {
+    return detailQuery.data?.playRoutes?.[routeIdx]?.episodeLabels ?? detailQuery.data?.episodeLabels;
+  }, [detailQuery.data, routeIdx]);
   const videoTitle = titleParam || detailQuery.data?.videoInfo?.title || '未知视频';
 
   // 当前播放地址：优先取剧集列表中的当前集，其次直连 URL 参数
@@ -530,11 +560,13 @@ function WatchContent() {
             sources?: string[];
             matchedAnimeTitle?: string;
             matchedEpisodeTitle?: string;
+            diagnostics?: DanmakuDiagnostic[];
           } | null
         ) => {
           if (!data) return;
           setDanmakuComments(data.comments ?? []);
           setDanmakuSources(data.sources ?? []);
+          setDanmakuDiagnostics(data.diagnostics ?? []);
           setDanmakuMatchedTitle(
             manualDanmakuEpId?.label ||
               [data.matchedAnimeTitle, data.matchedEpisodeTitle].filter(Boolean).join(' · ') ||
@@ -658,12 +690,14 @@ function WatchContent() {
         }
         const { list } = await api.search(videoTitle, candidateSources, store.yellowFilter);
         const titleTrimmed = videoTitle.trim();
+        const canonicalTitle = normalizeMediaTitle(titleTrimmed).canonicalKey;
         const matches = candidateSources
           .map((s) => {
             const hits = list.filter((r) => r.sourceKey === s.key);
             const hit =
+              hits.find((r) => normalizeMediaTitle(r.name || '').canonicalKey === canonicalTitle) ??
               hits.find((r) => (r.name || '').trim() === titleTrimmed) ??
-              hits.find((r) => (r.name || '').trim().startsWith(titleTrimmed));
+              hits.find((r) => normalizeMediaTitle(r.name || '').cleanTitle.startsWith(normalizeMediaTitle(titleTrimmed).cleanTitle));
             return hit ? { source: s, result: hit } : null;
           })
           .filter((x): x is NonNullable<typeof x> => Boolean(x))
@@ -689,6 +723,8 @@ function WatchContent() {
           currentEpisodes: episodes,
           currentIndex,
           targetEpisodes: best.detail.episodes,
+          currentLabels: episodeLabels,
+          targetLabels: best.detail.episodeLabels,
         });
 
         toast(`已无感切换至「${best.source.name}」第 ${alignedIdx + 1} 集`, 'success');
@@ -715,7 +751,7 @@ function WatchContent() {
         setSwitchOpen(true);
       }
     },
-    [videoTitle, store, sourceKey, episodes, currentIndex, router, toast]
+    [videoTitle, store, sourceKey, episodes, currentIndex, router, toast, episodeLabels]
   );
 
   // 外部播放器唤起
@@ -1156,7 +1192,7 @@ function WatchContent() {
                   className="px-3 py-1 rounded-full bg-surface border border-line text-xs text-content hover:bg-hover transition-colors"
                   onClick={() => void launchExternalPlayer('potplayer')}
                 >
-                  ▶ PotPlayer
+                  <Icon name="playSolid" className="w-3 h-3 inline" /> PotPlayer
                 </button>
                 <button
                   type="button"
@@ -1182,7 +1218,7 @@ function WatchContent() {
                   )}
                   onClick={() => setSidebarTab('ai')}
                 >
-                  🤖 AI 伴看助手
+                  <Icon name="bot" className="w-3.5 h-3.5 inline" /> AI 伴看助手
                 </button>
                 <button
                   type="button"
@@ -1225,7 +1261,7 @@ function WatchContent() {
                         }}
                         className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-hover text-content"
                       >
-                        📷 导出带字幕台词剧照
+                        <Icon name="camera" className="w-3.5 h-3.5 inline" /> 导出带字幕台词剧照
                       </button>
 
                       <button
@@ -1236,7 +1272,7 @@ function WatchContent() {
                         }}
                         className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-hover text-content"
                       >
-                        <span>🌙 深夜人声增强 (DRC)</span>
+                        <span><Icon name="moon" className="w-3.5 h-3.5 inline" /> 深夜人声增强 (DRC)</span>
                         <span className="text-[11px] text-muted">{nightDrc ? '开' : '关'}</span>
                       </button>
 
@@ -1262,13 +1298,13 @@ function WatchContent() {
                         }}
                         className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-hover text-content"
                       >
-                        <span>🎧 纯音频息屏听剧</span>
+                        <span><Icon name="headphones" className="w-3.5 h-3.5 inline" /> 纯音频息屏听剧</span>
                         <span className="text-[11px] text-muted">{audioOnlyMode ? '开' : '关'}</span>
                       </button>
 
                       <div className="px-2.5 py-1.5 rounded-xl bg-chip/60 space-y-1.5">
                         <div className="flex items-center justify-between text-[11px] text-muted">
-                          <span>🔁 AB 区间循环</span>
+                          <span><Icon name="repeat" className="w-3.5 h-3.5 inline" /> AB 区间循环</span>
                           {(abLoop.a !== null || abLoop.b !== null) && (
                             <button
                               type="button"
@@ -1306,7 +1342,7 @@ function WatchContent() {
                       </div>
 
                       <div className="px-2.5 py-1.5 rounded-xl bg-chip/60 space-y-1.5">
-                        <div className="text-[11px] text-muted">⏱ 睡眠定时</div>
+                        <div className="text-[11px] text-muted"><Icon name="clock" className="w-3.5 h-3.5 inline" /> 睡眠定时</div>
                         <div className="flex flex-wrap gap-1">
                           {(
                             [
@@ -1493,6 +1529,7 @@ function WatchContent() {
             danmakuCount={danmakuComments.length}
             danmakuSources={danmakuSources}
             danmakuMatchedTitle={danmakuMatchedTitle}
+            danmakuDiagnostics={danmakuDiagnostics}
             danmakuLoading={danmakuLoading}
             videoTitle={videoTitle}
             onManualMatchEpisodeId={(episodeId, label) => {
@@ -1747,6 +1784,12 @@ function WatchContent() {
           currentVodId={vodId}
           currentIndex={currentIndex}
           currentEpisodes={episodes}
+          currentLabels={episodeLabels}
+          currentPlayRoutes={detailQuery.data?.playRoutes}
+          currentRouteIndex={routeIdx}
+          currentSourceUrl={source?.url}
+          currentSourceDetail={source?.detail}
+          getCurrentTime={() => playerApiRef.current?.getCurrentTime() ?? 0}
           onClose={() => setSwitchOpen(false)}
         />
       )}

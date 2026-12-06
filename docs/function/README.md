@@ -17,6 +17,8 @@
 | **07** | [`07-library-and-cmdk-ai.png`](./07-library-and-cmdk-ai.png) | 我的片库（在看/想看/已看/片单）、追剧更新提醒、观影统计、`⌘K` AI 智能选片命令板 |
 | **08** | [`08-admin-console.png`](./08-admin-console.png) | **独立管理员后台 `/admin`**（影视源全局下发、AI 中转站池与配额、弹幕/字幕接口、用户权限、系统监控） |
 | **09** | [`09-hyperos4-super-island.png`](./09-hyperos4-super-island.png) | **小米澎湃 OS 4「超级岛」深度适配**（系统媒体/下载/追更展开岛 + 应用内灵动胶囊 + 跨屏接力） |
+| **10** | [`10-nav-weekly-anime.png`](./10-nav-weekly-anime.png) | **v3.1 导航栏扩容**（分类与短剧间新增「本周更新」与「动漫」）+ 独立 `/weekly` 周更日历 + `/anime` 动漫专场 |
+| **11** | [`11-admin-danmaku-site-register.png`](./11-admin-danmaku-site-register.png) | **v3.1 管理后台升级**（弹幕源增删改与测活、独立「网站管理」与防右键策略、成员「注册管理」多模式与邀请码/审批） |
 
 ---
 

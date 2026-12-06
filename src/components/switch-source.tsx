@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/client-api';
-import type { SourceConfig, SearchResultItem } from '@/lib/types';
+import type { SourceConfig, SearchResultItem, VideoDetail } from '@/lib/types';
 import { buildWatchUrl, cn } from '@/lib/utils';
 import { alignEpisodeIndex } from '@/lib/episode-align';
+import { normalizeMediaTitle } from '@/lib/title-normalize';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { qualityKey, qualityLabel } from '@/lib/quality';
 import { useToast } from './toast';
@@ -29,6 +30,8 @@ interface Candidate {
   episodes?: number;
   episodeUrls?: string[];
   episodeLabels?: string[];
+  /** 同源多线路：可用于零网络秒切的站内备用线路 */
+  playRoutes?: VideoDetail['playRoutes'];
   /** 测速失败原因：失败源点开后至少能知道是超时、还是源站直接拒绝 */
   error?: string;
 }
@@ -45,6 +48,12 @@ export function SwitchSourceModal({
   currentVodId,
   currentIndex,
   currentEpisodes = [],
+  currentLabels = [],
+  currentPlayRoutes = [],
+  currentRouteIndex = -1,
+  currentSourceUrl,
+  currentSourceDetail,
+  getCurrentTime,
   onClose,
 }: {
   currentTitle: string;
@@ -52,6 +61,17 @@ export function SwitchSourceModal({
   currentVodId: string;
   currentIndex: number;
   currentEpisodes?: string[];
+  /** 当前集名，用于换源时对齐集数（先导片 / 预告） */
+  currentLabels?: string[];
+  /** 当前源站内其它线路，可零网络秒切 */
+  currentPlayRoutes?: NonNullable<VideoDetail['playRoutes']>;
+  /** 当前正在播放的站内线路下标，用于高亮 */
+  currentRouteIndex?: number;
+  /** 当前播放源地址与详情：站内线路秒切时一并带上，私有源刷新后才不会丢 */
+  currentSourceUrl?: string;
+  currentSourceDetail?: string;
+  /** 当前播放秒数：切换后拼入 URL，无缝续播 */
+  getCurrentTime?: () => number;
   onClose: () => void;
 }) {
   const store = useAppStore();
@@ -119,31 +139,45 @@ export function SwitchSourceModal({
         // 匹配口径：优先完全同名，其次名称以标题开头（兼容「小偷 HD」「小偷[电影解说]」这类修饰名）。
         // 都没有则不展示该源——不再兜底取搜索第一条，避免把搜到的其他影片（如搜「小偷」
         // 命中的《宝贝 小偷与大盗》）误当成换源目标。
+        // 用 normalizeMediaTitle 的 canonicalKey 归一化，解决繁简、年份括号与画质后缀差异。
         const title = currentTitle.trim();
+        const targetKey = normalizeMediaTitle(title).canonicalKey;
         const matched: Candidate[] = [];
         for (const s of sources) {
           const hits = list.filter((r) => r.sourceKey === s.key);
           const exact =
+            hits.find((r) => normalizeMediaTitle(r.name || '').canonicalKey === targetKey) ??
             hits.find((r) => (r.name || '').trim() === title) ??
-            hits.find((r) => (r.name || '').trim().startsWith(title));
+            hits.find((r) => normalizeMediaTitle(r.name || '').cleanTitle.startsWith(normalizeMediaTitle(title).cleanTitle));
           if (exact) matched.push({ source: s, result: exact });
         }
 
-        // 2) 并发测速（详情接口耗时）并获取集数
+        // 2) 并发测速（详情接口耗时）并获取集数；每个源测完立即渲染，不等最慢的源
         setPhase('testing');
+        setCandidates([...matched]);
         await Promise.all(
           matched.map(async (c) => {
             const r = await api.detailSpeed(c.result.vodId, c.source, controller.signal);
             if (cancelled) return;
-            c.ok = r.ok;
-            c.ms = r.ms;
-            c.episodes = r.detail?.episodes.length ?? 0;
-            c.episodeUrls = r.detail?.episodes;
-            c.error = r.ok ? undefined : r.error;
+            setCandidates((prev) =>
+              prev.map((x) =>
+                candidateKey(x) === candidateKey(c)
+                  ? {
+                      ...x,
+                      ok: r.ok,
+                      ms: r.ms,
+                      episodes: r.detail?.episodes.length ?? 0,
+                      episodeUrls: r.detail?.episodes,
+                      episodeLabels: r.detail?.episodeLabels,
+                      playRoutes: r.detail?.playRoutes,
+                      error: r.ok ? undefined : r.error,
+                    }
+                  : x
+              )
+            );
           })
         );
         if (cancelled) return;
-        setCandidates(matched);
         setPhase('done');
       } catch (err) {
         // 主动中止不算失败，不提示
@@ -238,6 +272,8 @@ export function SwitchSourceModal({
                 ms: r.ms,
                 episodes: r.detail?.episodes.length ?? 0,
                 episodeUrls: r.detail?.episodes,
+                episodeLabels: r.detail?.episodeLabels,
+                playRoutes: r.detail?.playRoutes,
                 error: r.ok ? undefined : r.error,
               }
             : x
@@ -258,28 +294,54 @@ export function SwitchSourceModal({
       toast('该源无可用播放资源', 'warning');
       return;
     }
+    // 换源保留当前播放秒数，切过去后从同一秒无缝续播
+    const position = Math.max(0, Math.floor(getCurrentTime?.() ?? 0));
     const targetIndex =
       c.episodeUrls && c.episodeUrls.length > 0
         ? alignEpisodeIndex({
             currentEpisodes,
             currentIndex,
             targetEpisodes: c.episodeUrls,
+            currentLabels,
             targetLabels: c.episodeLabels,
           })
         : currentIndex < c.episodes
           ? currentIndex
           : 0;
     onClose(); // 先关闭面板，避免路由参数变化后弹窗残留旧数据
-    router.push(
-      buildWatchUrl({
-        sourceKey: c.source.key,
-        vodId: c.result.vodId,
-        index: targetIndex,
-        title: c.result.name || currentTitle,
-        sourceUrl: c.source.url,
-        detail: c.source.detail,
-      })
-    );
+    const url = buildWatchUrl({
+      sourceKey: c.source.key,
+      vodId: c.result.vodId,
+      index: targetIndex,
+      title: c.result.name || currentTitle,
+      sourceUrl: c.source.url,
+      detail: c.source.detail,
+    });
+    router.push(position > 0 ? `${url}&position=${position}` : url);
+  };
+
+  /** 站内备用线路：同一源、零网络搜索，直接按集数索引秒切 */
+  const switchRoute = (route: NonNullable<VideoDetail['playRoutes']>[number], routeIndex: number) => {
+    const position = Math.max(0, Math.floor(getCurrentTime?.() ?? 0));
+    const targetIndex = alignEpisodeIndex({
+      currentEpisodes,
+      currentIndex,
+      targetEpisodes: route.episodes,
+      currentLabels,
+      targetLabels: route.episodeLabels,
+    });
+    onClose();
+    const url = buildWatchUrl({
+      sourceKey: currentSourceKey,
+      vodId: currentVodId,
+      index: targetIndex,
+      title: currentTitle,
+      sourceUrl: currentSourceUrl,
+      detail: currentSourceDetail,
+    });
+    // route 参数让播放页锁定到这条线路；缺了它刷新/切集后会回落到默认线路
+    const withRoute = `${url}&route=${routeIndex}`;
+    router.push(position > 0 ? `${withRoute}&position=${position}` : withRoute);
   };
 
   return (
@@ -331,8 +393,36 @@ export function SwitchSourceModal({
 
         {/* 内容区独占剩余高度并自己滚动：标题与拖拽条始终可见，不随内容滚走 */}
         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin">
-        {phase !== 'done' ? (
-          <LoadingState label={phase === 'searching' ? '搜索各资源中...' : '测速中...'} />
+        {/* 站内备用线路：当前源的多条 m3u8 线路，零网络秒切 */}
+        {currentPlayRoutes.length > 1 && (
+          <div className="mb-3 rounded-lg bg-chip/60 border border-line/60 p-2.5">
+            <p className="text-[11px] font-medium text-muted mb-1.5">本站备用线路（秒切）</p>
+            <div className="flex flex-wrap gap-1.5">
+              {currentPlayRoutes.map((route, i) => {
+                const isCurrentRoute = currentRouteIndex === i;
+                return (
+                  <button
+                    key={`${route.name}-${i}`}
+                    type="button"
+                    onClick={() => switchRoute(route, i)}
+                    className={cn(
+                      'px-2.5 py-1 rounded-full text-xs border transition-colors',
+                      isCurrentRoute
+                        ? 'border-accent bg-accent/10 text-accent font-medium'
+                        : 'border-line bg-surface text-content hover:bg-hover'
+                    )}
+                  >
+                    {route.name}
+                    {isCurrentRoute && <span className="ml-1 text-[10px] opacity-80">当前</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {phase === 'searching' ? (
+          // 仅搜索阶段盖遮罩；进入测速后候选已可见，边测边看，别让遮罩挡住结果
+          <LoadingState label="搜索各资源中..." />
         ) : sorted.length === 0 ? (
           <EmptyState variant="plain" title="其他点播源未找到同名资源" />
         ) : (
@@ -367,7 +457,9 @@ export function SwitchSourceModal({
                       <span className="max-w-[8rem] truncate font-medium">{c.source.name}</span>
                       {isCurrent && <span className="text-[10px] opacity-80">当前</span>}
                       {qLabel && <span className="text-[10px] tabular-nums opacity-70">{qLabel}</span>}
-                      {c.ok ? (
+                      {c.ok === undefined ? (
+                        <span className="text-[10px] text-faint">测速中...</span>
+                      ) : c.ok ? (
                         <span
                           className={cn(
                             'w-1.5 h-1.5 rounded-full shrink-0',
@@ -432,10 +524,16 @@ export function SwitchSourceModal({
                         <div
                           className={cn(
                             'text-xs font-medium tabular-nums',
-                            !c.ok ? 'text-danger' : (c.ms ?? 0) > 2000 ? 'text-warning' : 'text-success'
+                            c.ok === undefined
+                              ? 'text-faint'
+                              : !c.ok
+                                ? 'text-danger'
+                                : (c.ms ?? 0) > 2000
+                                  ? 'text-warning'
+                                  : 'text-success'
                           )}
                         >
-                          {c.ok ? `${c.ms}ms` : '不可用'}
+                          {c.ok === undefined ? '测速中...' : c.ok ? `${c.ms}ms` : '不可用'}
                         </div>
                       </div>
                       <div className="rounded-md bg-chip px-2 py-1.5">
@@ -454,10 +552,10 @@ export function SwitchSourceModal({
                             切换到此源
                           </button>
                           {/* 测速失败但拿得到集数：允许点。详情接口偶发超时很常见，别把能播的源挡在外面 */}
-                          {!c.ok && !!c.episodes && <span className="text-xs text-warning">测速未通过，仍可尝试</span>}
+                          {c.ok === false && !!c.episodes && <span className="text-xs text-warning">测速未通过，仍可尝试</span>}
                         </>
                       )}
-                      {!c.ok && (
+                      {c.ok === false && (
                         <button
                           type="button"
                           className="btn-ghost btn-sm"
@@ -468,7 +566,7 @@ export function SwitchSourceModal({
                         </button>
                       )}
                     </div>
-                    {!c.ok && c.error && (
+                    {c.ok === false && c.error && (
                       <p className="mt-1 text-[11px] text-faint line-clamp-1" title={c.error}>
                         {c.error}
                       </p>

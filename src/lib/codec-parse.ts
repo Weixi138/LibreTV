@@ -175,7 +175,7 @@ function findStartCodes(es: Uint8Array, limit = 64): number[] {
   return positions;
 }
 
-/** 在 Annex-B 基本流里找 SPS（NAL type 7）的 RBSP */
+/** 在 Annex-B 基本流里找 SPS（H.264 NAL type 7）的 RBSP */
 export function findH264Sps(es: Uint8Array): Uint8Array | undefined {
   const starts = findStartCodes(es);
   for (let i = 0; i < starts.length; i++) {
@@ -184,6 +184,84 @@ export function findH264Sps(es: Uint8Array): Uint8Array | undefined {
     if (to <= from) continue;
     const nal = es.subarray(from, to);
     if ((nal[0] & 0x1f) === 7) return unescapeRbsp(nal.subarray(1));
+  }
+  return undefined;
+}
+
+/**
+ * 跳过 HEVC profile_tier_level（含 general 与各子层）。
+ * 子层循环易错：先读 flags，再按 2 位对齐到 8 层，最后逐层跳过 96 位/8 位。
+ */
+function skipProfileTierLevel(reader: BitReader, maxSubLayersMinus1: number): void {
+  reader.readBits(2); // general_profile_space
+  reader.readBits(1); // general_tier_flag
+  reader.readBits(5); // general_profile_idc
+  reader.readBits(32); // general_profile_compatibility_flag[0..31]
+  reader.readBits(4); // progressive/interlaced/non_packed/frame_only
+  reader.readBits(44); // reserved / constraint flags
+  reader.readBits(8); // general_level_idc
+
+  const profilePresent: boolean[] = [];
+  const levelPresent: boolean[] = [];
+  for (let i = 0; i < maxSubLayersMinus1; i++) {
+    profilePresent.push(reader.readBits(1) === 1);
+    levelPresent.push(reader.readBits(1) === 1);
+  }
+  if (maxSubLayersMinus1 > 0) {
+    for (let i = maxSubLayersMinus1; i < 8; i++) reader.readBits(2); // reserved_zero_2bits
+  }
+  for (let i = 0; i < maxSubLayersMinus1; i++) {
+    if (profilePresent[i]) reader.readBits(2 + 1 + 5 + 32 + 4 + 44);
+    if (levelPresent[i]) reader.readBits(8);
+  }
+}
+
+/**
+ * 解析 HEVC/H.265 SPS 得到画面尺寸。
+ * 语法与 H.264 差别较大：先跳 profile_tier_level，再读 chroma / 宽高 / 裁剪窗口。
+ */
+export function parseHevcSps(rbsp: Uint8Array): MediaResolution | undefined {
+  try {
+    const reader = new BitReader(rbsp);
+    reader.readBits(4); // sps_video_parameter_set_id
+    const maxSubLayersMinus1 = reader.readBits(3);
+    reader.readBits(1); // sps_temporal_id_nesting_flag
+    skipProfileTierLevel(reader, maxSubLayersMinus1);
+
+    reader.readUE(); // sps_seq_parameter_set_id
+    const chromaFormatIdc = reader.readUE();
+    if (chromaFormatIdc === 3) reader.readBits(1); // separate_colour_plane_flag
+    const width = reader.readUE();
+    const height = reader.readUE();
+    const conformanceWindow = reader.readBits(1) === 1;
+    if (!conformanceWindow) {
+      return width > 0 && height > 0 ? { width, height } : undefined;
+    }
+    const left = reader.readUE();
+    const right = reader.readUE();
+    const top = reader.readUE();
+    const bottom = reader.readUE();
+    const [subWidthC, subHeightC] = chromaSubsampling(chromaFormatIdc);
+    const croppedWidth = width - (left + right) * subWidthC;
+    const croppedHeight = height - (top + bottom) * subHeightC;
+    if (croppedWidth <= 0 || croppedHeight <= 0) return undefined;
+    return { width: croppedWidth, height: croppedHeight };
+  } catch {
+    return undefined;
+  }
+}
+
+/** 在 Annex-B 基本流里找 HEVC SPS（NAL unit type 33）的 RBSP */
+export function findHevcSps(es: Uint8Array): Uint8Array | undefined {
+  const starts = findStartCodes(es);
+  for (let i = 0; i < starts.length; i++) {
+    const from = starts[i];
+    // 与 findH264Sps 同一口径：下一处 00 00 01 的起始码从 starts[i+1]-3 开始
+    const to = i + 1 < starts.length ? starts[i + 1] - 3 : es.length;
+    if (to <= from + 2) continue;
+    const nal = es.subarray(from, to);
+    // nal_unit_type 位于首字节 bit1..6
+    if (((nal[0] >> 1) & 0x3f) === 33) return unescapeRbsp(nal.subarray(2));
   }
   return undefined;
 }
@@ -245,11 +323,11 @@ function parsePat(payload: Uint8Array): number {
   return -1;
 }
 
-/** PMT：返回 H.264 视频轨的 PID（0x1b）。HEVC(0x24) 不解析——见文件末尾说明 */
-function parsePmt(payload: Uint8Array): number {
+/** PMT：返回视频轨 PID 与编码类型（0x1b=H.264，0x24=HEVC） */
+function parsePmt(payload: Uint8Array): { pid: number; codec: 'h264' | 'hevc' } | null {
   const begin = 1 + payload[0];
-  if (begin + 12 > payload.length) return -1;
-  if (payload[begin] !== 0x02) return -1;
+  if (begin + 12 > payload.length) return null;
+  if (payload[begin] !== 0x02) return null;
   const sectionLength = ((payload[begin + 1] & 0x0f) << 8) | payload[begin + 2];
   const end = begin + 3 + sectionLength - 4;
   const programInfoLength = ((payload[begin + 10] & 0x0f) << 8) | payload[begin + 11];
@@ -258,10 +336,11 @@ function parsePmt(payload: Uint8Array): number {
     const streamType = payload[p];
     const pid = ((payload[p + 1] & 0x1f) << 8) | payload[p + 2];
     const esInfoLength = ((payload[p + 3] & 0x0f) << 8) | payload[p + 4];
-    if (streamType === 0x1b) return pid;
+    if (streamType === 0x1b) return { pid, codec: 'h264' };
+    if (streamType === 0x24) return { pid, codec: 'hevc' };
     p += 5 + esInfoLength;
   }
-  return -1;
+  return null;
 }
 
 /** 把指定 PID（或全部 PID）的 PES 载荷拼成连续的基本流 */
@@ -293,13 +372,13 @@ function collectElementaryStream(buf: Uint8Array, start: number, videoPid: numbe
   return es;
 }
 
-/** 解析 TS 分片得到分辨率 */
+/** 解析 TS 分片得到分辨率（同时支持 H.264 与 HEVC） */
 export function parseTsVideoResolution(buf: Uint8Array): MediaResolution | undefined {
   const start = findTsOffset(buf);
   if (start < 0) return undefined;
 
   let pmtPid = -1;
-  let videoPid = -1;
+  let video: { pid: number; codec: 'h264' | 'hevc' } | null = null;
   for (const packet of readTsPackets(buf, start)) {
     if (!packet.payloadStart) continue;
     if (pmtPid < 0 && packet.pid === 0x0000) {
@@ -307,16 +386,26 @@ export function parseTsVideoResolution(buf: Uint8Array): MediaResolution | undef
       continue;
     }
     if (pmtPid >= 0 && packet.pid === pmtPid) {
-      videoPid = parsePmt(packet.payload);
+      video = parsePmt(packet.payload);
       break;
     }
   }
 
-  const es = collectElementaryStream(buf, start, videoPid);
+  const es = collectElementaryStream(buf, start, video?.pid ?? -1);
   if (es.length === 0) return undefined;
+
+  // PMT 缺失时两种 SPS 都试一遍：多数分片只有一个视频轨
+  if (video?.codec === 'hevc') {
+    const hevc = findHevcSps(es);
+    if (hevc) return parseHevcSps(hevc);
+  }
   const sps = findH264Sps(es);
-  if (!sps) return undefined;
-  return parseH264Sps(sps);
+  if (sps) {
+    const found = parseH264Sps(sps);
+    if (found) return found;
+  }
+  const hevcSps = findHevcSps(es);
+  return hevcSps ? parseHevcSps(hevcSps) : undefined;
 }
 
 // ——— MP4 / fMP4 ———
@@ -396,7 +485,9 @@ function scanBoxes(buf: Uint8Array, from: number, to: number): MediaResolution |
   return undefined;
 }
 
-/** 解析 MP4 / fMP4（init segment）得到分辨率 */
+/**
+ * 解析 MP4 / fMP4（init segment）得到分辨率
+ */
 export function parseMp4VideoResolution(buf: Uint8Array): MediaResolution | undefined {
   return scanBoxes(buf, 0, buf.length);
 }
@@ -425,8 +516,6 @@ export function decryptAes128CbcPrefix(buf: Uint8Array, key: Uint8Array, iv: Uin
 }
 
 /**
- * 已知不支持：HEVC/H.265 的 SPS。
- * TS 里能识别到它的 PID，但解析尺寸要正确跳过 profile_tier_level（含 33 位保留位与
- * 子层循环），逻辑繁琐且缺少真实样本可验证，写错会静默给出错误分辨率——
- * 那比「未知」更糟。这类源仍会显示「未知」，播放一次后由播放器实测补上。
+ * HEVC/H.265 的 SPS 现已支持解析（见 parseHevcSps / findHevcSps）。
+ * 遇到无法识别的位流仍会返回「未知」，播放一次后由播放器实测补上。
  */

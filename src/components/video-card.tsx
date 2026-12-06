@@ -7,6 +7,7 @@ import { qualityKey } from '@/lib/quality';
 import { compactRemarks, formatRemarks, inferGroupRemarks } from '@/lib/remarks';
 import { normalizeMediaTitle, pickBestPoster } from '@/lib/title-normalize';
 import { cn } from '@/lib/utils';
+import { Icon } from './icon';
 import { SmartImage } from './smart-image';
 import { QualityBadge } from './quality-badge';
 import { useQualityProbe } from './use-quality-probe';
@@ -122,10 +123,13 @@ export function AggregatedCard({
   }, [group.key]);
 
   // 单源卡片没有「展开」这一步：进入视口 500ms 后交给全局队列（并发 2），
-  // 首屏能先亮，又不会把一屏十几张卡同时打向源站
-  const { ref: inViewRef, inView } = useInView<HTMLDivElement>(!multi);
+  // 首屏能先亮，又不会把一屏十几张卡同时打向源站。
+  // 多源卡片也探测代表源（前 2 个）：否则收起态没有画质，顶部 4K/1080P 筛选与「画质优先」排序全失效。
+  const { ref: inViewRef, inView } = useInView<HTMLDivElement>(true);
   useEffect(() => {
-    if (!multi && inView) probeQueued(group.items);
+    if (!inView) return;
+    if (multi) probeQueued(group.items.slice(0, 2));
+    else probeQueued(group.items);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [multi, inView, group.key]);
 
@@ -250,7 +254,10 @@ export function AggregatedCard({
                   title="并行测速并秒播最优源"
                   className="px-2 py-0.5 rounded-full bg-accent text-on-accent hover:bg-accent-hover text-[11px] font-medium transition-colors"
                 >
-                  ▶ 秒播
+                  <span className="inline-flex items-center gap-1">
+                    <Icon name="playSolid" className="w-2.5 h-2.5" />
+                    秒播
+                  </span>
                 </button>
               )}
               {multi && (

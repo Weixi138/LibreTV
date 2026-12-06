@@ -16,6 +16,8 @@ import {
   type DanmakuData,
   type FeedbackItem,
   type OverviewData,
+  type RegistrationData,
+  type SiteData,
   type SourcesData,
   type SystemData,
   type UsersData,
@@ -27,6 +29,8 @@ import {
   SystemAndFeedbackPanel,
   UsersPanel,
 } from '@/components/admin/users-danmaku-system';
+import { SitePanel } from '@/components/admin/site-panel';
+import { UsersAndRegistrationPanel } from '@/components/admin/registration-panel';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS: { id: AdminTab; label: string; icon: IconName; title: string }[] = [
@@ -34,7 +38,8 @@ const NAV_ITEMS: { id: AdminTab; label: string; icon: IconName; title: string }[
   { id: 'sources', label: '影视与直播源', icon: 'playSolid', title: '影视与直播接口中心' },
   { id: 'ai', label: 'AI 中转站池', icon: 'cpu', title: 'AI 中转站池与配额' },
   { id: 'danmaku', label: '弹幕与净化', icon: 'message', title: '弹幕与广告净化' },
-  { id: 'users', label: '用户与权限', icon: 'user', title: '成员账号与设备会话' },
+  { id: 'site', label: '网站管理', icon: 'globe', title: '站点品牌、公告与安全策略' },
+  { id: 'users', label: '用户与注册', icon: 'user', title: '成员账号、注册模式与设备会话' },
   { id: 'system', label: '待办与运维', icon: 'gear', title: '求片待办与系统运维' },
 ];
 
@@ -65,18 +70,22 @@ export default function AdminPage() {
   const [aiData, setAiData] = useState<AiPoolData | null>(null);
   const [usersData, setUsersData] = useState<UsersData | null>(null);
   const [danmakuData, setDanmakuData] = useState<DanmakuData | null>(null);
+  const [siteData, setSiteData] = useState<SiteData | null>(null);
+  const [registrationData, setRegistrationData] = useState<RegistrationData | null>(null);
   const [feedbackItems, setFeedbackItems] = useState<FeedbackItem[]>([]);
   const [systemData, setSystemData] = useState<SystemData | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [ov, src, ai, usr, dm, fb, sys] = await Promise.all([
+      const [ov, src, ai, usr, dm, site, reg, fb, sys] = await Promise.all([
         adminJson<OverviewData>('/api/admin/overview'),
         adminJson<SourcesData>('/api/admin/sources'),
         adminJson<AiPoolData>('/api/admin/ai'),
         adminJson<UsersData>('/api/admin/users'),
         adminJson<DanmakuData>('/api/admin/danmaku'),
+        adminJson<SiteData>('/api/admin/site'),
+        adminJson<RegistrationData>('/api/admin/registration'),
         adminJson<{ items: FeedbackItem[] }>('/api/admin/feedback'),
         adminJson<SystemData>('/api/admin/system'),
       ]);
@@ -85,6 +94,8 @@ export default function AdminPage() {
       setAiData(ai);
       setUsersData(usr);
       setDanmakuData(dm);
+      setSiteData(site);
+      setRegistrationData(reg);
       setFeedbackItems(fb.items);
       setSystemData(sys);
     } catch (err) {
@@ -477,12 +488,25 @@ export default function AdminPage() {
                 />
               )}
 
-              {tab === 'users' && usersData && (
-                <UsersPanel
+              {tab === 'site' && siteData && (
+                <SitePanel siteConfig={siteData.siteConfig} onReload={loadAll} />
+              )}
+
+              {tab === 'users' && usersData && registrationData && (
+                <UsersAndRegistrationPanel
                   authMode={usersData.authMode}
                   users={usersData.users}
                   sessions={usersData.sessions}
+                  registration={registrationData.registrationConfig}
                   onReload={loadAll}
+                  renderUsers={
+                    <UsersPanel
+                      authMode={usersData.authMode}
+                      users={usersData.users}
+                      sessions={usersData.sessions}
+                      onReload={loadAll}
+                    />
+                  }
                 />
               )}
 

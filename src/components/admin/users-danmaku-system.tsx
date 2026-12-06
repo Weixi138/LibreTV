@@ -1,12 +1,23 @@
 'use client';
 
-import { useState } from 'react';
-import type { AuthMode, DanmakuConfig, FeedbackItem, ProxyConfig, PublicUser } from '@/lib/server-store';
+import { useEffect, useState } from 'react';
+import type {
+  AuthMode,
+  DanmakuConfig,
+  DanmakuProvider,
+  DanmakuProviderType,
+  FeedbackItem,
+  ProxyConfig,
+  PublicUser,
+} from '@/lib/server-store';
 import type { DeviceSessionInfo } from '@/lib/types';
 import { Icon } from '@/components/icon';
 import { useToast } from '@/components/toast';
 import { adminJson } from './admin-types';
 import { cn } from '@/lib/utils';
+
+/** 提交弹幕源时可携带一次性的明文 AppSecret，服务端收到后立即加密落库 */
+type ProviderDraft = DanmakuProvider & { appSecret?: string };
 
 export function UsersPanel({
   authMode,
@@ -295,11 +306,27 @@ export function DanmakuPanel({
   onReload: () => void;
 }) {
   const { toast } = useToast();
+  const [providers, setProviders] = useState<DanmakuProvider[]>(danmakuConfig.providers);
   const [wordsText, setWordsText] = useState(danmakuConfig.blockedWords.join(', '));
   const [adText, setAdText] = useState(adBlacklist.join('\n'));
   const [saving, setSaving] = useState(false);
+  const [testTitle, setTestTitle] = useState('葬送的芙莉莲');
+  const [testEpisode, setTestEpisode] = useState(1);
+  const [testingId, setTestingId] = useState<string | null>(null);
 
-  const save = async (nextProviders = danmakuConfig.providers) => {
+  // 新弹幕源表单
+  const [formName, setFormName] = useState('');
+  const [formType, setFormType] = useState<DanmakuProviderType>('dandan-compat');
+  const [formUrl, setFormUrl] = useState('');
+  const [formAppId, setFormAppId] = useState('');
+  const [formAppSecret, setFormAppSecret] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setProviders(danmakuConfig.providers);
+  }, [danmakuConfig.providers]);
+
+  const saveProviders = async (next: DanmakuProvider[], extra?: { words?: string; ad?: string }) => {
     setSaving(true);
     try {
       await adminJson('/api/admin/danmaku', {
@@ -307,11 +334,11 @@ export function DanmakuPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           danmakuConfig: {
-            providers: nextProviders,
-            blockedWords: wordsText.split(/[,，\n]/).map((s) => s.trim()).filter(Boolean),
+            providers: next,
+            blockedWords: (extra?.words ?? wordsText).split(/[,，\n]/).map((s) => s.trim()).filter(Boolean),
             subtitleSources: danmakuConfig.subtitleSources,
           },
-          adBlacklist: adText.split(/\s+/).map((s) => s.trim()).filter(Boolean),
+          adBlacklist: (extra?.ad ?? adText).split(/\s+/).map((s) => s.trim()).filter(Boolean),
         }),
       });
       toast('弹幕与广告净化配置已保存', 'success');
@@ -323,38 +350,268 @@ export function DanmakuPanel({
     }
   };
 
+  const resetForm = () => {
+    setEditingId(null);
+    setFormName('');
+    setFormUrl('');
+    setFormAppId('');
+    setFormAppSecret('');
+    setFormType('dandan-compat');
+  };
+
+  const startEdit = (p: DanmakuProvider) => {
+    setEditingId(p.id);
+    setFormName(p.name);
+    setFormType(p.type);
+    setFormUrl(p.url);
+    setFormAppId(p.appId ?? '');
+    // 编辑时密钥输入框留空表示沿用服务端既有密钥
+    setFormAppSecret('');
+  };
+
+  const addProvider = async () => {
+    if (!formName.trim() || !/^https?:\/\//i.test(formUrl.trim())) {
+      toast('请填写源名称与有效的 http(s) 接口地址', 'error');
+      return;
+    }
+    const secret = formAppSecret.trim();
+    if (editingId) {
+      const next: ProviderDraft[] = providers.map((p): ProviderDraft =>
+        p.id === editingId
+          ? {
+              ...p,
+              name: formName.trim(),
+              type: formType,
+              url: formUrl.trim(),
+              appId: formAppId.trim() || undefined,
+              ...(secret ? { appSecret: secret } : {}),
+            }
+          : p
+      );
+      await saveProviders(next);
+      resetForm();
+      return;
+    }
+    const next: ProviderDraft[] = [
+      ...providers,
+      {
+        id: `dm_${Date.now()}`,
+        name: formName.trim(),
+        type: formType,
+        url: formUrl.trim(),
+        appId: formAppId.trim() || undefined,
+        appSecret: secret || undefined,
+        priority: providers.length * 10,
+        enabled: true,
+      },
+    ];
+    await saveProviders(next);
+    resetForm();
+  };
+
+  const removeProvider = async (id: string) => {
+    await saveProviders(providers.filter((p) => p.id !== id));
+  };
+
+  const toggleProvider = async (id: string) => {
+    await saveProviders(providers.map((p) => (p.id === id ? { ...p, enabled: !p.enabled } : p)));
+  };
+
+  const moveProvider = async (id: string, direction: -1 | 1) => {
+    const idx = providers.findIndex((p) => p.id === id);
+    const target = idx + direction;
+    if (idx < 0 || target < 0 || target >= providers.length) return;
+    const next = [...providers];
+    [next[idx], next[target]] = [next[target], next[idx]];
+    await saveProviders(next.map((p, i) => ({ ...p, priority: i * 10 })));
+  };
+
+  const testProvider = async (id: string) => {
+    setTestingId(id);
+    try {
+      const res = await adminJson<{ ok: boolean; count: number; latencyMs: number; error?: string }>(
+        '/api/admin/danmaku/test',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ providerId: id, title: testTitle, episode: testEpisode }),
+        }
+      );
+      if (res.ok) {
+        toast(`${res.latencyMs}ms · 命中 ${res.count} 条弹幕`, 'success');
+      } else {
+        toast(res.error || '测活失败', 'error');
+      }
+      onReload();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '测活失败', 'error');
+    } finally {
+      setTestingId(null);
+    }
+  };
+
+  const clearDanmakuCache = async () => {
+    try {
+      await adminJson('/api/admin/danmaku/cache', { method: 'DELETE' });
+      toast('弹幕缓存已清空', 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '清缓存失败', 'error');
+    }
+  };
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div className="space-y-6">
+      {/* 跨站弹幕源管理 */}
       <section className="rounded-2xl bg-surface border border-line/80 p-5 sm:p-6 space-y-4">
-        <h2 className="text-base font-semibold text-content">跨站弹幕源与屏蔽词</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-content">跨站弹幕源管理</h2>
+            <p className="text-xs text-muted mt-0.5">
+              支持自建弹弹play 兼容源（danmu_api）、通用 URL 模板与 B站 XML
+            </p>
+          </div>
+          <button type="button" onClick={clearDanmakuCache} className="btn-ghost btn-sm">
+            <Icon name="refresh" className="w-3.5 h-3.5" />
+            清空弹幕缓存
+          </button>
+        </div>
+
+        {/* 新增表单 */}
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 p-3.5 rounded-xl bg-chip/60 border border-line/60">
+          <input
+            type="text"
+            value={formName}
+            onChange={(e) => setFormName(e.target.value)}
+            placeholder="源名称"
+            className="input sm:col-span-2 bg-surface"
+          />
+          <select
+            value={formType}
+            onChange={(e) => setFormType(e.target.value as DanmakuProviderType)}
+            className="input sm:col-span-2 bg-surface"
+          >
+            <option value="dandan-compat">弹弹play 兼容</option>
+            <option value="direct-template">URL 模板</option>
+            <option value="xml-url">B站 XML</option>
+          </select>
+          <input
+            type="text"
+            value={formUrl}
+            onChange={(e) => setFormUrl(e.target.value)}
+            placeholder="接口地址 URL"
+            className="input sm:col-span-4 bg-surface"
+          />
+          <input
+            type="text"
+            value={formAppId}
+            onChange={(e) => setFormAppId(e.target.value)}
+            placeholder="AppId（可选）"
+            className="input sm:col-span-2 bg-surface"
+          />
+          <input
+            type="password"
+            value={formAppSecret}
+            onChange={(e) => setFormAppSecret(e.target.value)}
+            placeholder={editingId ? 'AppSecret（留空则保留原密钥）' : 'AppSecret（可选）'}
+            className="input sm:col-span-2 bg-surface"
+          />
+          <div className="sm:col-span-12 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={addProvider}
+              disabled={saving}
+              className="btn-primary flex-1 h-10"
+            >
+              <Icon name={editingId ? 'check' : 'plus'} className="w-4 h-4" />
+              {editingId ? '保存修改' : '添加弹幕源'}
+            </button>
+            {editingId && (
+              <button type="button" onClick={resetForm} disabled={saving} className="btn-ghost h-10">
+                取消编辑
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 测活参数 */}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <span>测活片名</span>
+          <input
+            type="text"
+            value={testTitle}
+            onChange={(e) => setTestTitle(e.target.value)}
+            className="input h-8 w-40 bg-surface"
+          />
+          <span>集数</span>
+          <input
+            type="number"
+            min={1}
+            value={testEpisode}
+            onChange={(e) => setTestEpisode(Math.max(1, Number(e.target.value) || 1))}
+            className="input h-8 w-16 bg-surface tabular-nums"
+          />
+        </div>
+
         <div className="divide-y divide-line/60">
-          {danmakuConfig.providers.map((p) => (
-            <div key={p.id} className="py-2.5 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-medium text-content">{p.name}</p>
-                {p.url && <p className="text-xs text-faint">{p.url}</p>}
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={p.enabled}
-                onClick={() =>
-                  save(danmakuConfig.providers.map((x) => (x.id === p.id ? { ...x, enabled: !x.enabled } : x)))
-                }
-                className={cn(
-                  'w-10 h-6 rounded-full p-0.5 transition-colors',
-                  p.enabled ? 'bg-success' : 'bg-chip border border-line'
-                )}
-              >
+          {providers.length === 0 ? (
+            <p className="text-sm text-muted py-6 text-center">暂无弹幕源，请在上方添加</p>
+          ) : (
+            providers.map((p, i) => (
+              <div key={p.id} className="py-3 flex flex-wrap items-center gap-3">
                 <span
                   className={cn(
-                    'block w-5 h-5 rounded-full bg-white shadow transition-transform',
-                    p.enabled ? 'translate-x-4' : 'translate-x-0'
+                    'w-2.5 h-2.5 rounded-full shrink-0',
+                    !p.enabled ? 'bg-faint' : p.lastOk === false ? 'bg-danger' : p.lastOk ? 'bg-success' : 'bg-warning'
                   )}
                 />
-              </button>
-            </div>
-          ))}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-medium text-content truncate">{p.name}</span>
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-success/10 text-success">
+                      {DANMAKU_TYPE_LABEL[p.type]}
+                    </span>
+                    {!p.enabled && (
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-chip text-faint">已停用</span>
+                    )}
+                  </div>
+                  <p className="text-xs text-faint truncate mt-0.5">{p.url || '未配置接口地址'}</p>
+                  <p className="text-[11px] text-faint tabular-nums mt-0.5">
+                    {p.lastCheckedAt
+                      ? `最近测活 ${new Date(p.lastCheckedAt).toLocaleString()} · ${
+                          p.lastOk ? `${p.lastCount ?? 0} 条 / ${p.latencyMs ?? 0}ms` : p.lastError || '失败'
+                        }`
+                      : '尚未测活'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button type="button" onClick={() => moveProvider(p.id, -1)} disabled={i === 0} className="p-1.5 rounded-full text-faint hover:text-content disabled:opacity-30" aria-label="上移">
+                    <Icon name="chevronDown" className="w-3.5 h-3.5 rotate-180" />
+                  </button>
+                  <button type="button" onClick={() => moveProvider(p.id, 1)} disabled={i === providers.length - 1} className="p-1.5 rounded-full text-faint hover:text-content disabled:opacity-30" aria-label="下移">
+                    <Icon name="chevronDown" className="w-3.5 h-3.5" />
+                  </button>
+                  <button type="button" onClick={() => startEdit(p)} className="p-1.5 rounded-full text-faint hover:text-content" aria-label="编辑">
+                    <Icon name="edit" className="w-3.5 h-3.5" />
+                  </button>
+                  <button type="button" onClick={() => testProvider(p.id)} disabled={testingId === p.id} className="btn-sm btn-ghost">
+                    {testingId === p.id ? '测活中...' : '测活'}
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={p.enabled}
+                    onClick={() => toggleProvider(p.id)}
+                    className={cn('w-10 h-6 rounded-full p-0.5 transition-colors', p.enabled ? 'bg-success' : 'bg-chip border border-line')}
+                  >
+                    <span className={cn('block w-5 h-5 rounded-full bg-white shadow transition-transform', p.enabled ? 'translate-x-4' : 'translate-x-0')} />
+                  </button>
+                  <button type="button" onClick={() => removeProvider(p.id)} className="p-1.5 rounded-full text-faint hover:text-danger" aria-label="删除">
+                    <Icon name="trash" className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
         </div>
 
         <div>
@@ -366,11 +623,12 @@ export function DanmakuPanel({
             className="input w-full min-h-[90px]"
           />
         </div>
-        <button type="button" onClick={() => save()} disabled={saving} className="btn-primary">
+        <button type="button" onClick={() => saveProviders(providers)} disabled={saving} className="btn-primary">
           {saving ? '保存中...' : '保存弹幕配置'}
         </button>
       </section>
 
+      {/* 广告分片域名黑名单 */}
       <section className="rounded-2xl bg-surface border border-line/80 p-5 sm:p-6 space-y-4">
         <div>
           <h2 className="text-base font-semibold text-content">广告分片域名黑名单</h2>
@@ -382,13 +640,19 @@ export function DanmakuPanel({
           placeholder={'ad.example.com\ntracker.bad.net'}
           className="input w-full min-h-[180px] font-mono text-xs"
         />
-        <button type="button" onClick={() => save()} disabled={saving} className="btn-primary">
+        <button type="button" onClick={() => saveProviders(providers)} disabled={saving} className="btn-primary">
           {saving ? '保存中...' : '保存黑名单'}
         </button>
       </section>
     </div>
   );
 }
+
+const DANMAKU_TYPE_LABEL: Record<DanmakuProviderType, string> = {
+  'dandan-compat': '弹弹play 兼容',
+  'direct-template': 'URL 模板',
+  'xml-url': 'B站 XML',
+};
 
 export function SystemAndFeedbackPanel({
   feedbackItems,

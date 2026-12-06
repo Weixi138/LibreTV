@@ -85,6 +85,11 @@ export interface AppSettings {
    * 刻意不进入 partialize（刷新即恢复关闭），符合「临时无痕」的语义。
    */
   incognitoMode: boolean;
+  /**
+   * 本次会话已关闭的全站公告正文（不持久化，刷新恢复）。
+   * 记录正文而非布尔，是为了管理员改写公告后用户能重新看到新公告。
+   */
+  announcementDismissedText: string;
 }
 
 /** 一次订阅同步导入的数量（点播 / 直播），用于列表内展示同步结果 */
@@ -405,6 +410,7 @@ export const useAppStore = create<AppState>()(
       danmakuSettings: DEFAULT_DANMAKU_SETTINGS,
       subtitleSettings: DEFAULT_SUBTITLE_SETTINGS,
       incognitoMode: false,
+      announcementDismissedText: '',
       notifySettings: {
         enabled: false,
         channel: 'telegram',

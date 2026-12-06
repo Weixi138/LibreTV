@@ -7,7 +7,7 @@ import { api, onUnauthorized, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { setActiveProfileId } from '@/lib/db';
 import { syncNow } from '@/lib/sync-client';
 import { applyEnvPresets } from '@/lib/subscription-sync';
-import type { AuthStatusResponse, AuthUserInfo } from '@/lib/types';
+import type { AuthStatusResponse, AuthUserInfo, PublicSiteConfig, RegistrationMode } from '@/lib/types';
 import { useToast } from './toast';
 import { cn } from '@/lib/utils';
 
@@ -30,6 +30,11 @@ interface AuthContextValue {
   user: AuthUserInfo | null;
   aiConfigured: boolean;
   allowMemberOwnKey: boolean;
+  /** 站点公开配置（品牌 / 公告 / 页脚 / 安全策略） */
+  siteConfig: PublicSiteConfig | null;
+  /** 注册模式：closed / invite / approval / open */
+  registrationMode: RegistrationMode;
+  requireReason: boolean;
   openLogin: () => void;
   logout: () => Promise<void>;
   refreshStatus: () => Promise<void>;
@@ -44,6 +49,9 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   aiConfigured: false,
   allowMemberOwnKey: true,
+  siteConfig: null,
+  registrationMode: 'closed',
+  requireReason: false,
   openLogin: () => {},
   logout: async () => {},
   refreshStatus: async () => {},
@@ -62,6 +70,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUserInfo | null>(null);
   const [aiConfigured, setAiConfigured] = useState(false);
   const [allowMemberOwnKey, setAllowMemberOwnKey] = useState(true);
+  const [siteConfig, setSiteConfig] = useState<PublicSiteConfig | null>(null);
+  const [registrationMode, setRegistrationMode] = useState<RegistrationMode>('closed');
+  const [requireReason, setRequireReason] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -78,6 +89,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setAiConfigured(Boolean(s.aiConfigured));
     setAllowMemberOwnKey(s.allowMemberOwnKey !== false);
+    if (s.siteConfig) setSiteConfig(s.siteConfig);
+    if (s.registrationMode) setRegistrationMode(s.registrationMode);
+    setRequireReason(Boolean(s.requireReason));
   }, []);
 
   const refreshStatus = useCallback(async () => {
@@ -171,6 +185,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         aiConfigured,
         allowMemberOwnKey,
+        siteConfig,
+        registrationMode,
+        requireReason,
         openLogin,
         logout,
         refreshStatus,
@@ -181,6 +198,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         <LoginModal
           setupRequired={setupRequired}
           defaultMode={authMode}
+          registrationMode={registrationMode}
+          requireReason={requireReason}
           onSuccess={handleLoginSuccess}
           onClose={() => setModalOpen(false)}
         />
@@ -192,17 +211,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 function LoginModal({
   setupRequired,
   defaultMode,
+  registrationMode,
+  requireReason,
   onSuccess,
   onClose,
 }: {
   setupRequired: boolean;
   defaultMode: 'single' | 'multi';
+  registrationMode: RegistrationMode;
+  requireReason: boolean;
   onSuccess: (user?: AuthUserInfo) => void;
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<'single' | 'multi'>(defaultMode);
+  const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+  const [reason, setReason] = useState('');
+  const [pendingMessage, setPendingMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -218,6 +245,40 @@ function LoginModal({
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [onClose]);
+
+  const submitRegister = async () => {
+    if (loading) return;
+    if (username.trim().length < 3) {
+      setError('账号名需为 3~24 位字母、数字、下划线或短横线');
+      return;
+    }
+    if (password.length < 6) {
+      setError('密码至少 6 位');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.register({
+        username: username.trim(),
+        password,
+        inviteCode: registrationMode === 'invite' ? inviteCode.trim() : undefined,
+        reason: registrationMode === 'approval' ? reason.trim() : undefined,
+        remember: true,
+      });
+      if (res.pending) {
+        setPendingMessage(res.message || '申请已提交，请等待管理员审批');
+        return;
+      }
+      onSuccess(res.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '注册失败');
+      setPassword('');
+      inputRef.current?.focus();
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const submit = async () => {
     if (!password.trim() || loading) return;
@@ -269,7 +330,9 @@ function LoginModal({
         ) : (
           <>
             <div className="flex items-center justify-between mb-1">
-              <h2 className="text-lg font-semibold text-content">访问验证</h2>
+              <h2 className="text-lg font-semibold text-content">
+                {authTab === 'register' ? '注册账号' : '访问验证'}
+              </h2>
               <Link
                 href="/login"
                 onClick={onClose}
@@ -278,8 +341,95 @@ function LoginModal({
                 前往独立登录页 →
               </Link>
             </div>
-            <p className="text-sm text-muted mb-4">私人影院 · 登录后自动同步片库与进度</p>
+            <p className="text-sm text-muted mb-4">
+              {authTab === 'register' ? '注册后自动登录，片库与进度独立保存' : '私人影院 · 登录后自动同步片库与进度'}
+            </p>
 
+            {registrationMode !== 'closed' && (
+              <div className="grid grid-cols-2 p-1 rounded-full bg-chip mb-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('login');
+                    setError('');
+                    setPendingMessage('');
+                  }}
+                  className={cn(
+                    'py-1.5 text-xs font-medium rounded-full transition-colors',
+                    authTab === 'login' ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
+                  )}
+                >
+                  登录
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('register');
+                    setError('');
+                    setPendingMessage('');
+                  }}
+                  className={cn(
+                    'py-1.5 text-xs font-medium rounded-full transition-colors',
+                    authTab === 'register' ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
+                  )}
+                >
+                  注册账号
+                </button>
+              </div>
+            )}
+
+            {authTab === 'register' && registrationMode !== 'closed' ? (
+              pendingMessage ? (
+                <div className="rounded-xl bg-chip p-3.5 text-sm text-muted leading-relaxed">{pendingMessage}</div>
+              ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  submitRegister();
+                }}
+                className="space-y-3"
+              >
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="input w-full"
+                  placeholder="账号名（3~24 位字母数字）"
+                  autoComplete="username"
+                />
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="input w-full"
+                  placeholder="设置密码（至少 6 位）"
+                  autoComplete="new-password"
+                />
+                {registrationMode === 'invite' && (
+                  <input
+                    type="text"
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                    className="input w-full font-mono"
+                    placeholder="邀请码（LTV-XXXX-XXXX）"
+                  />
+                )}
+                {registrationMode === 'approval' && (
+                  <textarea
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    className="input w-full min-h-[64px]"
+                    placeholder={requireReason ? '申请说明（必填）' : '申请说明（可选）'}
+                  />
+                )}
+                {error && <p className="text-sm text-danger">{error}</p>}
+                <button type="submit" className="btn-primary w-full py-2.5" disabled={loading}>
+                  {loading ? '提交中...' : registrationMode === 'approval' ? '提交注册申请' : '注册并登录'}
+                </button>
+              </form>
+              )
+            ) : (
+            <>
             <div className="grid grid-cols-2 p-1 rounded-full bg-chip mb-4">
               <button
                 type="button"
@@ -340,6 +490,8 @@ function LoginModal({
                 {loading ? '验证中...' : '进入放映室'}
               </button>
             </form>
+            </>
+            )}
           </>
         )}
       </div>

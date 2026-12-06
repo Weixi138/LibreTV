@@ -1,12 +1,57 @@
 import { NextResponse } from 'next/server';
+import crypto from 'node:crypto';
 import { guardAdminRequest } from '@/lib/api-guard';
 import {
+  encryptApiKey,
+  maskApiKey,
   readServerStore,
+  toPublicDanmakuProvider,
   updateServerStore,
   type DanmakuConfig,
+  type DanmakuProvider,
+  type DanmakuProviderType,
 } from '@/lib/server-store';
+import { bumpDanmakuCacheEpoch, danmakuProviderTypeLabel } from '@/lib/danmaku';
 
 export const runtime = 'nodejs';
+
+const VALID_TYPES = new Set<DanmakuProviderType>(['dandan-compat', 'direct-template', 'xml-url']);
+
+function sanitizeProvider(
+  raw: Partial<DanmakuProvider>,
+  index: number,
+  existing?: DanmakuProvider
+): DanmakuProvider | null {
+  if (!raw || typeof raw.name !== 'string' || !raw.name.trim()) return null;
+  const type = VALID_TYPES.has(raw.type as DanmakuProviderType)
+    ? (raw.type as DanmakuProviderType)
+    : 'dandan-compat';
+  const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+  if (!/^https?:\/\//i.test(url)) return null;
+  const appSecretPlain = typeof (raw as { appSecret?: unknown }).appSecret === 'string'
+    ? String((raw as { appSecret?: unknown }).appSecret).trim()
+    : '';
+  return {
+    id: raw.id?.trim() || crypto.randomUUID(),
+    name: raw.name.trim().slice(0, 60),
+    type,
+    url,
+    appId: raw.appId?.trim() || undefined,
+    // 明文密钥落库前加密；未提供明文时沿用服务端既有密文，绝不信任客户端回传
+    appSecretEncrypted: appSecretPlain
+      ? encryptApiKey(appSecretPlain)
+      : existing?.appSecretEncrypted,
+    appSecretMasked: appSecretPlain ? maskApiKey(appSecretPlain) : existing?.appSecretMasked,
+    headers: raw.headers && typeof raw.headers === 'object' ? raw.headers : undefined,
+    priority: Number.isFinite(raw.priority) ? Number(raw.priority) : index * 10,
+    enabled: raw.enabled !== false,
+    lastCheckedAt: raw.lastCheckedAt,
+    lastOk: raw.lastOk,
+    lastCount: raw.lastCount,
+    latencyMs: raw.latencyMs,
+    lastError: raw.lastError,
+  };
+}
 
 /** GET /api/admin/danmaku */
 export async function GET(req: Request) {
@@ -15,7 +60,12 @@ export async function GET(req: Request) {
 
   const store = readServerStore();
   return NextResponse.json({
-    danmakuConfig: store.danmakuConfig,
+    danmakuConfig: {
+      providers: store.danmakuConfig.providers.map(toPublicDanmakuProvider),
+      blockedWords: store.danmakuConfig.blockedWords,
+      subtitleSources: store.danmakuConfig.subtitleSources,
+      providerTypeLabels: store.danmakuConfig.providers.map((p) => danmakuProviderTypeLabel(p.type)),
+    },
     adBlacklist: store.adBlacklist,
   });
 }
@@ -26,7 +76,7 @@ export async function PUT(req: Request) {
   if (auth.error) return auth.error;
 
   let body: {
-    danmakuConfig?: Partial<DanmakuConfig>;
+    danmakuConfig?: Partial<DanmakuConfig> & { providers?: Partial<DanmakuProvider>[] };
     adBlacklist?: string[];
   };
   try {
@@ -38,14 +88,10 @@ export async function PUT(req: Request) {
   const { store } = updateServerStore((draft) => {
     if (body.danmakuConfig) {
       if (Array.isArray(body.danmakuConfig.providers)) {
+        const existingById = new Map(draft.danmakuConfig.providers.map((p) => [p.id, p]));
         draft.danmakuConfig.providers = body.danmakuConfig.providers
-          .filter((p) => p && typeof p.name === 'string')
-          .map((p, i) => ({
-            id: p.id?.trim() || `dm_${i}`,
-            name: p.name.trim(),
-            url: typeof p.url === 'string' ? p.url.trim() : '',
-            enabled: p.enabled !== false,
-          }));
+          .map((p, i) => sanitizeProvider(p, i, p.id ? existingById.get(p.id) : undefined))
+          .filter((p): p is DanmakuProvider => p !== null);
       }
       if (Array.isArray(body.danmakuConfig.blockedWords)) {
         draft.danmakuConfig.blockedWords = Array.from(
@@ -70,9 +116,16 @@ export async function PUT(req: Request) {
     }
   });
 
+  // 后台配置变更立即让旧弹幕缓存失效
+  bumpDanmakuCacheEpoch();
+
   return NextResponse.json({
     success: true,
-    danmakuConfig: store.danmakuConfig,
+    danmakuConfig: {
+      providers: store.danmakuConfig.providers.map(toPublicDanmakuProvider),
+      blockedWords: store.danmakuConfig.blockedWords,
+      subtitleSources: store.danmakuConfig.subtitleSources,
+    },
     adBlacklist: store.adBlacklist,
   });
 }

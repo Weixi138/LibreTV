@@ -50,6 +50,10 @@ export interface VideoInfo {
 
 export interface VideoDetail {
   episodes: string[];
+  /** 与 episodes 一一对应的原始集名（第01集 / 先导片 / 预告），用于换源防错集 */
+  episodeLabels?: string[];
+  /** 同源多线路：vod_play_from 与 vod_play_url 的 $$$ 分段**同步**解析，保留站内备用线路 */
+  playRoutes?: Array<{ name: string; episodes: string[]; episodeLabels?: string[] }>;
   videoInfo: VideoInfo;
 }
 
@@ -132,6 +136,39 @@ export interface BangumiCalendarResponse {
   days: BangumiCalendarDay[];
 }
 
+// —— 本周更新聚合 ——
+
+export type WeeklyChannel = 'all' | 'tv' | 'anime' | 'movie' | 'variety' | 'short';
+export type WeeklySort = 'latest' | 'rating' | 'sources';
+
+export interface WeeklyItem {
+  key: string;
+  title: string;
+  cover: string;
+  rating?: string;
+  channel: Exclude<WeeklyChannel, 'all'>;
+  typeName?: string;
+  area?: string;
+  remarks?: string;
+  updatedAt?: string;
+  weekday?: number;
+  sourceCount: number;
+  origin: 'cms' | 'bangumi' | 'douban';
+  sourceKey?: string;
+  sourceName?: string;
+  sourceUrl?: string;
+  sourceDetail?: string;
+  vodId?: string;
+}
+
+export interface WeeklyResponse {
+  items: WeeklyItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}
+
 export interface AuthUserInfo {
   id: string;
   username: string;
@@ -154,6 +191,29 @@ export interface DeviceSessionInfo {
   isCurrent: boolean;
   isOwn: boolean;
 }
+
+// —— 本站站点公开配置（/api/status 下发） ——
+
+export interface PublicSiteConfig {
+  siteName: string;
+  siteSubtitle: string;
+  siteDescription: string;
+  logoUrl: string;
+  faviconUrl: string;
+  announcementEnabled: boolean;
+  announcementText: string;
+  announcementType: 'info' | 'warning';
+  footerText: string;
+  icpRecord: string;
+  hideGithubLink: boolean;
+  defaultTheme: 'light' | 'dark' | 'system';
+  disableContextMenu: boolean;
+  allowInputContextMenu: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+}
+
+export type RegistrationMode = 'closed' | 'invite' | 'approval' | 'open';
 
 export interface AuthStatusResponse {
   /** 服务器是否配置了 PASSWORD 或多账号 */
@@ -183,6 +243,12 @@ export interface AuthStatusResponse {
   defaultRecommendSource: 'douban' | 'bangumi' | 'hot-list' | null;
   /** 部署者通过 DEFAULT_IMAGE_MODE 环境变量指定的封面图加载方式默认值（未配置时为 null） */
   defaultImageMode: 'direct' | 'proxy' | null;
+  /** 站点公开配置（后台「网站管理」维护） */
+  siteConfig?: PublicSiteConfig;
+  /** 注册模式：closed / invite / approval / open */
+  registrationMode?: RegistrationMode;
+  /** 审批模式是否要求填写申请说明 */
+  requireReason?: boolean;
 }
 
 // —— 直播 / IPTV ——

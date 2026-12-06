@@ -163,11 +163,46 @@ export interface AiUsageState {
   byUser: Record<string, { calls: number; tokens: number }>;
 }
 
+export type DanmakuProviderType = 'dandan-compat' | 'direct-template' | 'xml-url';
+
 export interface DanmakuProvider {
   id: string;
   name: string;
+  /** 协议类型：弹弹play 兼容（自建 danmu_api）/ 通用 URL 模板 / B站 XML 直链 */
+  type: DanmakuProviderType;
   url: string;
+  /** 弹弹play 兼容源的可选鉴权（AppId 可明文，AppSecret 仅加密存储） */
+  appId?: string;
+  appSecretEncrypted?: string;
+  appSecretMasked?: string;
+  /** 可选自定义请求头（如 Token），仅服务端使用 */
+  headers?: Record<string, string>;
+  /** 越小越优先 */
+  priority: number;
   enabled: boolean;
+  lastCheckedAt?: number;
+  lastOk?: boolean;
+  lastCount?: number;
+  latencyMs?: number;
+  lastError?: string;
+}
+
+/** 脱敏后的弹幕源视图：永不下发 appSecretEncrypted / headers 明文凭据 */
+export interface PublicDanmakuProvider {
+  id: string;
+  name: string;
+  type: DanmakuProviderType;
+  url: string;
+  appId?: string;
+  appSecretMasked?: string;
+  hasSecret: boolean;
+  priority: number;
+  enabled: boolean;
+  lastCheckedAt?: number;
+  lastOk?: boolean;
+  lastCount?: number;
+  latencyMs?: number;
+  lastError?: string;
 }
 
 export interface SubtitleSource {
@@ -215,6 +250,75 @@ export interface SharedCollectionRecord {
   updatedAt: number;
 }
 
+// —— 网站管理 ——
+
+export interface SiteConfig {
+  siteName: string;
+  siteSubtitle: string;
+  siteDescription: string;
+  logoUrl: string;
+  faviconUrl: string;
+  announcementEnabled: boolean;
+  announcementText: string;
+  announcementType: 'info' | 'warning';
+  footerText: string;
+  icpRecord: string;
+  hideGithubLink: boolean;
+  defaultTheme: 'light' | 'dark' | 'system';
+  disableContextMenu: boolean;
+  /** 输入框 / 文本域是否允许右键粘贴 */
+  allowInputContextMenu: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+}
+
+// —— 注册管理 ——
+
+export type RegistrationMode = 'closed' | 'invite' | 'approval' | 'open';
+
+export interface InviteCodeRecord {
+  code: string;
+  note?: string;
+  maxUses: number;
+  usedCount: number;
+  expiresAt?: number;
+  disabled: boolean;
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface PendingRegistration {
+  id: string;
+  username: string;
+  displayName: string;
+  passwordHash: string;
+  reason?: string;
+  ip: string;
+  createdAt: number;
+}
+
+export interface RegistrationConfig {
+  mode: RegistrationMode;
+  defaultTeenMode: boolean;
+  /** 0 = 不限 */
+  maxUsers: number;
+  requireReason: boolean;
+  inviteCodes: InviteCodeRecord[];
+  pendingRegistrations: PendingRegistration[];
+}
+
+/** 待审申请的下发视图：永不下发 passwordHash */
+export type PublicPendingRegistration = Omit<PendingRegistration, 'passwordHash'>;
+
+export interface PublicRegistrationConfig {
+  mode: RegistrationMode;
+  defaultTeenMode: boolean;
+  maxUsers: number;
+  requireReason: boolean;
+  inviteCodes: InviteCodeRecord[];
+  pendingRegistrations: PublicPendingRegistration[];
+}
+
 export interface ServerStoreData {
   version: 1;
   instanceSecret: string;
@@ -235,6 +339,8 @@ export interface ServerStoreData {
   adBlacklist: string[];
   feedbackQueue: FeedbackItem[];
   proxyConfig: ProxyConfig;
+  siteConfig: SiteConfig;
+  registrationConfig: RegistrationConfig;
   userSyncData?: Record<string, UserSyncPayload>;
   sharedCollections?: Record<string, SharedCollectionRecord>;
 }
@@ -252,6 +358,38 @@ function getDataDir(): string {
 
 function getStorePath(): string {
   return path.join(getDataDir(), 'libretv-store.json');
+}
+
+export function createDefaultSiteConfig(): SiteConfig {
+  return {
+    siteName: 'LibreTV',
+    siteSubtitle: '纯净私人影院',
+    siteDescription: '免费在线视频聚合搜索与私人影院',
+    logoUrl: '',
+    faviconUrl: '',
+    announcementEnabled: false,
+    announcementText: '',
+    announcementType: 'info',
+    footerText: '',
+    icpRecord: '',
+    hideGithubLink: false,
+    defaultTheme: 'light',
+    disableContextMenu: true,
+    allowInputContextMenu: true,
+    maintenanceMode: false,
+    maintenanceMessage: '影院正在维护中，请稍后再来。',
+  };
+}
+
+export function createDefaultRegistrationConfig(): RegistrationConfig {
+  return {
+    mode: 'closed',
+    defaultTeenMode: false,
+    maxUsers: 0,
+    requireReason: false,
+    inviteCodes: [],
+    pendingRegistrations: [],
+  };
 }
 
 function createDefaultStore(): ServerStoreData {
@@ -282,9 +420,14 @@ function createDefaultStore(): ServerStoreData {
     },
     danmakuConfig: {
       providers: [
-        { id: 'dandan', name: '弹弹play', url: 'https://api.dandanplay.net', enabled: true },
-        { id: 'bili', name: '哔哩哔哩聚合', url: '', enabled: true },
-        { id: 'tencent', name: '腾讯视频聚合', url: '', enabled: true },
+        {
+          id: 'dandan-compat',
+          name: '自建弹弹play 兼容源（danmu_api）',
+          type: 'dandan-compat',
+          url: '',
+          priority: 10,
+          enabled: true,
+        },
       ],
       blockedWords: [],
       subtitleSources: [
@@ -299,6 +442,8 @@ function createDefaultStore(): ServerStoreData {
       imageMode: null,
       recommendSource: null,
     },
+    siteConfig: createDefaultSiteConfig(),
+    registrationConfig: createDefaultRegistrationConfig(),
     userSyncData: {},
     sharedCollections: {},
   };
@@ -306,6 +451,48 @@ function createDefaultStore(): ServerStoreData {
 
 let cachedPath: string | null = null;
 let cachedStore: ServerStoreData | null = null;
+
+/** 旧配置兼容：补齐 type / priority / enabled 等新字段，丢弃空壳占位源 */
+function normalizeDanmakuProvider(raw: DanmakuProvider, index: number): DanmakuProvider {
+  const type: DanmakuProviderType =
+    raw.type === 'direct-template' || raw.type === 'xml-url' ? raw.type : 'dandan-compat';
+  return {
+    id: raw.id?.trim() || `dm_${index}`,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `弹幕源 ${index + 1}`,
+    type,
+    url: typeof raw.url === 'string' ? raw.url.trim() : '',
+    appId: raw.appId?.trim() || undefined,
+    appSecretEncrypted: raw.appSecretEncrypted || undefined,
+    appSecretMasked: raw.appSecretMasked || undefined,
+    headers: raw.headers && typeof raw.headers === 'object' ? raw.headers : undefined,
+    priority: Number.isFinite(raw.priority) ? Number(raw.priority) : index * 10,
+    enabled: raw.enabled !== false,
+    lastCheckedAt: raw.lastCheckedAt,
+    lastOk: raw.lastOk,
+    lastCount: raw.lastCount,
+    latencyMs: raw.latencyMs,
+    lastError: raw.lastError,
+  };
+}
+
+export function toPublicDanmakuProvider(p: DanmakuProvider): PublicDanmakuProvider {
+  return {
+    id: p.id,
+    name: p.name,
+    type: p.type,
+    url: p.url,
+    appId: p.appId,
+    appSecretMasked: p.appSecretMasked,
+    hasSecret: Boolean(p.appSecretEncrypted),
+    priority: p.priority,
+    enabled: p.enabled,
+    lastCheckedAt: p.lastCheckedAt,
+    lastOk: p.lastOk,
+    lastCount: p.lastCount,
+    latencyMs: p.latencyMs,
+    lastError: p.lastError,
+  };
+}
 
 /** 测试用：清空内存缓存，确保切换 LIBRETV_DATA_DIR 后重新读取 */
 export function resetServerStoreCache(): void {
@@ -339,7 +526,9 @@ function normalizeStore(raw: Partial<ServerStoreData>): ServerStoreData {
       ? raw.aiUsage
       : { date: todayDateStr(), totalCalls: 0, totalTokens: 0, byUser: {} },
     danmakuConfig: {
-      providers: Array.isArray(raw.danmakuConfig?.providers) ? raw.danmakuConfig.providers : def.danmakuConfig.providers,
+      providers: Array.isArray(raw.danmakuConfig?.providers)
+        ? raw.danmakuConfig.providers.map((p, i) => normalizeDanmakuProvider(p, i))
+        : def.danmakuConfig.providers,
       blockedWords: Array.isArray(raw.danmakuConfig?.blockedWords) ? raw.danmakuConfig.blockedWords : [],
       subtitleSources: Array.isArray(raw.danmakuConfig?.subtitleSources) ? raw.danmakuConfig.subtitleSources : def.danmakuConfig.subtitleSources,
     },
@@ -348,6 +537,31 @@ function normalizeStore(raw: Partial<ServerStoreData>): ServerStoreData {
     proxyConfig: {
       ...def.proxyConfig,
       ...(raw.proxyConfig ?? {}),
+    },
+    siteConfig: {
+      ...def.siteConfig,
+      ...(raw.siteConfig ?? {}),
+      announcementType: raw.siteConfig?.announcementType === 'warning' ? 'warning' : 'info',
+      defaultTheme:
+        raw.siteConfig?.defaultTheme === 'dark' || raw.siteConfig?.defaultTheme === 'system'
+          ? raw.siteConfig.defaultTheme
+          : 'light',
+    },
+    registrationConfig: {
+      ...def.registrationConfig,
+      ...(raw.registrationConfig ?? {}),
+      mode:
+        raw.registrationConfig?.mode === 'invite' ||
+        raw.registrationConfig?.mode === 'approval' ||
+        raw.registrationConfig?.mode === 'open'
+          ? raw.registrationConfig.mode
+          : 'closed',
+      inviteCodes: Array.isArray(raw.registrationConfig?.inviteCodes)
+        ? raw.registrationConfig.inviteCodes
+        : [],
+      pendingRegistrations: Array.isArray(raw.registrationConfig?.pendingRegistrations)
+        ? raw.registrationConfig.pendingRegistrations
+        : [],
     },
     userSyncData: raw.userSyncData && typeof raw.userSyncData === 'object' ? raw.userSyncData : {},
     sharedCollections: raw.sharedCollections && typeof raw.sharedCollections === 'object' ? raw.sharedCollections : {},
@@ -645,6 +859,32 @@ export function getEffectiveRecommendSource(): 'douban' | 'bangumi' | 'hot-list'
 export function getEffectiveImageMode(): 'direct' | 'proxy' | null {
   const store = readServerStore();
   return store.proxyConfig.imageMode ?? getEnvImageMode() ?? null;
+}
+
+/** 公开站点配置（/api/status 下发，全部为安全字段） */
+export function getPublicSiteConfig(): SiteConfig {
+  return { ...readServerStore().siteConfig };
+}
+
+/** 公开注册配置：脱敏 pendingRegistrations 的 passwordHash */
+export function getPublicRegistrationConfig(): PublicRegistrationConfig {
+  const config = readServerStore().registrationConfig;
+  return {
+    mode: config.mode,
+    defaultTeenMode: config.defaultTeenMode,
+    maxUsers: config.maxUsers,
+    requireReason: config.requireReason,
+    // 邀请码下发到客户端仅用于展示/复制；普通用户拿不到此接口
+    inviteCodes: config.inviteCodes,
+    pendingRegistrations: config.pendingRegistrations.map((p) => ({
+      id: p.id,
+      username: p.username,
+      displayName: p.displayName,
+      reason: p.reason,
+      ip: p.ip,
+      createdAt: p.createdAt,
+    })),
+  };
 }
 
 /** 判别服务端是否已配置至少一种可用认证方式 */

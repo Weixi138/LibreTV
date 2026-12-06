@@ -5,6 +5,8 @@ import {
   findH264Sps,
   looksLikeMp4,
   parseH264Sps,
+  findHevcSps,
+  parseHevcSps,
   parseMp4VideoResolution,
   parseTsVideoResolution,
   unescapeRbsp,
@@ -369,5 +371,73 @@ describe('decryptAes128CbcPrefix', () => {
 
   it('数据不足一个块时返回空', () => {
     expect(decryptAes128CbcPrefix(new Uint8Array(10), randomBytes(16), randomBytes(16)).length).toBe(0);
+  });
+});
+
+// ——— HEVC / H.265 ———
+
+/**
+ * 构造一个 profile_tier_level 全零（除 general_level_idc）的 HEVC SPS。
+ * 子层数量固定为 0，避免把 8 层对齐的保留位写错。
+ */
+function buildHevcSps(opts: { width: number; height: number }): Uint8Array {
+  const w = new BitWriter();
+  w.writeBits(0, 4); // sps_video_parameter_set_id
+  w.writeBits(0, 3); // sps_max_sub_layers_minus1
+  w.writeBits(1, 1); // sps_temporal_id_nesting_flag
+  // profile_tier_level（general 部分）
+  w.writeBits(0, 2); // general_profile_space
+  w.writeBits(0, 1); // general_tier_flag
+  w.writeBits(1, 5); // general_profile_idc = 1 (Main)
+  w.writeBits(0, 32); // general_profile_compatibility_flag
+  w.writeBits(0, 4); // progressive/interlaced/non_packed/frame_only
+  w.writeBits(0, 43); // 43 位 constraint 标志（凑满 44 位中的剩余位）
+  w.writeBits(1, 1); // 最后 1 位
+  w.writeBits(120, 8); // general_level_idc
+  // sps_seq_parameter_set_id / chroma_format_idc / 宽高
+  w.writeUE(0); // sps_seq_parameter_set_id
+  w.writeUE(1); // chroma_format_idc = 4:2:0
+  w.writeUE(opts.width);
+  w.writeUE(opts.height);
+  w.writeBits(0, 1); // conformance_window_flag
+  return w.toBytes();
+}
+
+/** 模拟编码器插入防竞争字节：00 00 00/01/02/03 → 00 00 03 xx */
+function escapeRbsp(src: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  let zeros = 0;
+  for (const byte of src) {
+    if (zeros >= 2 && byte <= 0x03) {
+      out.push(0x03);
+      zeros = 0;
+    }
+    out.push(byte);
+    zeros = byte === 0 ? zeros + 1 : 0;
+  }
+  return new Uint8Array(out);
+}
+
+describe('HEVC SPS', () => {
+  it('从 HEVC SPS 解析出宽高', () => {
+    const rbsp = buildHevcSps({ width: 1920, height: 1080 });
+    expect(parseHevcSps(rbsp)).toEqual({ width: 1920, height: 1080 });
+  });
+
+  it('findHevcSps 能在 Annex-B 流中定位 NAL type 33', () => {
+    const rbsp = buildHevcSps({ width: 3840, height: 2160 });
+    // 真实码流会插入防竞争字节（00 00 03），否则 RBSP 里的 00 00 01 会被误认成起始码
+    const escaped = escapeRbsp(rbsp);
+    // 2 字节 NAL 头：type 33 = (0x42 >> 1) & 0x3f
+    const header = new Uint8Array([0x42, 0x01]);
+    const stream = concat([new Uint8Array([0, 0, 1]), header, escaped]);
+    const found = findHevcSps(stream);
+    expect(found).toBeTruthy();
+    expect(parseHevcSps(found!)).toEqual({ width: 3840, height: 2160 });
+  });
+
+  it('位流被截断时返回 undefined 而不是抛错', () => {
+    expect(parseHevcSps(new Uint8Array([0x42]))).toBeUndefined();
+    expect(findHevcSps(new Uint8Array([0, 0, 1, 0x42]))).toBeUndefined();
   });
 });

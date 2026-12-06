@@ -5,7 +5,7 @@ import { Icon } from './icon';
 import { EmptyState, LoadingState } from './states';
 import { cn } from '@/lib/utils';
 import { isEpisodeSpoilerProtected } from '@/lib/series-link';
-import type { DanmakuSearchAnime, DanmakuSettings } from '@/lib/danmaku';
+import type { DanmakuDiagnostic, DanmakuSearchAnime, DanmakuSettings } from '@/lib/danmaku';
 import type { SubtitleCue, SubtitleLangMode, SubtitleSettings } from '@/lib/subtitle';
 import type { SkipMark } from '@/lib/skip-marks';
 import { showLiveActivity, updateLiveActivity, dismissLiveActivity } from '@/lib/live-activity';
@@ -38,6 +38,7 @@ interface WatchSidebarTabsProps {
   danmakuCount: number;
   danmakuSources: string[];
   danmakuMatchedTitle?: string;
+  danmakuDiagnostics: DanmakuDiagnostic[];
   danmakuLoading: boolean;
   videoTitle: string;
   onManualMatchEpisodeId: (episodeId: number, label: string) => void;
@@ -85,6 +86,7 @@ export function WatchSidebarTabs({
   danmakuCount,
   danmakuSources,
   danmakuMatchedTitle,
+  danmakuDiagnostics,
   danmakuLoading,
   videoTitle,
   onManualMatchEpisodeId,
@@ -243,7 +245,7 @@ export function WatchSidebarTabs({
       const msg = err instanceof Error ? err.message : '请求失败';
       setChatHistory((prev) => {
         const copy = [...prev];
-        copy[copy.length - 1] = { role: 'assistant', content: `⚠ ${msg}` };
+        copy[copy.length - 1] = { role: 'assistant', content: `请求异常：${msg}` };
         return copy;
       });
     } finally {
@@ -439,6 +441,17 @@ export function WatchSidebarTabs({
                   ? `已匹配 ${danmakuCount} 条${danmakuSources.length ? ` · ${danmakuSources.slice(0, 3).join(' / ')}` : ''}`
                   : '暂未匹配到弹幕，可手动搜剧集 ID'}
             </p>
+            {danmakuDiagnostics.length > 0 && (
+              <div className="rounded-lg bg-chip/60 px-2 py-1.5 space-y-0.5">
+                {danmakuDiagnostics.map((d, i) => (
+                  <p key={`${d.providerName}-${i}`} className="text-[10px] text-faint truncate">
+                    <span className={cn('inline-block w-1 h-1 rounded-full mr-1', d.ok ? 'bg-emerald-500' : 'bg-danger')} />
+                    {d.providerName}
+                    {d.ok ? ` ${d.count} 条` : ` ${d.error || '失败'}`}
+                  </p>
+                ))}
+              </div>
+            )}
             {danmakuMatchedTitle && (
               <p className="text-[10px] text-faint truncate">匹配：{danmakuMatchedTitle}</p>
             )}
@@ -590,7 +603,7 @@ export function WatchSidebarTabs({
               }}
               className="w-full py-1.5 rounded-full border border-line text-[11px] text-content hover:bg-hover transition-colors"
             >
-              🔗 手动匹配弹幕源 / 剧集 ID
+              <Icon name="link" className="w-3 h-3 inline" /> 手动匹配弹幕源 / 剧集 ID
             </button>
 
             {manualOpen && (
@@ -699,7 +712,7 @@ export function WatchSidebarTabs({
               onClick={() => subInputRef.current?.click()}
               className="w-full py-1.5 rounded-full border border-line text-[11px] text-content hover:bg-hover transition-colors truncate px-3"
             >
-              ☁ {subtitleFileName ? `已载入: ${subtitleFileName} (${subtitleCues.length}条)` : '加载本地 SRT / VTT / ASS'}
+              <Icon name="cloud" className="w-3 h-3 inline" /> {subtitleFileName ? `已载入: ${subtitleFileName} (${subtitleCues.length}条)` : '加载本地 SRT / VTT / ASS'}
             </button>
 
             <div className="flex items-center justify-between gap-1.5">
@@ -740,7 +753,7 @@ export function WatchSidebarTabs({
               >
                 {translatingSubtitles && translateProgress
                   ? `翻译中 ${translateProgress.done}/${translateProgress.total}`
-                  : '✨ AI 实时翻译'}
+                  : <><Icon name="sparkles" className="w-3 h-3 inline" /> AI 实时翻译</>}
               </button>
             </div>
 
@@ -794,7 +807,7 @@ export function WatchSidebarTabs({
                 onClick={onApplyRecommendedSkip}
                 className="flex-1 py-1.5 rounded-full bg-chip hover:bg-hover text-[11px] font-medium text-content transition-colors"
               >
-                ⚡ 一键应用智能推荐全剧
+                <Icon name="bolt" className="w-3 h-3 inline" /> 一键应用智能推荐全剧
               </button>
               <button
                 type="button"
@@ -839,7 +852,7 @@ export function WatchSidebarTabs({
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-content">AI 伴看助手</span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-chip text-muted">
-                🔒 防剧透锁定至第 {currentIndex + 1} 集
+                <Icon name="lock" className="w-3 h-3 inline" /> 防剧透锁定至第 {currentIndex + 1} 集
               </span>
             </div>
 

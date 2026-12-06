@@ -59,9 +59,12 @@ export async function GET(req: Request) {
     },
     danmaku: {
       totalProviders: store.danmakuConfig.providers.length,
-      enabledProviders: store.danmakuConfig.providers.filter((p) => p.enabled).length,
+      // 仅统计真正配置了 HTTP(S) 地址且已启用的弹幕源，不再误把空壳占位源算作已连通
+      enabledProviders: store.danmakuConfig.providers.filter(
+        (p) => p.enabled && /^https?:\/\//i.test(p.url || '')
+      ).length,
       providerNames: store.danmakuConfig.providers
-        .filter((p) => p.enabled)
+        .filter((p) => p.enabled && /^https?:\/\//i.test(p.url || ''))
         .map((p) => p.name),
       blockedWordsCount: store.danmakuConfig.blockedWords.length,
       adBlacklistCount: store.adBlacklist.length,

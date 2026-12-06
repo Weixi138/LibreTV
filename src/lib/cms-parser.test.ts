@@ -9,6 +9,7 @@ import {
   normalizeTitle,
   parseDetail,
   parseDetailPageHtml,
+  parsePlayRoutes,
   parseSearchList,
 } from './cms-parser';
 
@@ -248,5 +249,32 @@ describe('filterRelevantResults', () => {
     expect(filterRelevantResults([
       { name: '10月17日 足球联赛' }, {}, { name: '' }, relevant,
     ], '赛博朋克：边缘行者 2')).toEqual([relevant]);
+  });
+});
+
+describe('parsePlayRoutes / episodeLabels', () => {
+  it('解析同源多线路并保留集名', () => {
+    const data = {
+      list: [
+        {
+          vod_name: '测试剧',
+          vod_play_from: '线路一$$$线路二',
+          vod_play_url:
+            '第01集$https://a.test/1.m3u8#第02集$https://a.test/2.m3u8$$$第01集$https://b.test/1.m3u8#第02集$https://b.test/2.m3u8',
+        },
+      ],
+    };
+    const detail = parseDetail(data, { key: 'k', name: '源', url: 'https://a.test/api.php/provide/vod' });
+    expect(detail.episodes).toEqual(['https://a.test/1.m3u8', 'https://a.test/2.m3u8']);
+    expect(detail.episodeLabels).toEqual(['第01集', '第02集']);
+    expect(detail.playRoutes).toHaveLength(2);
+    expect(detail.playRoutes?.[1].name).toBe('线路二');
+    expect(detail.playRoutes?.[1].episodes).toEqual(['https://b.test/1.m3u8', 'https://b.test/2.m3u8']);
+  });
+
+  it('无线路名时回退默认命名', () => {
+    const routes = parsePlayRoutes(undefined, '先导片$https://a.test/pre.m3u8#第01集$https://a.test/1.m3u8');
+    expect(routes?.[0].name).toBe('线路 1');
+    expect(routes?.[0].episodeLabels).toEqual(['先导片', '第01集']);
   });
 });

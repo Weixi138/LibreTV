@@ -2,34 +2,30 @@ import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
 import { fetchUpstream, fetchUpstreamJson, getCache, setCache } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
-import { readServerStore } from '@/lib/server-store';
+import { decryptApiKey, readServerStore, type DanmakuProvider } from '@/lib/server-store';
 import { normalizeTitle } from '@/lib/cms-parser';
 import {
+  cleanDanmakuSearchTitle,
+  danmakuCacheKey,
   dedupeDanmaku,
+  fillDanmakuTemplate,
+  normalizeDandanSearchResponse,
   parseCustomDanmakuPayload,
   parseDandanplayComments,
+  pickEpisodeByTitle,
+  type DanmakuDiagnostic,
   type DanmakuItem,
-  type DanmakuSearchAnime,
+  type DandanSearchAnimeRaw,
 } from '@/lib/danmaku';
+import { buildDandanAuthHeaders } from '@/lib/danmaku-sign';
 
 export const runtime = 'nodejs';
 
-const DANDANPLAY_BASE = 'https://api.dandanplay.net';
 const DANMAKU_CACHE_TTL_MS = 15 * 60 * 1000;
+/** 空结果只短暂缓存，避免「刚配好源仍返回空」的错觉 */
+const DANMAKU_EMPTY_CACHE_TTL_MS = 30 * 1000;
 
-interface DandanSearchResponse {
-  animes?: Array<{
-    animeId?: number;
-    animeTitle?: string;
-    typeDescription?: string;
-    episodes?: Array<{
-      episodeId?: number;
-      episodeTitle?: string;
-    }>;
-  }>;
-}
-
-interface DanmakuCommentsResult {
+export interface DanmakuCommentsResult {
   comments: DanmakuItem[];
   sources: string[];
   matchedAnimeTitle?: string;
@@ -37,102 +33,154 @@ interface DanmakuCommentsResult {
   episodeId?: number;
   totalRaw: number;
   totalDeduped: number;
+  diagnostics: DanmakuDiagnostic[];
 }
 
-function cleanSearchTitle(title: string): string {
-  return title
-    .replace(/[【\[（(].*?[】\]）)]/g, ' ')
-    .replace(/\b(4K|1080P|720P|HD|BD|DVD|国语|中字|双语|粤语|完结|全集)\b/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+async function fetchDandanJson(
+  url: string,
+  provider: DanmakuProvider,
+  signal?: AbortSignal
+): Promise<unknown> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'User-Agent': 'LibreTV/3.1',
+    ...(provider.headers ?? {}),
+    ...buildDandanAuthHeaders(provider.appId, decryptApiKey(provider.appSecretEncrypted ?? ''), url, Date.now()),
+  };
+  return fetchUpstreamJson<unknown>(url, { timeoutMs: 7000, signal, headers });
 }
 
-async function searchDandanplayEpisodes(title: string, signal?: AbortSignal): Promise<DanmakuSearchAnime[]> {
-  const cleaned = cleanSearchTitle(title) || title.trim();
-  if (!cleaned) return [];
-
-  const cacheKey = `dm:search:${cleaned.toLowerCase()}`;
-  const cached = getCache<DanmakuSearchAnime[]>(cacheKey);
-  if (cached) return cached;
-
-  const url = `${DANDANPLAY_BASE}/api/v2/search/episodes?anime=${encodeURIComponent(cleaned)}`;
-  const data = await fetchUpstreamJson<DandanSearchResponse>(url, {
-    timeoutMs: 6000,
-    signal,
-    headers: { Accept: 'application/json', 'User-Agent': 'LibreTV/3.0' },
-  });
-
-  const animes: DanmakuSearchAnime[] = (data.animes ?? [])
-    .filter((a) => typeof a.animeId === 'number' && typeof a.animeTitle === 'string')
-    .map((a) => ({
-      animeId: a.animeId!,
-      animeTitle: a.animeTitle!,
-      typeDescription: a.typeDescription,
-      episodes: (a.episodes ?? [])
-        .filter((e) => typeof e.episodeId === 'number' && typeof e.episodeTitle === 'string')
-        .map((e) => ({ episodeId: e.episodeId!, episodeTitle: e.episodeTitle! })),
-    }));
-
-  setCache(cacheKey, animes, DANMAKU_CACHE_TTL_MS);
-  return animes;
-}
-
-function pickBestEpisode(
-  animes: DanmakuSearchAnime[],
-  title: string,
-  episodeNumber: number
-): { anime: DanmakuSearchAnime; episode: { episodeId: number; episodeTitle: string } } | null {
-  if (animes.length === 0) return null;
-  const targetNorm = normalizeTitle(title);
-
-  // 优先精确匹配片名，其次包含匹配
-  const sortedAnimes = [...animes].sort((a, b) => {
-    const aNorm = normalizeTitle(a.animeTitle);
-    const bNorm = normalizeTitle(b.animeTitle);
-    const aExact = aNorm === targetNorm ? 2 : aNorm.includes(targetNorm) || targetNorm.includes(aNorm) ? 1 : 0;
-    const bExact = bNorm === targetNorm ? 2 : bNorm.includes(targetNorm) || targetNorm.includes(bNorm) ? 1 : 0;
-    return bExact - aExact;
-  });
-
-  for (const anime of sortedAnimes) {
-    if (anime.episodes.length === 0) continue;
-    // 先按集数文本匹配（如 "第04话" / "4"），再按数组下标回退
-    const epRegex = new RegExp(`(?:^|\\D)0*${episodeNumber}(?:\\D|$)`);
-    const byLabel = anime.episodes.find((ep) => epRegex.test(ep.episodeTitle));
-    const byIndex = anime.episodes[episodeNumber - 1];
-    const picked = byLabel ?? byIndex ?? anime.episodes[0];
-    if (picked) return { anime, episode: picked };
-  }
-  return null;
-}
-
-function buildCustomProviderUrl(
-  template: string,
+/**
+ * 单源拉取：
+ * - dandan-compat：search/episodes → comment/{episodeId}
+ * - direct-template：{title}/{episode}/{episodeId}/{url} 模板
+ * - xml-url：B站标准 XML
+ */
+async function fetchFromProvider(
+  provider: DanmakuProvider,
   params: { title: string; episode: number; episodeId?: number }
-): string {
-  if (template.includes('{title}') || template.includes('{episode}') || template.includes('{episodeId}')) {
-    return template
-      .replace(/\{title\}/g, encodeURIComponent(params.title))
-      .replace(/\{episode\}/g, String(params.episode))
-      .replace(/\{episodeId\}/g, params.episodeId ? String(params.episodeId) : '');
+): Promise<{ items: DanmakuItem[]; diagnostic: DanmakuDiagnostic; matchedAnimeTitle?: string; matchedEpisodeTitle?: string; episodeId?: number }> {
+  const start = Date.now();
+  const baseDiagnostic = { providerName: provider.name, ok: false, count: 0 };
+  if (!/^https?:\/\//i.test(provider.url || '')) {
+    return { items: [], diagnostic: { ...baseDiagnostic, error: '未配置有效接口地址' } };
   }
+  const verdict = await checkUpstreamAllowed(provider.url);
+  if (!verdict.ok) {
+    return { items: [], diagnostic: { ...baseDiagnostic, error: verdict.reason } };
+  }
+
   try {
-    const u = new URL(template);
-    if (params.title && !u.searchParams.has('title')) u.searchParams.set('title', params.title);
-    if (!u.searchParams.has('episode')) u.searchParams.set('episode', String(params.episode));
-    if (params.episodeId && !u.searchParams.has('episodeId')) {
-      u.searchParams.set('episodeId', String(params.episodeId));
+    if (provider.type === 'xml-url') {
+      const url = fillDanmakuTemplate(provider.url, params);
+      // 模板展开后的最终 URL 可能被参数重定向到内网，必须重新校验
+      const finalVerdict = await checkUpstreamAllowed(url);
+      if (!finalVerdict.ok) {
+        return { items: [], diagnostic: { ...baseDiagnostic, error: finalVerdict.reason } };
+      }
+      const res = await fetchUpstream(url, { timeoutMs: 7000 });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const items = parseCustomDanmakuPayload(await res.text(), provider.name);
+      return {
+        items,
+        diagnostic: { ...baseDiagnostic, ok: true, count: items.length, latencyMs: Date.now() - start },
+      };
     }
-    return u.toString();
-  } catch {
-    return template;
+
+    if (provider.type === 'direct-template') {
+      const url = fillDanmakuTemplate(provider.url, params);
+      const headers = {
+        Accept: 'application/json',
+        'User-Agent': 'LibreTV/3.1',
+        ...(provider.headers ?? {}),
+      };
+      // 与 /api/admin/danmaku/test 保持一致：先校验展开后的最终 URL
+      const finalVerdict = await checkUpstreamAllowed(url);
+      if (!finalVerdict.ok) {
+        return { items: [], diagnostic: { ...baseDiagnostic, error: finalVerdict.reason } };
+      }
+      const res = await fetchUpstream(url, { timeoutMs: 7000, headers });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // 兼容 JSON 与 B站 XML：统一按文本解析
+      const items = parseCustomDanmakuPayload(await res.text(), provider.name);
+      return {
+        items,
+        diagnostic: { ...baseDiagnostic, ok: true, count: items.length, latencyMs: Date.now() - start },
+      };
+    }
+
+    // dandan-compat
+    const base = provider.url.replace(/\/+$/, '');
+    const searchTitle = cleanDanmakuSearchTitle(params.title) || params.title.trim();
+    let episodeId = params.episodeId;
+    let matchedAnimeTitle: string | undefined;
+    let matchedEpisodeTitle: string | undefined;
+
+    if (!episodeId) {
+      const searchUrl = `${base}/api/v2/search/episodes?anime=${encodeURIComponent(searchTitle)}`;
+      const raw = await fetchDandanJson(searchUrl, provider);
+      const animes: DandanSearchAnimeRaw[] = normalizeDandanSearchResponse(raw);
+      const norm = normalizeTitle(params.title);
+      const sorted = [...animes].sort((a, b) => {
+        const aScore = similarity(normalizeTitle(a.animeTitle ?? ''), norm);
+        const bScore = similarity(normalizeTitle(b.animeTitle ?? ''), norm);
+        return bScore - aScore;
+      });
+      for (const anime of sorted) {
+        if (!anime.episodes || anime.episodes.length === 0) continue;
+        const ep = pickEpisodeByTitle(
+          anime.episodes.map((e) => ({ episodeTitle: e.episodeTitle ?? '', episodeId: e.episodeId })),
+          params.episode
+        );
+        if (ep?.episodeId) {
+          episodeId = ep.episodeId;
+          matchedAnimeTitle = anime.animeTitle;
+          matchedEpisodeTitle = ep.episodeTitle;
+          break;
+        }
+      }
+    }
+
+    if (!episodeId) {
+      return {
+        items: [],
+        diagnostic: { ...baseDiagnostic, error: '未匹配到该剧集' },
+      };
+    }
+
+    const commentUrl = `${base}/api/v2/comment/${episodeId}?withRelated=true&chConvert=1`;
+    const commentRaw = await fetchDandanJson(commentUrl, provider);
+    const items = parseDandanplayComments(commentRaw, provider.name);
+    return {
+      items,
+      diagnostic: { ...baseDiagnostic, ok: true, count: items.length, latencyMs: Date.now() - start },
+      matchedAnimeTitle,
+      matchedEpisodeTitle,
+      episodeId,
+    };
+  } catch (err) {
+    return {
+      items: [],
+      diagnostic: {
+        ...baseDiagnostic,
+        error: err instanceof Error ? err.message : '请求失败',
+        latencyMs: Date.now() - start,
+      },
+    };
   }
+}
+
+function similarity(text: string, target: string): number {
+  if (!text || !target) return 0;
+  if (text === target) return 3;
+  if (text.includes(target) || target.includes(text)) return 2;
+  return 0;
 }
 
 /**
  * GET /api/danmaku
- * - action=search&title=...：返回候选弹幕剧集列表（供手动纠偏匹配）
- * - 默认：按 title + episode 或显式 episodeId 聚合弹弹play（含 B站/腾讯/爱奇艺/优酷关联弹幕）+ 后台自定义弹幕源，去重并缓存
+ * - action=search&title=...：返回候选弹幕剧集列表（遍历所有已启用的 dandan-compat 源）
+ * - 默认：按 title + episode 或显式 episodeId 聚合所有已启用弹幕源，去重并缓存
  */
 export async function GET(req: Request) {
   const guarded = guardRequest(req);
@@ -144,109 +192,82 @@ export async function GET(req: Request) {
   const episode = Math.max(1, parseInt(searchParams.get('episode') || '1', 10) || 1);
   const explicitEpisodeId = parseInt(searchParams.get('episodeId') || '0', 10) || 0;
 
+  const store = readServerStore();
+  const providers = (store.danmakuConfig?.providers ?? [])
+    .filter((p) => p.enabled && /^https?:\/\//i.test(p.url || ''))
+    .sort((a, b) => a.priority - b.priority);
+
   if (action === 'search') {
-    if (!title) {
-      return NextResponse.json({ animes: [] });
-    }
-    try {
-      const animes = await searchDandanplayEpisodes(title, req.signal);
-      return NextResponse.json({ animes });
-    } catch (err) {
-      return NextResponse.json(
-        { error: err instanceof Error ? err.message : '弹幕搜索失败', animes: [] },
-        { status: 502 }
-      );
-    }
+    if (!title) return NextResponse.json({ animes: [] });
+    const compat = providers.filter((p) => p.type === 'dandan-compat');
+    const results = await Promise.all(
+      compat.map(async (provider) => {
+        try {
+          const base = provider.url.replace(/\/+$/, '');
+          const url = `${base}/api/v2/search/episodes?anime=${encodeURIComponent(cleanDanmakuSearchTitle(title) || title)}`;
+          const verdict = await checkUpstreamAllowed(url);
+          if (!verdict.ok) return [];
+          const raw = await fetchDandanJson(url, provider, req.signal);
+          return normalizeDandanSearchResponse(raw).map((a) => ({
+            ...a,
+            providerId: provider.id,
+            providerName: provider.name,
+          }));
+        } catch {
+          return [];
+        }
+      })
+    );
+    return NextResponse.json({ animes: results.flat() });
   }
 
   if (!title && !explicitEpisodeId) {
     return NextResponse.json({ error: '缺少 title 或 episodeId 参数' }, { status: 400 });
   }
 
-  const cacheKey = `dm:comments:${explicitEpisodeId || `${normalizeTitle(title)}:${episode}`}`;
+  const cacheKey = danmakuCacheKey(`comments:${explicitEpisodeId || `${normalizeTitle(title)}:${episode}`}`);
   const cached = getCache<DanmakuCommentsResult>(cacheKey);
-  if (cached) {
-    return NextResponse.json(cached);
-  }
+  if (cached) return NextResponse.json(cached);
 
-  const store = readServerStore();
   const blockedWords = store.danmakuConfig?.blockedWords ?? [];
-  const customProviders = (store.danmakuConfig?.providers ?? []).filter((p) => p.enabled && p.url);
 
-  let resolvedEpisodeId = explicitEpisodeId;
-  let matchedAnimeTitle: string | undefined;
-  let matchedEpisodeTitle: string | undefined;
-
-  if (!resolvedEpisodeId && title) {
-    try {
-      const animes = await searchDandanplayEpisodes(title, req.signal);
-      const match = pickBestEpisode(animes, title, episode);
-      if (match) {
-        resolvedEpisodeId = match.episode.episodeId;
-        matchedAnimeTitle = match.anime.animeTitle;
-        matchedEpisodeTitle = match.episode.episodeTitle;
-      }
-    } catch {
-      // 弹弹play 搜索失败时继续尝试自定义源，不阻断
-    }
+  if (providers.length === 0) {
+    const result: DanmakuCommentsResult = {
+      comments: [],
+      sources: [],
+      totalRaw: 0,
+      totalDeduped: 0,
+      diagnostics: [{ providerName: '未配置', ok: false, count: 0, error: '未配置可用弹幕源，请在后台添加' }],
+    };
+    return NextResponse.json(result);
   }
 
   const rawItems: DanmakuItem[] = [];
   const sources = new Set<string>();
+  const diagnostics: DanmakuDiagnostic[] = [];
+  let matchedAnimeTitle: string | undefined;
+  let matchedEpisodeTitle: string | undefined;
+  let resolvedEpisodeId: number | undefined = explicitEpisodeId || undefined;
 
-  const tasks: Promise<void>[] = [];
+  const outcomes = await Promise.all(
+    providers.map((provider) =>
+      fetchFromProvider(provider, { title, episode, episodeId: resolvedEpisodeId }).then((outcome) => ({
+        provider,
+        outcome,
+      }))
+    )
+  );
 
-  if (resolvedEpisodeId > 0) {
-    tasks.push(
-      (async () => {
-        try {
-          const url = `${DANDANPLAY_BASE}/api/v2/comment/${resolvedEpisodeId}?withRelated=true&chConvert=1`;
-          const data = await fetchUpstreamJson<unknown>(url, {
-            timeoutMs: 7000,
-            signal: req.signal,
-            headers: { Accept: 'application/json', 'User-Agent': 'LibreTV/3.0' },
-          });
-          const parsed = parseDandanplayComments(data, '弹弹play');
-          for (const item of parsed) {
-            rawItems.push(item);
-            if (item.source) sources.add(item.source);
-          }
-        } catch {
-          // 单个弹幕源失败不影响其余源
-        }
-      })()
-    );
+  for (const { provider, outcome } of outcomes) {
+    diagnostics.push(outcome.diagnostic);
+    if (outcome.items.length > 0) {
+      sources.add(provider.name);
+      rawItems.push(...outcome.items);
+    }
+    if (!matchedAnimeTitle && outcome.matchedAnimeTitle) matchedAnimeTitle = outcome.matchedAnimeTitle;
+    if (!matchedEpisodeTitle && outcome.matchedEpisodeTitle) matchedEpisodeTitle = outcome.matchedEpisodeTitle;
+    if (!resolvedEpisodeId && outcome.episodeId) resolvedEpisodeId = outcome.episodeId;
   }
-
-  for (const provider of customProviders) {
-    // 若仅是占位内置名称且未填 URL 则跳过
-    if (!/^https?:\/\//i.test(provider.url)) continue;
-    tasks.push(
-      (async () => {
-        try {
-          const url = buildCustomProviderUrl(provider.url, {
-            title,
-            episode,
-            episodeId: resolvedEpisodeId || undefined,
-          });
-          const verdict = await checkUpstreamAllowed(url);
-          if (!verdict.ok) return;
-          const res = await fetchUpstream(url, { timeoutMs: 6000, signal: req.signal });
-          if (!res.ok) return;
-          const text = await res.text();
-          const parsed = parseCustomDanmakuPayload(text, provider.name);
-          if (parsed.length > 0) {
-            sources.add(provider.name);
-            rawItems.push(...parsed);
-          }
-        } catch {
-          // 忽略失败的自定义源
-        }
-      })()
-    );
-  }
-
-  await Promise.all(tasks);
 
   const deduped = dedupeDanmaku(rawItems, blockedWords);
   const result: DanmakuCommentsResult = {
@@ -254,11 +275,18 @@ export async function GET(req: Request) {
     sources: Array.from(sources),
     matchedAnimeTitle,
     matchedEpisodeTitle,
-    episodeId: resolvedEpisodeId || undefined,
+    episodeId: resolvedEpisodeId,
     totalRaw: rawItems.length,
     totalDeduped: deduped.length,
+    diagnostics,
   };
 
-  setCache(cacheKey, result, DANMAKU_CACHE_TTL_MS);
+  // 只有真正拿到弹幕才长缓存；空结果短缓存，保证后台改完配置很快生效
+  setCache(
+    cacheKey,
+    result,
+    deduped.length > 0 ? DANMAKU_CACHE_TTL_MS : DANMAKU_EMPTY_CACHE_TTL_MS
+  );
   return NextResponse.json(result);
 }
+

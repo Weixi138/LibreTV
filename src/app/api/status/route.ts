@@ -7,6 +7,8 @@ import {
   getEffectiveSubscriptions,
   getEffectiveVodSources,
   getEffectivePrivateSources,
+  getPublicRegistrationConfig,
+  getPublicSiteConfig,
   readServerStore,
 } from '@/lib/server-store';
 
@@ -18,6 +20,7 @@ export async function GET(req: Request) {
   const parsed = parseSessionFromCookieHeader(req.headers.get('cookie'));
   const verified = passwordRequired && parsed.valid;
   const store = readServerStore();
+  const registration = getPublicRegistrationConfig();
 
   return NextResponse.json({
     passwordRequired,
@@ -36,6 +39,11 @@ export async function GET(req: Request) {
     aiConfigured: store.aiRelays.some((r) => r.enabled && Boolean(r.apiKeyEncrypted)),
     allowMemberOwnKey: store.aiPolicy.allowMemberOwnKey,
     adBlacklist: store.adBlacklist,
+    // 站点公开配置（品牌 / 公告 / 页脚 / 安全策略 / 维护模式）
+    siteConfig: getPublicSiteConfig(),
+    // 注册公开配置：仅下发策略与是否显示注册入口，邀请码与待审队列不下发
+    registrationMode: registration.mode,
+    requireReason: registration.requireReason,
     defaultSources: getEffectiveVodSources().map((s) => ({
       key: s.key,
       name: s.name,

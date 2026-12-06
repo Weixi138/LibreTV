@@ -162,3 +162,30 @@ describe('server-store', () => {
     expect(exported.proxyConfig.upstreamProxy).toBe('***REDACTED***');
   });
 });
+
+describe('siteConfig / registrationConfig 公开脱敏', () => {
+  it('公开注册配置不包含 passwordHash', async () => {
+    const { getPublicRegistrationConfig, readServerStore, updateServerStore, getPublicSiteConfig } = await import(
+      './server-store'
+    );
+    // 默认配置可读且字段完整
+    const site = getPublicSiteConfig();
+    expect(site.siteName).toBeTruthy();
+    expect(site.disableContextMenu).toBe(true);
+
+    updateServerStore((draft) => {
+      draft.registrationConfig.pendingRegistrations.push({
+        id: 'p1',
+        username: 'newbie',
+        displayName: '新人',
+        passwordHash: 'scrypt:secret:hash',
+        ip: '127.0.0.1',
+        createdAt: Date.now(),
+      });
+    });
+    const pub = getPublicRegistrationConfig();
+    expect(pub.pendingRegistrations).toHaveLength(1);
+    expect('passwordHash' in pub.pendingRegistrations[0]).toBe(false);
+    expect(readServerStore().registrationConfig.pendingRegistrations[0].passwordHash).toBeTruthy();
+  });
+});

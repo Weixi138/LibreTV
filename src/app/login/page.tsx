@@ -23,21 +23,60 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get('redirect') || '/';
-  const { verified, setupRequired, authMode, user, refreshStatus } = useAuth();
+  const { verified, setupRequired, authMode, user, refreshStatus, siteConfig, registrationMode, requireReason } =
+    useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   const [mode, setMode] = useState<'single' | 'multi'>(authMode);
+  const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+  const [registerReason, setRegisterReason] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [pendingMessage, setPendingMessage] = useState('');
 
   useEffect(() => {
     setMode(authMode);
   }, [authMode]);
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading) return;
+    if (password.length < 6) {
+      setError('密码至少 6 位');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.register({
+        username: username.trim(),
+        displayName: displayName.trim() || undefined,
+        password,
+        inviteCode: registrationMode === 'invite' ? inviteCode.trim() : undefined,
+        reason: registrationMode === 'approval' ? registerReason.trim() : undefined,
+        remember,
+      });
+      if (res.pending) {
+        setPendingMessage(res.message || '申请已提交，请等待管理员审批');
+        return;
+      }
+      await refreshStatus();
+      queryClient.invalidateQueries({ queryKey: STATUS_QUERY_KEY });
+      toast('注册成功，欢迎加入放映室', 'success');
+      router.replace('/');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '注册失败');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,11 +162,18 @@ function LoginContent() {
           {/* 品牌标题 */}
           <div className="text-center mb-6">
             <div className="inline-flex items-center justify-center gap-2.5 text-content mb-1.5">
-              <Icon name="playSolid" className="w-7 h-7" />
-              <span className="font-display text-3xl font-bold tracking-tight">LibreTV</span>
+              {siteConfig?.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={siteConfig.logoUrl} alt="" className="w-7 h-7 rounded-md object-cover" />
+              ) : (
+                <Icon name="playSolid" className="w-7 h-7" />
+              )}
+              <span className="font-display text-3xl font-bold tracking-tight">
+                {siteConfig?.siteName || 'LibreTV'}
+              </span>
             </div>
             <p className="text-xs sm:text-sm text-muted">
-              私人影院 · 登录后自动同步片库与进度
+              {siteConfig?.siteSubtitle || '私人影院'} · 登录后自动同步片库与进度
             </p>
           </div>
 
@@ -150,6 +196,103 @@ function LoginContent() {
             </div>
           ) : (
             <>
+              {/* 登录 / 注册 顶层胶囊：仅当站点开放注册时显示 */}
+              {registrationMode !== 'closed' && (
+                <div className="grid grid-cols-2 p-1 rounded-full bg-chip mb-3" role="tablist" aria-label="登录或注册">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={authTab === 'login'}
+                    onClick={() => {
+                      setAuthTab('login');
+                      setError('');
+                      setPendingMessage('');
+                    }}
+                    className={cn(
+                      'py-2 text-sm font-medium rounded-full transition-all',
+                      authTab === 'login' ? 'bg-accent text-on-accent shadow-sm' : 'text-muted hover:text-content'
+                    )}
+                  >
+                    登录
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={authTab === 'register'}
+                    onClick={() => {
+                      setAuthTab('register');
+                      setError('');
+                      setPendingMessage('');
+                    }}
+                    className={cn(
+                      'py-2 text-sm font-medium rounded-full transition-all',
+                      authTab === 'register' ? 'bg-accent text-on-accent shadow-sm' : 'text-muted hover:text-content'
+                    )}
+                  >
+                    注册账号
+                  </button>
+                </div>
+              )}
+
+              {authTab === 'register' && registrationMode !== 'closed' ? (
+                pendingMessage ? (
+                  <div className="rounded-2xl bg-chip p-4 text-sm text-muted leading-relaxed">
+                    {pendingMessage}
+                  </div>
+                ) : (
+                  <form onSubmit={handleRegister} className="space-y-3.5">
+                    <input
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      className="input w-full h-11 rounded-xl bg-surface"
+                      placeholder="账号名（3~24 位字母数字）"
+                      autoComplete="username"
+                    />
+                    <input
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      className="input w-full h-11 rounded-xl bg-surface"
+                      placeholder="显示昵称（可选）"
+                    />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="input w-full h-11 rounded-xl bg-surface"
+                      placeholder="设置密码（至少 6 位）"
+                      autoComplete="new-password"
+                    />
+                    {registrationMode === 'invite' && (
+                      <input
+                        type="text"
+                        value={inviteCode}
+                        onChange={(e) => setInviteCode(e.target.value)}
+                        className="input w-full h-11 rounded-xl bg-surface font-mono"
+                        placeholder="邀请码（LTV-XXXX-XXXX）"
+                      />
+                    )}
+                    {registrationMode === 'approval' && (
+                      <textarea
+                        value={registerReason}
+                        onChange={(e) => setRegisterReason(e.target.value)}
+                        className="input w-full min-h-[72px] rounded-xl bg-surface"
+                        placeholder={requireReason ? '申请说明（必填）' : '申请说明（可选）'}
+                      />
+                    )}
+                    {error && <p className="text-sm text-danger bg-danger/10 rounded-xl px-3 py-2">{error}</p>}
+                    <button type="submit" disabled={loading} className="btn-primary w-full h-11 text-sm font-medium">
+                      {loading
+                        ? '提交中...'
+                        : registrationMode === 'approval'
+                          ? '提交注册申请'
+                          : '注册并登录'}
+                    </button>
+                  </form>
+                )
+              ) : (
+              <>
               {/* 模式切换胶囊 */}
               <div className="grid grid-cols-2 p-1 rounded-full bg-chip mb-5" role="tablist" aria-label="登录模式">
                 <button
@@ -251,6 +394,8 @@ function LoginContent() {
                   {loading ? '正在进入...' : '进入放映室'}
                 </button>
               </form>
+              </>
+              )}
             </>
           )}
         </div>

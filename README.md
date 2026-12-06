@@ -1,13 +1,12 @@
 # LibreTV
 
-LibreTV Next.js 迁移版：免费在线视频聚合搜索与观看平台。基于 Next.js 15（App Router）+ TypeScript + Tailwind CSS，播放内核为 ArtPlayer + hls.js，支持亮暗双主题。
+LibreTV 是基于 Next.js 15（App Router）+ TypeScript + Tailwind CSS 的免费在线视频聚合搜索与观看平台，采用 v5「纯净珍珠白画廊 + 悬浮液态玻璃导航」视觉体系（详见 [`DESIGN.md`](./DESIGN.md)），支持亮暗双主题、全端响应式布局与 PWA 安装。播放内核为 ArtPlayer + hls.js + mpegts.js + mux.js。
 
-> 🏠 **官网**：[LibreTV 官网](https://libretv.is-an.org/)
+> **官网**：[LibreTV 官网](https://libretv.is-an.org/)
 >
-> 🌐 **演示站**：[tv.bagiinlink.eu.org](https://tv.bagiinlink.eu.org)（访问密码：`libretv`）
+> **演示站**：[tv.bagiinlink.eu.org](https://tv.bagiinlink.eu.org)（访问密码：`libretv`）
 >
-> 📖 **完整文档**：[文档首页](https://libretv.is-an.org/wiki/) · [架构](https://libretv.is-an.org/wiki/Architecture.html) · [部署](https://libretv.is-an.org/wiki/Deployment.html) · [配置](https://libretv.is-an.org/wiki/Configuration.html) · [数据源](https://libretv.is-an.org/wiki/Data-Sources.html) · [直播 / IPTV](https://libretv.is-an.org/wiki/Live-IPTV.html) · [首页推荐](https://libretv.is-an.org/wiki/Recommendations.html) · [播放器](https://libretv.is-an.org/wiki/Player.html) · [代理与安全](https://libretv.is-an.org/wiki/Proxy-Security.html) · [FAQ](https://libretv.is-an.org/wiki/FAQ.html)
->
+> **完整文档**：[文档首页](https://libretv.is-an.org/wiki/) · [架构](https://libretv.is-an.org/wiki/Architecture.html) · [部署](https://libretv.is-an.org/wiki/Deployment.html) · [配置](https://libretv.is-an.org/wiki/Configuration.html) · [数据源](https://libretv.is-an.org/wiki/Data-Sources.html) · [直播 / IPTV](https://libretv.is-an.org/wiki/Live-IPTV.html) · [首页推荐](https://libretv.is-an.org/wiki/Recommendations.html) · [播放器](https://libretv.is-an.org/wiki/Player.html) · [代理与安全](https://libretv.is-an.org/wiki/Proxy-Security.html) · [FAQ](https://libretv.is-an.org/wiki/FAQ.html)
 
 <p align="center">
  <a href="https://trendshift.io/repositories/26551?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-26551" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/26551" alt="LibreSpark%2FLibreTV | Trendshift" width="250" height="55"/></a> <a href="https://trendshift.io/repositories/26551?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-26551" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/26551/weekly?language=JavaScript" alt="LibreSpark%2FLibreTV | Trendshift" width="250" height="55"/></a>
@@ -15,15 +14,68 @@ LibreTV Next.js 迁移版：免费在线视频聚合搜索与观看平台。基�
 
 ## 核心特性
 
-- **聚合搜索**：多采集站服务端并行搜索
-- **跨源同名聚合**：同名影片合并为一张卡片，展开即可比较和选择各来源
-- **HLS 播放**：ArtPlayer + hls.js，广告分片过滤、跳过片段（片头/中段/片尾标记与自动跳过）、自动连播、倍速、快捷键、移动端长按 3 倍速
-- **直播 / IPTV**：M3U 订阅解析，`/live` 页面按分组浏览、搜索频道并站内播放（HLS + HTTP-FLV），支持 XMLTV 节目单（EPG）与频道收藏；直播流经专用长连接代理（`/api/live/stream`）转发
-- **进度同步**：播放进度与观看历史存于本机 IndexedDB，精确到秒的续播
-- **换源测速**：跨源搜索同名资源并测速排序，一键切换保留集数位置
-- **源测试与订阅**：一键探活点播源与直播源（支持批量测活）；搜索时自动记录各源健康度，连续失败的源按阶梯时长自动停用（30 分钟 → 24 小时 → 长期），可一键恢复；订阅远程源列表（一份 LibreTV-SourceList JSON 可同时下发点播源与直播源，也可直接填 TVBOX 配置地址，自动导入其中可直接使用的接口），可导出分享
-- **首页推荐**：豆瓣（电影/剧集分类浏览）、Bangumi 新番放送表或影视榜单（豆瓣周榜 + 百度热播，经 60s API），设置中切换；均服务端直连 + 缓存，Bangumi/榜单免 key 免配置（`60S_API_BASE` 可指向自部署 60s 实例）
-- **PWA**：可安装到桌面 / 主屏幕，亮暗双主题无首屏闪烁
+### 发现与检索
+
+- **多源聚合搜索**：服务端并行抓取多个采集站，流式返回；同名影片合并为一张卡片，展开即可比较和选择各来源；搜索失败的单源不影响整体结果。
+- **搜索 2.0**：真实画质筛选（4K / 1080P / 720P 与编码标注）、画质/速度/更新排序、智能并行选源秒播、繁简与错字容错、私有 Alist/WebDAV 源置顶。
+- **首页推荐**：豆瓣（电影/剧集分类浏览）、Bangumi 新番放送表或影视榜单（豆瓣周榜 + 百度热播，经 60s API），设置中切换；服务端直连 + 缓存，Bangumi/榜单免 key 免配置（`60S_API_BASE` 可指向自部署 60s 实例）。
+- **多维分类 `/discover`**：频道 × 地区 × 题材 × 排序组合筛选，URL 参数持久化，结合本地历史/追更/AI 口味关键词重排，支持「不感兴趣」负反馈。
+- **本周更新 `/weekly`**：周一至周日追更日历，聚合 Bangumi 放送表与采集站近 7 天更新，支持频道/排序/仅看追更筛选。
+- **动漫专场 `/anime`**：Bangumi 放送与豆瓣动漫切换，日漫/国漫/剧场版/连载新番/高分完结分类。
+- **短剧专场 `/shorts`**：9:16 竖屏沉浸舞台，题材筛选、选集、自动连播、上下滑切集，支持弹幕、收藏与进度保存。
+- **全局命令板**：`⌘K` / `Ctrl+K` 唤起，本地历史/片库/直播秒搜 + 在线多源直搜 + AI 自然语言选片 + 快捷命令。
+
+### 播放体验
+
+- **播放内核**：ArtPlayer + hls.js + mpegts.js，支持 HLS / HTTP-FLV / MP4；播放器实例复用、分片预加载与缓存、网络波动自动降级/热换源、画质徽章与编码标注。
+- **跨源弹幕**：服务端聚合可配置弹幕源（dandan-compat / 直接模板 / B站 XML），按片名 + 集数匹配去重，支持手动纠偏、透明度/字号/速度/显示区域/屏蔽词调节与进度条高能曲线。
+- **多语言字幕**：外挂 `.srt / .vtt / .ass` 拖放加载，自动编码识别防乱码，中英/中日双语切换、±0.5s 时间轴微调、样式定制与 AI 双语字幕翻译。
+- **智能跳过标记**：片头/中段/片尾任意区间标记，同剧自动复用并推荐默认点位；自动跳过带「撤销」提示，命中区间在进度条上着色，侧栏非模态可边看边标。
+- **精细倍速与手势**：0.5x ~ 3.0x 档位、桌面长按 `→` / 移动端长按画面临时 3x；移动端左亮右音、防误触锁屏，TV 遥控器方向键焦点导航。
+- **观影周边**：一键唤起 PotPlayer / IINA / VLC / Infuse、选集多集批量下载、带字幕台词截图、AB 区间循环、深夜人声增强（DRC）、纯音频听剧与睡眠定时。
+- **高光影记**：按 `B` 保存时间点 + 截帧 + 当下字幕 + 随感，在片库「影记」画册回看并跳回该秒。
+
+### 个人影院与社交
+
+- **我的片库 `/library`**：在看 / 想看 / 已看 / 自定义片单 / 影记五态管理，月度观影统计，追剧连载静默检查新集数并展示更新角标。
+- **追更通知**：Telegram / Bark / 企业微信推送，追更开关与周期可配置。
+- **片单分享 `/share/[token]`**：片单公开或加密分享，只读页面支持密码解锁后跳转播放。
+- **一起看**：播放页侧栏创建/加入房间，SSE 同步播放状态与极简聊天。
+- **跨屏接力与投屏**：二维码接力链接 + 浏览器 Remote Playback / AirPlay。
+- **AI 伴看与防剧透**：播放页 AI 助手按已看进度锁定回答，未看集数简介/缩略图默认模糊；系列宇宙自动串联上一部/下一部。
+- **多端漫游与备份**：观看历史、进度、片库、片单按 `profileId` 隔离存于 IndexedDB，并通过 `/api/sync/*` 与服务端同步；WebDAV（坚果云 / Alist / NAS）作为外部备份，支持无痕观影模式。
+
+### 直播 / IPTV
+
+- M3U 多源聚合、频道分组筛选与搜索，URL 深链与键盘换台。
+- HLS（m3u8）与 HTTP-FLV 双协议，直连失败自动走代理通道与备用源。
+- XMLTV 节目单（EPG）与预约提醒，频道收藏与 M3U 导出。
+- 1 / 2 / 4 路分屏同看、主副屏切换；直播流经专用长连接代理（`/api/live/stream`）转发。
+
+### 平台与生态
+
+- **独立管理员后台 `/admin`**：仅管理员可访问，复用 v5 珍珠白画廊语言；包含总览仪表盘、影视与直播源全局下发、AI 中转站池与配额、弹幕与净化、网站管理、用户与注册、待办与运维七个模块。
+- **AI 中转站**：后台集中管理多个 OpenAI 兼容中转站（Key 仅加密存服务端，表单仅展示掩码并支持一键测活），SSE 流式代理、故障转移与成员每日限额；驱动 AI 选片、AI 伴看、字幕翻译与口味报告。
+- **登录与多账户 `/login`**：独立画廊风登录页，兼容单密码与多账号模式，支持开放/邀请码/审批三种注册模式、设备会话管理与踢下线。
+- **小米澎湃 OS 4 超级岛**：Web/PWA 层完整对接 Media Session API，应用内顶部弹性超级岛胶囊联动下载、AI 思考、切源测速与追更提示；预留小米焦点通知原生桥接协议。
+- **PWA 与全端适配**：可安装到桌面/主屏幕，PC/平板顶部居中悬浮玻璃胶囊、手机顶部胶囊 + 底部 Dock，亮暗主题无首屏闪烁，遵循 `prefers-reduced-motion`。
+
+## 页面与路由
+
+| 路由 | 说明 |
+| --- | --- |
+| `/`、`/?s=` | 发现首页（Hero、继续观看、推荐榜单）与聚合搜索 |
+| `/discover` | 多维分类发现 |
+| `/weekly` | 本周更新追更日历 |
+| `/anime` | 动漫专场 |
+| `/shorts` | 短剧专场 |
+| `/library` | 我的片库与统计 |
+| `/live` | IPTV 直播与多画面同屏 |
+| `/watch` | 播放页（集数、换源、弹幕、字幕、跳过、AI 伴看、一起看等） |
+| `/share/[token]` | 片单分享只读页 |
+| `/login` | 独立登录页 |
+| `/admin` | 管理员后台 |
+| `/about` | 关于、快捷键与免责声明 |
 
 ## 部署
 
@@ -66,8 +118,8 @@ services:
 docker compose pull && docker compose up -d
 ```
 
-> 💡 **对外提供服务建议套上 HTTPS**：登录密码在 POST body 中以明文传输，公网 HTTP 会被中间人看到，推荐用反向代理（Nginx / Caddy / Traefik）或 Cloudflare 终结 TLS。
-> 登录本身**不依赖 HTTPS**：会话 cookie 的 `Secure` 标记按请求协议（`x-forwarded-proto`）自动推导，`http://服务器IP:端口` 也能正常登录，不会再出现"密码正确却无法登录"。需要强制指定时用 `COOKIE_SECURE`。
+> **对外提供服务建议套上 HTTPS**：登录密码在 POST body 中以明文传输，公网 HTTP 会被中间人看到，推荐用反向代理（Nginx / Caddy / Traefik）或 Cloudflare 终结 TLS。
+> 登录本身**不依赖 HTTPS**：会话 cookie 的 `Secure` 标记按请求协议（`x-forwarded-proto`）自动推导，`http://服务器IP:端口` 也能正常登录，不会再出现「密码正确却无法登录」。需要强制指定时用 `COOKIE_SECURE`。
 
 镜像发布在 GHCR 与 Docker Hub：`ghcr.io/librespark/libretv` 与 `docker.io/bestzwei/libretv`
 （`latest` / `主.次` / 完整版本号三个 tag，`linux/amd64` 与 `linux/arm64` 双架构，
@@ -75,6 +127,8 @@ docker compose pull && docker compose up -d
 `LIBRETV_IMAGE=ghcr.io/librespark/libretv:<版本>`。
 
 > 版本号以 `package.json` 为单一来源，部署后可用 `/api/status` 返回的 `version` 字段核对。详见[部署文档](https://libretv.is-an.org/wiki/Deployment.html)。
+
+服务端配置（账号、会话、全局源、AI 中转站、弹幕源、广告黑名单、反馈等）加密持久化在 `data/libretv-store.json`，需为该目录挂载持久化卷；未初始化后台配置时平滑回落到 `.env`。
 
 ### 免 Docker 运行（预构建包）
 
@@ -107,6 +161,7 @@ PASSWORD=your-password npm start   # 监听 8080
 | --- | --- | --- |
 | `PASSWORD` | 是 | 访问密码；未设置时站点会提示管理员配置 |
 | `PROXY_SECRET` | 否 | 会话/代理签名密钥；不设置时从 PASSWORD 派生（多实例部署建议显式设置） |
+| `LIBRETV_DATA_DIR` | 否 | 服务端加密 store 目录，默认 `./data`（容器内建议挂载持久化卷） |
 | `DEFAULT_SOURCES` | 否 | 预置采集站（JSON 数组），用户端自动出现且默认勾选，详见[配置文档](https://libretv.is-an.org/wiki/Configuration.html) |
 | `REQUEST_TIMEOUT` | 否 | 代理上游请求超时（毫秒），默认 8000 |
 | `MAX_RETRIES` | 否 | 代理请求重试次数，默认 1 |
@@ -119,28 +174,30 @@ PASSWORD=your-password npm start   # 监听 8080
 | `DEFAULT_LIVE_SOURCES` | 否 | 预置直播源（M3U 订阅），JSON 数组：`[{"name":"源名","url":"https://.../list.m3u","epg":"https://.../epg.xml.gz"}]`，`epg` 为可选的 XMLTV 节目单地址 |
 | `DEFAULT_SUBSCRIPTIONS` | 否 | 预置数据源订阅（LibreTV-SourceList JSON 链接，也接受 TVBOX 配置与接口目录地址），JSON 数组：`["https://.../sources.json", {"url":"https://.../list.json","name":"名称","refreshDays":10}]`。首次访问自动导入点播源与直播源，之后按 `refreshDays`（1-365，缺省 1 天）静默刷新；用户删除后不再自动加回。`refreshDays` 只是初始值，用户在源管理面板改过之后以面板设置为准 |
 | `DEFAULT_RECOMMEND_SOURCE` | 否 | 首页推荐数据源的默认值（`douban` / `bangumi` / `hot-list`，出厂默认 `hot-list`）；仅对未在设置中主动选择过的用户生效，用户的选择始终优先 |
+| `DEFAULT_IMAGE_MODE` | 否 | 封面图加载默认值：`direct`（原站直连优先，省服务器流量）/ `proxy`（内置代理优先，更稳定）；非法值忽略 |
 | `LIVE_ALLOW_PRIVATE` | 否 | 设为 `1` 时允许直播流代理访问内网/保留地址（自建 IPTV 场景），默认关闭以维持 SSRF 防护 |
 | `HTTPS_PROXY` / `HTTP_PROXY` | 否 | 出网代理地址（如 `http://127.0.0.1:7897`）。采集站被 Cloudflare 拦截、或目标站在本地网络不可达时使用；不设置则直连。**系统代理设置（macOS/Windows 系统代理）不会被 Node 继承，必须在此显式配置**，否则表现为「浏览器能访问、服务端请求却 403/超时」。**注意：走代理时连接层的 SSRF / DNS Rebinding 校验不再生效**（TCP 与 DNS 由代理完成），仅保留应用层校验，请只配置可信代理 |
 | `NO_PROXY` / `no_proxy` | 否 | 例外列表（逗号分隔），命中的目标直连不走代理。建议把视频 CDN 域名加进来，避免播放流量绕行代理导致卡顿 |
 
 ## 使用说明
 
-1. **添加点播源**：设置 → 源管理 → 点播源 → 添加 API，填入 Apple CMS 采集站地址（如 `https://example.com/api.php/provide/vod`），可选填详情页地址（部分源需要爬详情页提取播放地址）。
-2. **搜索**：勾选点播源后输入片名；搜索通过服务端聚合，个别源失败不影响整体结果。
-3. **播放**：详情弹窗选择剧集进入 `/watch`；支持快捷键（空格/←→/↑↓/F/Alt+←→）、移动端长按 3 倍速、自动连播、换源测速。观看/暂停时后续分片自动缓存到本地（设置可关），播放页可「下载本集」（TS/MP4）离线观看。播放页「跳过标记」可标记片头/中段/片尾区间（快捷键 Shift+I 片头结束、Shift+O 片尾开始、Shift+S·Shift+E 中段区间），之后同剧各集与同名资源自动跳过——片头/中段跳到片段末尾，片尾则直接结束本集（是否连播下一集由自动连播决定），三类片段共用「自动跳过片段」一个开关；跳过时提示条带「撤销」，「跳过标记」侧栏可逐剧关闭、微调边界、试跳起点/终点（记录与试跳都会先暂停），命中区间在进度条上着色。侧栏是非模态的：不遮画面、不挡播放器点击，可以一边看一边标。
-4. **进度与历史**：自动保存在本设备 IndexedDB，仅定位信息入库，播放时自动同步最新剧集。
-5. **配置迁移**：设置 → 数据 → 配置导入导出（兼容旧版 LibreTV-Settings JSON 的历史记录迁移）。
+1. **添加点播源**：设置 → 源管理 → 点播源 → 添加 API，填入 Apple CMS 采集站地址（如 `https://example.com/api.php/provide/vod`），可选填详情页地址（部分源需要爬详情页提取播放地址）。管理员也可在 `/admin` 全局下发影视源。
+2. **搜索**：勾选点播源后输入片名；也可按 `⌘K` / `Ctrl+K` 打开命令板进行本地、在线与 AI 搜索。搜索通过服务端聚合，个别源失败不影响整体结果。
+3. **播放**：详情弹窗选择剧集进入 `/watch`；支持快捷键（空格/←→/↑↓/F/Alt+←→/D 弹幕/C 字幕/⌘K/B 影记）、移动端长按 3 倍速、自动连播、换源测速。观看/暂停时后续分片自动缓存到本地（设置可关），播放页可「下载本集」（TS/MP4）离线观看。播放页「跳过标记」可标记片头/中段/片尾区间（快捷键 Shift+I 片头结束、Shift+O 片尾开始、Shift+S·Shift+E 中段区间），之后同剧各集与同名资源自动跳过——片头/中段跳到片段末尾，片尾则直接结束本集（是否连播下一集由自动连播决定），三类片段共用「自动跳过片段」一个开关；跳过时提示条带「撤销」，「跳过标记」侧栏可逐剧关闭、微调边界、试跳起点/终点（记录与试跳都会先暂停），命中区间在进度条上着色。侧栏是非模态的：不遮画面、不挡播放器点击，可以一边看一边标。
+4. **弹幕与字幕**：播放页右侧面板可开启跨源弹幕、手动匹配弹幕源与剧集 ID，调节显示与屏蔽规则；字幕支持拖放加载、双语切换、时间轴微调与 AI 翻译。
+5. **片库与进度**：在看/想看/已看/片单在 `/library` 管理；观看历史与秒级进度自动保存在本机 IndexedDB，登录后按账号 `profileId` 隔离并同步到服务端，可在设置中开启 WebDAV 备份。
+6. **配置迁移**：设置 → 数据 → 配置导入导出（兼容旧版 LibreTV-Settings JSON 的历史记录迁移）。
 
 ## 直播 / IPTV
 
 1. **添加直播源**：设置 → 源管理 → 直播源 → 填入 M3U/M3U8 地址（可选填 XMLTV 节目单地址），添加后自动探活并显示频道数量；也可在「源管理 → 数据源订阅」中与点播源一起订阅导入；部署者还可用 `DEFAULT_LIVE_SOURCES` 环境变量预置。
-2. **观看**：进入「直播」页，按分组标签筛选或搜索频道，点击即播；支持 HLS（m3u8）与 HTTP-FLV 两种直播流，直连失败自动走代理通道重试。
-3. **节目单**：频道带 `tvg-id` 且订阅配置了 EPG 地址时，展示当前/接下来节目与播放进度。
+2. **观看**：进入「直播」页，按分组标签筛选或搜索频道，点击即播；支持 HLS（m3u8）与 HTTP-FLV 两种直播流，直连失败自动走代理通道重试；可切换 1 / 2 / 4 分屏。
+3. **节目单**：频道带 `tvg-id` 且订阅配置了 EPG 地址时，展示当前/接下来节目与播放进度，并可设置预约提醒。
 4. **收藏与导出**：频道可收藏；订阅可一键导出为标准 M3U 文件，供 PotPlayer / VLC 等外部播放器使用。
 
 完整说明见 [直播 / IPTV 文档](https://libretv.is-an.org/wiki/Live-IPTV.html)。
 
-> ⚠️ 项目不内置任何频道源，也不存储、不制作任何直播内容，仅提供第三方公开播放列表的解析与播放能力，内容的合法性由对应数据源负责。内网自建源默认被 SSRF 防护拦截，自部署者可显式设置 `LIVE_ALLOW_PRIVATE=1` 放行。
+> 项目不内置任何频道源，也不存储、不制作任何直播内容，仅提供第三方公开播放列表的解析与播放能力，内容的合法性由对应数据源负责。内网自建源默认被 SSRF 防护拦截，自部署者可显式设置 `LIVE_ALLOW_PRIVATE=1` 放行。
 
 ## 数据源订阅 / 分享
 
@@ -234,12 +291,14 @@ PASSWORD=your-password npm start   # 监听 8080
 
 ```bash
 npm install
-PASSWORD=dev-password npm run dev   # http://localhost:8080
-npm test                            # 核心库单元测试（cms-parser / m3u8 / ssrf）
-npm run typecheck
+PASSWORD=dev-password npm run dev   # http://localhost:8080（Windows PowerShell 用 $env:PASSWORD="dev-password"）
+npm run typecheck                   # tsc --noEmit
+npm run lint                        # eslint src
+npm test                            # Vitest 单元测试（cms-parser / m3u8 / ssrf / auth / ai-relay / server-store 等）
+npm run build                       # 生产构建（DOCKER_BUILD=1 启用 standalone 输出）
 ```
 
-测试范围、发布流程与文档结构见 [开发文档](https://libretv.is-an.org/wiki/Development.html)。
+代码结构、视觉铁律与工程约定见 [`AGENTS.md`](./AGENTS.md)；视觉规范见 [`DESIGN.md`](./DESIGN.md)；功能规格矩阵与 11 张设计稿见 [`docs/function/README.md`](./docs/function/README.md)；分阶段路线图见 [`docs/function/ROADMAP.md`](./docs/function/ROADMAP.md)。测试范围、发布流程与文档结构见 [开发文档](https://libretv.is-an.org/wiki/Development.html)。
 
 ## 发布新版本
 
@@ -254,10 +313,12 @@ CI 校验通过后自动构建并推送 `ghcr.io/librespark/libretv:<版本>`（
 
 ## 安全说明
 
-- 密码只保存在服务端环境变量中，前端不持有任何可重放凭证。
-- 登录接口有 IP 速率限制（10 次 / 10 分钟）。
-- 代理内置 SSRF 防护：拒绝内网/保留地址（含 DNS 解析后校验），仅放行 http(s)。
+- 密码只保存在服务端环境变量/加密 store 中，前端不持有任何可重放凭证。
+- 登录接口有 IP 速率限制；`/api/admin/*` 全部经 `guardAdminRequest` 校验管理员角色。
+- AI 中转站 API Key、NAS/Alist 密钥、用户密码哈希等仅在服务端加密存储，返回客户端的接口一律脱敏（仅掩码字段）。
+- 代理、采集站搜索/详情、订阅拉取、M3U/EPG、弹幕源、AI 测活等所有服务端代发请求均经过 `src/lib/ssrf.ts` 的 URL 与 DNS 校验，拒绝内网/回环/链路本地/保留地址（含 IPv4-mapped IPv6）；仅直播流在显式配置 `LIVE_ALLOW_PRIVATE=1` 时放行内网源。
 - 未登录会话仅允许代理图片类目标（豆瓣封面防盗链需要）。
+- 观看历史与进度仅保存定位信息（`sourceKey + vodId + episodeIndex`），不写入全集播放 URL；多账号数据按 `profileId` 隔离。
 
 ## 衍生作品
 
@@ -281,6 +342,4 @@ CI 校验通过后自动构建并推送 `ghcr.io/librespark/libretv:<版本>`（
 
 ## 免责声明
 
-本项目不存储、不制作任何视频内容，仅提供第三方公开接口的聚合与播放能力，内容的合法性由对应数据源负责。
-
-☕ 觉得有用的话，可以到 [AFDIAN](https://afdian.com/a/veehub) 请我喝杯咖啡。
+本项目不存储、不制作任何视频内容，仅提供第三方公开接口的聚合与播放能力，内容的合法性由对应数据源负责。请尊重版权。
