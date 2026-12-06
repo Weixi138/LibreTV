@@ -8,6 +8,7 @@ import { useAuth } from './auth';
 import { buildWatchUrl, cn, formatTime } from '@/lib/utils';
 import { SmartImage } from './smart-image';
 import { Icon } from './icon';
+import { MotionCard } from './motion';
 
 function formatProgressLabel(item: HistoryEntry): string {
   if (item.totalEpisodes > 1) {
@@ -51,30 +52,30 @@ export function ContinueWatching() {
               : 0;
 
           return (
-            <Link
-              key={item.id}
-              href={buildWatchUrl({
-                sourceKey: item.sourceKey,
-                vodId: item.vodId,
-                index: item.episodeIndex,
-                title: item.title,
-                sourceUrl: item.sourceUrl,
-              })}
-              onClick={() => {
-                void db.history.update(item.id, { timestamp: Date.now() }).catch(() => {});
-              }}
-              className="group block focus-visible:outline-none"
-            >
-              <div className="aspect-[16/9] rounded-[14px] overflow-hidden relative bg-chip shadow-[0_4px_16px_rgba(17,19,21,0.06)] transition-all duration-300 group-hover:-translate-y-0.5 group-hover:shadow-[0_10px_24px_rgba(17,19,21,0.1)] group-focus-visible:ring-2 group-focus-visible:ring-accent/50">
-                {item.pic ? (
-                  <SmartImage
-                    url={item.pic}
-                    mode={imageProxyMode}
-                    customProxy={customImageProxy}
-                    alt={item.title}
-                    className="w-full h-full object-cover object-[50%_25%] transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                ) : (
+            <MotionCard key={item.id} index={idx}>
+              <Link
+                href={buildWatchUrl({
+                  sourceKey: item.sourceKey,
+                  vodId: item.vodId,
+                  index: item.episodeIndex,
+                  title: item.title,
+                  sourceUrl: item.sourceUrl,
+                })}
+                onClick={() => {
+                  void db.history.update(item.id, { timestamp: Date.now() }).catch(() => {});
+                }}
+                className="group block focus-visible:outline-none"
+              >
+                <div className="aspect-[16/9] rounded-[14px] overflow-hidden relative bg-chip shadow-[0_4px_16px_rgba(17,19,21,0.06)] transition-shadow duration-300 group-hover:shadow-[0_12px_28px_rgba(17,19,21,0.12)] group-focus-visible:ring-2 group-focus-visible:ring-accent/50">
+                  {item.pic ? (
+                    <SmartImage
+                      url={item.pic}
+                      mode={imageProxyMode}
+                      customProxy={customImageProxy}
+                      alt={item.title}
+                      className="w-full h-full object-cover object-[50%_25%] transition-transform duration-300 group-hover:scale-[1.04]"
+                    />
+                  ) : (
                   <div className="w-full h-full flex items-center justify-center text-faint">
                     <Icon name="playSolid" className="w-8 h-8 opacity-40" />
                   </div>
@@ -109,6 +110,7 @@ export function ContinueWatching() {
                 </span>
               </div>
             </Link>
+            </MotionCard>
           );
         })}
       </div>

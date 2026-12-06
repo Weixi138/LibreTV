@@ -13,7 +13,11 @@ vitest-results.json
 .codebuddy/
 generated-images/
 data/
-docs/
+docs/*
+# 采集源交付物与实测工具需要入库（其余 docs 产物继续忽略）
+!docs/sources/
+!docs/sources/**
+docs/sources/tools/out/cache/
 .AGENTS.md
 .CLAUDE.md
 .GEMINI.md

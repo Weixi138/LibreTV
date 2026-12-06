@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import { Icon } from './icon';
+import { SPRING_SNAPPY } from './motion';
 import { EmptyState, LoadingState } from './states';
 import { cn } from '@/lib/utils';
 import { isEpisodeSpoilerProtected } from '@/lib/series-link';
@@ -278,7 +280,11 @@ export function WatchSidebarTabs({
             >
               {tab.label}
               {active && (
-                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-content" />
+                <motion.span
+                  layoutId="watch-sidebar-tab"
+                  transition={SPRING_SNAPPY}
+                  className="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-content"
+                />
               )}
             </button>
           );

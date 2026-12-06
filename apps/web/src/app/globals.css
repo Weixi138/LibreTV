@@ -71,7 +71,7 @@ body {
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC',
+  font-family: var(--font-guaijiao), -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC',
     'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
   background: linear-gradient(180deg, #F8F9FB 0%, #FFFFFF 46%, #FFFFFF 100%);
   min-height: 100vh;
@@ -166,6 +166,11 @@ body {
 @keyframes live-breathe {
   0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
   50% { opacity: 0.55; box-shadow: 0 0 0 4px rgba(239, 68, 68, 0); }
+}
+
+@keyframes gallery-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
 }
 
 /* 短剧舞台上下滑切集：轻量位移淡入，尊重 reduced-motion */

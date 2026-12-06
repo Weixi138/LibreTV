@@ -592,9 +592,33 @@ function normalizeStore(raw: Partial<ServerStoreData>): ServerStoreData {
       ...def.proxyConfig,
       ...(raw.proxyConfig ?? {}),
     },
-    announcements: Array.isArray(raw.announcements)
-      ? raw.announcements.filter((a) => a && typeof a.id === 'string' && typeof a.content === 'string')
-      : [],
+    announcements: (() => {
+      const list = Array.isArray(raw.announcements)
+        ? raw.announcements.filter((a) => a && typeof a.id === 'string' && typeof a.content === 'string')
+        : [];
+      if (
+        list.length === 0 &&
+        raw.siteConfig?.announcementEnabled &&
+        typeof raw.siteConfig.announcementText === 'string' &&
+        raw.siteConfig.announcementText.trim()
+      ) {
+        const now = Date.now();
+        return [
+          {
+            id: 'legacy-migrated',
+            title: raw.siteConfig.announcementType === 'warning' ? '站点警示' : '站点公告',
+            content: raw.siteConfig.announcementText.trim(),
+            level: raw.siteConfig.announcementType === 'warning' ? 'warning' : 'info',
+            displayMode: 'banner',
+            pinned: false,
+            enabled: true,
+            createdAt: now,
+            updatedAt: now,
+          } satisfies AnnouncementItem,
+        ];
+      }
+      return list;
+    })(),
     legacyAllowClientSources: raw.legacyAllowClientSources === true,
     sourceMonitorConfig: normalizeSourceMonitorConfig(raw.sourceMonitorConfig),
     sourceMonitorHistory: Array.isArray(raw.sourceMonitorHistory)
@@ -918,14 +942,23 @@ export function isLegacyClientSourcesAllowed(): boolean {
 
 /** 当前生效公告：已启用且在有效期内，按置顶与更新时间排序 */
 export function getPublicAnnouncements(now = Date.now()): AnnouncementItem[] {
-  return readServerStore()
-    .announcements.filter(
+  const store = readServerStore();
+  const list = store.announcements;
+  return list
+    .filter(
       (a) =>
         a.enabled &&
         (a.startsAt === undefined || a.startsAt <= now) &&
         (a.endsAt === undefined || a.endsAt >= now)
     )
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt);
+}
+
+/** 后台全部公告列表：按置顶与更新时间倒序 */
+export function getAllAdminAnnouncements(): AnnouncementItem[] {
+  return [...readServerStore().announcements].sort(
+    (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt
+  );
 }
 
 export function toPublicVodSource(s: AdminVodSource) {

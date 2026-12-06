@@ -33,6 +33,7 @@ import { useToast } from '@/components/toast';
 import { EmptyState } from '@/components/states';
 import { Icon } from '@/components/icon';
 import { SiteFooter } from '@/components/site-footer';
+import { SkeletonShimmer, SlidingTabs } from '@/components/motion';
 
 /** 搜索结果分批渲染的批大小：一次挂载上千张卡片会明显掉帧 */
 const RESULT_PAGE_SIZE = 60;
@@ -489,29 +490,21 @@ function HomeContent() {
               <div className="mb-4 space-y-2.5">
                 <div className="rounded-2xl bg-surface border border-line/80 px-3.5 py-2.5 flex flex-wrap items-center gap-1.5">
                   <span className="text-xs text-faint mr-1">内容类型:</span>
-                  <button
-                    type="button"
-                    onClick={() => setMediaFilter('all')}
-                    className={cn(
-                      'px-2.5 py-1 rounded-full text-xs font-medium transition-colors tabular-nums',
-                      mediaFilter === 'all' ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content'
-                    )}
-                  >
-                    全部 {list.length}
-                  </button>
-                  {MEDIA_CATEGORIES.map((category) => (
-                    <button
-                      key={category}
-                      type="button"
-                      onClick={() => setMediaFilter(category)}
-                      className={cn(
-                        'px-2.5 py-1 rounded-full text-xs font-medium transition-colors tabular-nums',
-                        mediaFilter === category ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content'
-                      )}
-                    >
-                      {MEDIA_CATEGORY_LABELS[category]} {categoryCounts[category]}
-                    </button>
-                  ))}
+                  <SlidingTabs
+                    layoutId="search-media-category-tabs"
+                    ariaLabel="内容类型筛选"
+                    size="xs"
+                    activeId={mediaFilter}
+                    onChange={(id) => setMediaFilter(id)}
+                    items={[
+                      { id: 'all' as const, label: `全部 ${list.length}` },
+                      ...MEDIA_CATEGORIES.map((category) => ({
+                        id: category,
+                        label: `${MEDIA_CATEGORY_LABELS[category]} ${categoryCounts[category]}`,
+                      })),
+                    ]}
+                    tabClassName="tabular-nums"
+                  />
                 </div>
 
                 <div className="rounded-2xl bg-surface border border-line/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
@@ -715,11 +708,11 @@ function ResultsSkeleton() {
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
       {Array.from({ length: 6 }).map((_, i) => (
         <div key={i} className="card flex h-28 overflow-hidden">
-          <div className="w-[105px] sm:w-[120px] shrink-0 bg-chip animate-pulse" />
+          <SkeletonShimmer className="w-[105px] sm:w-[120px] shrink-0 rounded-none" />
           <div className="flex-1 p-2.5 space-y-2">
-            <div className="h-4 w-3/4 rounded bg-chip animate-pulse" />
-            <div className="h-3 w-1/2 rounded bg-chip animate-pulse" />
-            <div className="h-3 w-full rounded bg-chip animate-pulse" />
+            <SkeletonShimmer className="h-4 w-3/4 rounded" />
+            <SkeletonShimmer className="h-3 w-1/2 rounded" />
+            <SkeletonShimmer className="h-3 w-full rounded" />
           </div>
         </div>
       ))}

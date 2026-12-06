@@ -10,8 +10,16 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        display: ['"Noto Serif SC"', '"Songti SC"', '"Source Han Serif SC"', '"STSong"', 'serif'],
+        display: [
+          'var(--font-guaijiao)',
+          '"Noto Serif SC"',
+          '"Songti SC"',
+          '"Source Han Serif SC"',
+          '"STSong"',
+          'serif',
+        ],
         sans: [
+          'var(--font-guaijiao)',
           '-apple-system',
           'BlinkMacSystemFont',
           '"SF Pro Text"',

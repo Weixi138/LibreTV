@@ -60,11 +60,12 @@
 
 ## 3. 字体排版（Typography）
 
-- **展示衬线体（`font-display`）**：`'Noto Serif SC', 'Songti SC', 'STSong', 'Source Han Serif SC', serif`
-  - **仅用于** Hero 主片名（如 `海街日记`，`36px–44px`，字重 `700`，紧凑字距 `-0.02em`），营造电影片头的典雅重心。
-- **UI 无衬线体（`font-sans`）**：`-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif`
-  - 用于导航栏、搜索框、分区标题（`继续观看` / `影视榜单`）、海报片名、按钮、抽屉表单与元信息。
-- **数字对齐**：评分、集数、时长一律加 `tabular-nums`。
+- **全站统一主字体（`--font-guaijiao`）**：采用定制字体 **叶子工厂拐角黑（`YeZiGongChangGuaiJiaoHei`）**，通过 `next/font/local`（`display: 'swap'`、`preload: true`）全站加载并注入 CSS 变量 `--font-guaijiao`。
+- **展示标题体（`font-display`）**：`var(--font-guaijiao), 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', 'STSong', serif`
+  - 用于 Hero 主片名（`36px–44px`，字重 `700`，紧凑字距 `-0.02em`），配合拐角黑的几何张力与电影片头重心。
+- **UI 无衬线体（`font-sans`）**：`var(--font-guaijiao), -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Noto Sans SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif`
+  - 用于导航栏、搜索框、分区标题（`继续观看` / `影视榜单`）、海报片名、按钮、抽屉表单与元信息；保留系统字体回落以兼容极少数生僻字。
+- **数字对齐**：评分、集数、时长、延迟与统计数字一律使用 `tabular-nums`。
 
 ---
 

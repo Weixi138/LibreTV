@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { motion } from 'framer-motion';
 import { ThemeToggle } from './theme';
+import { SPRING_SNAPPY } from './motion';
 import { SourceManagerDrawer } from './source-manager';
 import { HistoryPanel } from './history-panel';
 import { requestShowDownloadManager } from './download-manager';
@@ -13,7 +15,7 @@ import { UserMenu } from './user-menu';
 import { openCommandPalette } from './command-palette';
 import { useAppStore } from '@/lib/store';
 import { useAuth } from './auth';
-import { SiteAnnouncement } from './site-chrome';
+import { SiteAnnouncement, AnnouncementBellButton } from './site-chrome';
 import { cn } from '@/lib/utils';
 import { MEDIA_CATEGORIES, MEDIA_CATEGORY_LABELS, type MediaCategory } from '@libretv/shared';
 
@@ -244,6 +246,7 @@ export function Header({
               <Icon name={incognitoMode ? 'eyeOff' : 'eye'} />
             </IconButton>
             <ThemeToggle />
+            <AnnouncementBellButton />
             <IconButton label="观看历史" onClick={() => setHistoryOpen(true)}>
               <Icon name="clock" />
             </IconButton>
@@ -328,6 +331,7 @@ export function Header({
               <Icon name={incognitoMode ? 'eyeOff' : 'eye'} />
             </IconButton>
             <ThemeToggle />
+            <AnnouncementBellButton />
             <IconButton label="设置" onClick={() => setSettingsOpen(true)}>
               <Icon name="gear" />
             </IconButton>
@@ -348,14 +352,20 @@ export function Header({
               key={item.href}
               href={item.href}
               className={cn(
-                'flex-1 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap',
-                active
-                  ? 'bg-accent text-on-accent shadow-sm'
-                  : 'text-muted hover:text-content'
+                'relative flex-1 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap',
+                active ? 'text-on-accent' : 'text-muted hover:text-content'
               )}
             >
-              <Icon name={item.icon} className="w-3.5 h-3.5 shrink-0 hidden min-[420px]:block" />
-              <span>{item.label}</span>
+              {active && (
+                <motion.span
+                  layoutId="mobile-dock-pill"
+                  transition={SPRING_SNAPPY}
+                  aria-hidden
+                  className="absolute inset-0 rounded-full bg-accent shadow-sm"
+                />
+              )}
+              <Icon name={item.icon} className="relative z-10 w-3.5 h-3.5 shrink-0 hidden min-[420px]:block" />
+              <span className="relative z-10">{item.label}</span>
             </Link>
           );
         })}
@@ -371,11 +381,19 @@ function HeaderLink({ href, active, children }: { href: string; active: boolean;
     <Link
       href={href}
       className={cn(
-        'px-3 py-1.5 rounded-full text-sm font-medium transition-colors whitespace-nowrap',
-        active ? 'bg-accent text-on-accent' : 'text-muted hover:text-content hover:bg-hover'
+        'relative px-3 py-1.5 rounded-full text-sm font-medium transition-colors whitespace-nowrap',
+        active ? 'text-on-accent' : 'text-muted hover:text-content hover:bg-hover/60'
       )}
     >
-      {children}
+      {active && (
+        <motion.span
+          layoutId="header-nav-pill"
+          transition={SPRING_SNAPPY}
+          aria-hidden
+          className="absolute inset-0 rounded-full bg-accent shadow-sm"
+        />
+      )}
+      <span className="relative z-10">{children}</span>
     </Link>
   );
 }

@@ -15,6 +15,7 @@ import {
 import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@/lib/recommendation-pages';
 import { DoubanCard } from './video-card';
 import { HeroShowcase } from './hero-showcase';
+import { SkeletonShimmer, SlidingTabs } from './motion';
 
 type RecommendSource = 'douban' | 'bangumi' | 'hot-list';
 
@@ -61,28 +62,15 @@ function SourceTabs() {
   const updateSettings = useAppStore((s) => s.updateSettings);
 
   return (
-    <div className="flex items-center gap-6 shrink-0" role="tablist" aria-label="推荐数据源">
-      {SOURCE_TABS.map((tab) => {
-        const active = recommendSource === tab.id;
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => updateSettings({ recommendSource: tab.id })}
-            className={cn(
-              'relative pb-1 text-base transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 rounded',
-              active
-                ? 'font-semibold text-content after:content-[""] after:absolute after:left-0 after:right-0 after:-bottom-0.5 after:h-[2px] after:bg-content after:rounded-full'
-                : 'font-medium text-muted hover:text-content'
-            )}
-          >
-            {tab.label}
-          </button>
-        );
-      })}
-    </div>
+    <SlidingTabs
+      items={SOURCE_TABS}
+      activeId={recommendSource}
+      onChange={(id) => updateSettings({ recommendSource: id })}
+      layoutId="home-source-tabs"
+      ariaLabel="推荐数据源"
+      variant="underline"
+      className="shrink-0"
+    />
   );
 }
 
@@ -409,8 +397,8 @@ function GridSkeleton() {
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-7">
       {Array.from({ length: 10 }).map((_, i) => (
         <div key={i}>
-          <div className="aspect-[2/3] rounded-[12px] bg-chip animate-pulse" />
-          <div className="h-4 mt-2.5 w-3/4 rounded bg-chip animate-pulse" />
+          <SkeletonShimmer className="aspect-[2/3] rounded-[12px]" />
+          <SkeletonShimmer className="h-4 mt-2.5 w-3/4 rounded" />
         </div>
       ))}
     </div>

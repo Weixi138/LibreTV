@@ -7,7 +7,13 @@ import { api, onUnauthorized, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { setActiveProfileId } from '@/lib/db';
 import { syncNow } from '@/lib/sync-client';
 import { applyEnvPresets } from '@/lib/subscription-sync';
-import type { AuthStatusResponse, AuthUserInfo, PublicSiteConfig, RegistrationMode } from '@/lib/types';
+import type {
+  AnnouncementItem,
+  AuthStatusResponse,
+  AuthUserInfo,
+  PublicSiteConfig,
+  RegistrationMode,
+} from '@/lib/types';
 import { useToast } from './toast';
 import { cn } from '@/lib/utils';
 
@@ -32,6 +38,8 @@ interface AuthContextValue {
   allowMemberOwnKey: boolean;
   /** 站点公开配置（品牌 / 公告 / 页脚 / 安全策略） */
   siteConfig: PublicSiteConfig | null;
+  /** 当前生效的公告列表 */
+  announcements: AnnouncementItem[];
   /** 注册模式：closed / invite / approval / open */
   registrationMode: RegistrationMode;
   requireReason: boolean;
@@ -50,6 +58,7 @@ const AuthContext = createContext<AuthContextValue>({
   aiConfigured: false,
   allowMemberOwnKey: true,
   siteConfig: null,
+  announcements: [],
   registrationMode: 'closed',
   requireReason: false,
   openLogin: () => {},
@@ -71,6 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [aiConfigured, setAiConfigured] = useState(false);
   const [allowMemberOwnKey, setAllowMemberOwnKey] = useState(true);
   const [siteConfig, setSiteConfig] = useState<PublicSiteConfig | null>(null);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [registrationMode, setRegistrationMode] = useState<RegistrationMode>('closed');
   const [requireReason, setRequireReason] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -90,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAiConfigured(Boolean(s.aiConfigured));
     setAllowMemberOwnKey(s.allowMemberOwnKey !== false);
     if (s.siteConfig) setSiteConfig(s.siteConfig);
+    setAnnouncements(Array.isArray(s.announcements) ? s.announcements : []);
     if (s.registrationMode) setRegistrationMode(s.registrationMode);
     setRequireReason(Boolean(s.requireReason));
   }, []);
@@ -186,6 +197,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         aiConfigured,
         allowMemberOwnKey,
         siteConfig,
+        announcements,
         registrationMode,
         requireReason,
         openLogin,

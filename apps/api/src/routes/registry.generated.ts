@@ -17,6 +17,7 @@ export const routeEntries: RouteEntry[] = [
   { path: '/api/party/:roomId/chat', load: () => import('./party/[roomId]/chat/route') },
   { path: '/api/bangumi/calendar', load: () => import('./bangumi/calendar/route') },
   { path: '/api/live/stream/:url', load: () => import('./live/stream/[url]/route') },
+  { path: '/api/admin/announcements', load: () => import('./admin/announcements/route') },
   { path: '/api/admin/feedback', load: () => import('./admin/feedback/route') },
   { path: '/api/admin/overview', load: () => import('./admin/overview/route') },
   { path: '/api/admin/danmaku', load: () => import('./admin/danmaku/route') },

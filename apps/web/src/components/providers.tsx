@@ -1,6 +1,7 @@
 'use client';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MotionConfig } from 'framer-motion';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ToastProvider } from './toast';
 import { AuthProvider } from './auth';
@@ -50,23 +51,25 @@ export function Providers({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <ToastProvider>
-          {/* 全站常驻：下载事件监听（enqueueDownload）依赖它存在——
-              挂在 Header 里会让 /watch 等不渲染 Header 的页面派发的事件凭空丢失 */}
-          <GlobalDownloadManager />
-          <AuthProvider>
-            <CommandPalette />
-            <SuperIsland />
-            <ShortcutHelp />
-            <TvFocusNavigation />
-            <ContextMenuGuard />
-            <SiteBrandSync />
-            <MaintenanceGate>{children}</MaintenanceGate>
-          </AuthProvider>
-        </ToastProvider>
-      </ThemeProvider>
-    </QueryClientProvider>
+    <MotionConfig reducedMotion="user">
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <ToastProvider>
+            {/* 全站常驻：下载事件监听（enqueueDownload）依赖它存在——
+                挂在 Header 里会让 /watch 等不渲染 Header 的页面派发的事件凭空丢失 */}
+            <GlobalDownloadManager />
+            <AuthProvider>
+              <CommandPalette />
+              <SuperIsland />
+              <ShortcutHelp />
+              <TvFocusNavigation />
+              <ContextMenuGuard />
+              <SiteBrandSync />
+              <MaintenanceGate>{children}</MaintenanceGate>
+            </AuthProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </MotionConfig>
   );
 }

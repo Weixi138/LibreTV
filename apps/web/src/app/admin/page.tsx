@@ -2,9 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/components/auth';
 import { Icon, type IconName } from '@/components/icon';
+import { SPRING_SNAPPY } from '@/components/motion';
 import { ThemeToggle } from '@/components/theme';
 import { useToast } from '@/components/toast';
 import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
@@ -192,18 +194,26 @@ export default function AdminPage() {
                   type="button"
                   onClick={() => setTab(item.id)}
                   className={cn(
-                    'flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 text-left',
+                    'relative flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 text-left',
                     active
-                      ? 'bg-accent text-on-accent'
-                      : 'text-muted hover:text-content hover:bg-hover'
+                      ? 'text-on-accent'
+                      : 'text-muted hover:text-content hover:bg-hover/70'
                   )}
                 >
-                  <Icon name={item.icon} className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="admin-sidebar-pill"
+                      transition={SPRING_SNAPPY}
+                      aria-hidden
+                      className="absolute inset-0 rounded-xl bg-accent shadow-sm"
+                    />
+                  )}
+                  <Icon name={item.icon} className="relative z-10 w-4 h-4 shrink-0" />
+                  <span className="relative z-10">{item.label}</span>
                   {item.id === 'system' && (overview?.users.pendingFeedback ?? 0) > 0 && (
                     <span
                       className={cn(
-                        'ml-auto text-[11px] px-1.5 py-0.5 rounded-full tabular-nums',
+                        'relative z-10 ml-auto text-[11px] px-1.5 py-0.5 rounded-full tabular-nums',
                         active ? 'bg-white/20 text-on-accent' : 'bg-warning/15 text-warning'
                       )}
                     >

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import { SpringDialog } from './motion';
 
 /**
  * 破坏性操作确认弹窗（分级确认中的「重操作」）：
@@ -35,7 +36,9 @@ export function ConfirmDialog({
   useEffect(() => {
     if (!open) return;
     // 危险操作默认聚焦「取消」，回车不会误触破坏性动作
-    (danger ? cancelRef : confirmRef).current?.focus();
+    const timer = window.setTimeout(() => {
+      (danger ? cancelRef : confirmRef).current?.focus();
+    }, 30);
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -46,7 +49,10 @@ export function ConfirmDialog({
       }
     };
     window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', handler);
+    };
   }, [open, danger, onCancel, onConfirm]);
 
   useEffect(() => {
@@ -58,35 +64,32 @@ export function ConfirmDialog({
     };
   }, [open]);
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/70 animate-fade-in" onClick={onCancel} aria-hidden />
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-label={title}
-        className="relative bg-surface-raised rounded-xl w-full max-w-sm shadow-2xl p-5 animate-slide-up"
-      >
-        <h2 className="text-base font-semibold text-content mb-2">{title}</h2>
-        {message && <div className="text-sm text-muted leading-relaxed">{message}</div>}
-        <div className="flex gap-2 justify-end mt-5">
-          <button ref={cancelRef} className="btn-ghost text-sm" onClick={onCancel}>
-            {cancelLabel}
-          </button>
-          <button
-            ref={confirmRef}
-            className={cn(
-              'btn text-sm text-white',
-              danger ? 'bg-danger hover:bg-danger-hover' : 'bg-accent hover:bg-accent-hover'
-            )}
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </button>
-        </div>
+    <SpringDialog
+      open={open}
+      onClose={onCancel}
+      zIndexClass="z-[80]"
+      role="alertdialog"
+      ariaLabel={title}
+      className="max-w-sm p-5"
+    >
+      <h2 className="text-base font-semibold text-content mb-2">{title}</h2>
+      {message && <div className="text-sm text-muted leading-relaxed">{message}</div>}
+      <div className="flex gap-2 justify-end mt-5">
+        <button ref={cancelRef} className="btn-ghost text-sm" onClick={onCancel}>
+          {cancelLabel}
+        </button>
+        <button
+          ref={confirmRef}
+          className={cn(
+            'btn text-sm text-white',
+            danger ? 'bg-danger hover:bg-danger-hover' : 'bg-accent hover:bg-accent-hover text-on-accent'
+          )}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </button>
       </div>
-    </div>
+    </SpringDialog>
   );
 }

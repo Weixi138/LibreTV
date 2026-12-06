@@ -1,0 +1,317 @@
+{
+  "date": "2026-12-06",
+  "checkedAt": "2026-12-06T13:49:55.628Z",
+  "avg": 5120,
+  "results": [
+    {
+      "name": "暴风资源",
+      "url": "https://bfzy2.tv/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 2163,
+      "total": 174433,
+      "sample": "庆余年 第一季"
+    },
+    {
+      "name": "巨量资源",
+      "url": "https://api.juliang.live/api/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 2487,
+      "total": 358495,
+      "sample": "庆余年之大赵逍遥王"
+    },
+    {
+      "name": "电影天堂资源",
+      "url": "https://caiji.dyttzyapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 2469,
+      "total": 85479,
+      "sample": "庆余年 第一季"
+    },
+    {
+      "name": "优质资源",
+      "url": "https://api.1080zyku.com/inc/api_mac10.php",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 2731,
+      "total": 111303,
+      "sample": "冰雪狙击"
+    },
+    {
+      "name": "最大资源",
+      "url": "http://zuidazy.me/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 1458,
+      "total": 126748,
+      "sample": "霹雳狼烟之九轮燎原"
+    },
+    {
+      "name": "魔都资源",
+      "url": "https://www.mdzyapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 2436,
+      "total": 92995,
+      "sample": "庆余年之风起沧州"
+    },
+    {
+      "name": "金鹰资源",
+      "url": "https://jyzyapi.com/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 1837,
+      "total": 120191,
+      "sample": "庆余年 第二季"
+    },
+    {
+      "name": "量子资源",
+      "url": "https://cj.lziapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 6909,
+      "total": 167275,
+      "sample": "庆余年第二季"
+    },
+    {
+      "name": "无尽资源",
+      "url": "https://api.wujinapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 4643,
+      "total": 126743,
+      "sample": "庆余年之风起沧州"
+    },
+    {
+      "name": "红牛资源",
+      "url": "https://www.hongniuzy2.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 1554,
+      "total": 119619,
+      "sample": "庆余年 第二季"
+    },
+    {
+      "name": "极速资源",
+      "url": "https://jszyapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 2776,
+      "total": 118543,
+      "sample": "庆余年 第二季"
+    },
+    {
+      "name": "非凡资源",
+      "url": "http://ffzy1.tv/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 9782,
+      "total": 99466,
+      "sample": "庆余年第二季粤语"
+    },
+    {
+      "name": "如意资源",
+      "url": "https://cj.rycjapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 2844,
+      "total": 91560,
+      "sample": "庆余年之风起沧州"
+    },
+    {
+      "name": "ikun",
+      "url": "https://ikunzyapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 10697,
+      "total": 67962,
+      "sample": "庆余年第二季"
+    },
+    {
+      "name": "蜜源资源",
+      "url": "https://iqiyizyapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 3504,
+      "total": 72022,
+      "sample": "庆余年第二季"
+    },
+    {
+      "name": "素博资源",
+      "url": "https://subocaiji.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 9593,
+      "total": 120134,
+      "sample": "庆余年 第二季"
+    },
+    {
+      "name": "360采集",
+      "url": "https://360zy.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 1897,
+      "total": 76564,
+      "sample": "庆余年第二季"
+    },
+    {
+      "name": "猫眼资源",
+      "url": "https://api.maoyanapi.top/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 1136,
+      "total": 34797,
+      "sample": "庆余年 第一季"
+    },
+    {
+      "name": "秒播资源",
+      "url": "https://api.zeqaht.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 6213,
+      "total": 46040,
+      "sample": "庆余年1"
+    },
+    {
+      "name": "麒麟影音",
+      "url": "https://www.qlys.cc/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 3653,
+      "total": 59550,
+      "sample": "庆余年之风起沧州"
+    },
+    {
+      "name": "建安资源",
+      "url": "http://154.219.117.232:9981/jacloudapi.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 2345,
+      "total": 65822,
+      "sample": "群英会2026"
+    },
+    {
+      "name": "鲨鱼资源",
+      "url": "https://shayuapi.com/api.php/provide/vod",
+      "isAdult": true,
+      "alive": true,
+      "searchable": true,
+      "ms": 2613,
+      "total": 293663,
+      "sample": "李沁 人生于世 承余庆 庆余年 步兵无码"
+    },
+    {
+      "name": "155资源",
+      "url": "https://155api.com/api.php/provide/vod",
+      "isAdult": true,
+      "alive": true,
+      "searchable": true,
+      "ms": 2332,
+      "total": 195241,
+      "sample": "李沁 人生于世 承余庆 庆余年 步兵无码"
+    },
+    {
+      "name": "辣椒资源",
+      "url": "http://apilj.com/api.php/provide/vod",
+      "isAdult": true,
+      "alive": true,
+      "searchable": true,
+      "ms": 4628,
+      "total": 234883,
+      "sample": "【明星AI换脸】 宋轶《庆余年》 范若若 无码诱惑之乘骑等多段合一"
+    },
+    {
+      "name": "新浪采集",
+      "url": "https://api.xinlangapi.com/xinlangapi.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 14250,
+      "total": 120243,
+      "sample": "庆余年 第二季"
+    },
+    {
+      "name": "蕃茄资源",
+      "url": "https://fqzy.me/api.php/provide/vod",
+      "isAdult": true,
+      "alive": true,
+      "searchable": true,
+      "ms": 4212,
+      "total": 125669,
+      "sample": "《庆余年》"
+    },
+    {
+      "name": "lsb资源",
+      "url": "https://apilsbzy1.com/api.php/provide/vod",
+      "isAdult": true,
+      "alive": true,
+      "searchable": true,
+      "ms": 3250,
+      "total": 230275,
+      "sample": "塌房泄密视频曝光庆余年二皇子刘瑞瑞与女子共度一宿.酒店啪啪视频曝光"
+    },
+    {
+      "name": "U酷88",
+      "url": "https://api.ukuapi88.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 13513,
+      "total": 61734,
+      "sample": "庆余年 第二季"
+    },
+    {
+      "name": "精品资源",
+      "url": "https://www.jingpinx.com/api.php/provide/vod",
+      "isAdult": true,
+      "alive": true,
+      "searchable": true,
+      "ms": 6521,
+      "total": 70586,
+      "sample": "《庆余年》"
+    },
+    {
+      "name": "乐播资源",
+      "url": "https://lbapi9.com/api.php/provide/vod",
+      "isAdult": true,
+      "alive": true,
+      "searchable": true,
+      "ms": 8553,
+      "total": 342103,
+      "sample": "李沁 人生于世 承余庆 庆余年 步兵无码"
+    },
+    {
+      "name": "滴滴资源",
+      "url": "https://api.ddapi.cc/api.php/provide/vod",
+      "isAdult": true,
+      "alive": true,
+      "searchable": true,
+      "ms": 15731,
+      "total": 47918,
+      "sample": "短发气质美少妇约跑友到酒店里面看着庆余年花样多样啪啪无套做爱，战后的逼逼湿漉漉的水很多"
+    }
+  ]
+}
