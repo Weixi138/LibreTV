@@ -16,7 +16,7 @@
     "start": "npm run start -w @libretv/api",
     "lint": "eslint apps/web/src apps/api/src packages/shared/src tests",
     "typecheck": "npm run typecheck -w @libretv/shared && npm run typecheck -w @libretv/api && npm run typecheck -w @libretv/web",
-    "test": "vitest run"
+    "test": "vitest run --config packages/shared/vitest.config.ts && vitest run --config apps/api/vitest.config.ts && vitest run --config apps/web/vitest.config.ts && vitest run --config tests/vitest.config.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.14.0",

@@ -33,6 +33,8 @@ export interface SearchResultItem {
   updatedAt?: string;
   /** 私有源直链播放地址（跳过 CMS 详情抓取） */
   directPlayUrl?: string;
+  /** AI 聚合搜：命中第几个别名，0 最相关 */
+  matchRank?: number;
 }
 
 export interface VideoInfo {
@@ -365,5 +367,9 @@ export type {
   AiChatContext,
   AiChatMessage,
   AiChatRequest,
+  AiSearchIntent,
+  SourceClassificationSuggestion,
+  SourceMonitorConfig,
+  SourceMonitorRecord,
 } from '@libretv/shared';
 export { normalizeMediaCategory, normalizeVodSourceCategory, VOD_SOURCE_CATEGORIES, VOD_SOURCE_CATEGORY_LABELS } from '@libretv/shared';

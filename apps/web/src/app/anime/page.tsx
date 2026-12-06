@@ -132,7 +132,9 @@ function AnimeContent() {
     return list;
   }, [baseItems, filter, sort, source]);
 
-  const openAnime = (title: string) => router.push(`/?s=${encodeURIComponent(title)}`);
+  // 动漫专场的站内检索自动优先 anime + general 播放源
+  const openAnime = (title: string) =>
+    router.push(`/?${new URLSearchParams({ s: title, scope: 'anime' }).toString()}`);
 
   const isLoading = source === 'bangumi' ? calendarQuery.isLoading : doubanQuery.isLoading;
   const canLoadMore = source === 'douban' && doubanQuery.hasNextPage;

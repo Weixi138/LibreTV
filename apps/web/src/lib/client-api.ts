@@ -1,6 +1,6 @@
 'use client';
 
-import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, AuthUserInfo, DeviceSessionInfo, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, WeeklyChannel, WeeklySort, WeeklyResponse } from './types';
+import type { AiSearchIntent, SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, AuthUserInfo, DeviceSessionInfo, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, WeeklyChannel, WeeklySort, WeeklyResponse } from './types';
 
 /**
  * 客户端 API 封装。401 时触发全局事件打开登录框，
@@ -188,20 +188,78 @@ export const api = {
     wd: string,
     sources: SourceConfig[],
     filterAdult: boolean,
-    opts?: { signal?: AbortSignal; onSource?: (outcome: SourceSearchOutcome) => void; mode?: 'search' | 'short' }
+    opts?: {
+      signal?: AbortSignal;
+      onSource?: (outcome: SourceSearchOutcome) => void;
+      mode?: 'search' | 'short' | 'ai';
+      aliases?: string[];
+      categories?: string[];
+    }
   ): Promise<SearchResponse> => {
     const signal = opts?.signal;
     const onSource = opts?.onSource;
     const mode = opts?.mode;
+    const payload = {
+      wd,
+      sourceKeys: sources.map((s) => s.key),
+      sources,
+      filterAdult,
+      ...(mode ? { mode } : {}),
+      ...(opts?.aliases?.length ? { aliases: opts.aliases } : {}),
+      ...(opts?.categories?.length ? { categories: opts.categories } : {}),
+    };
     if (!onSource) {
       return request<SearchResponse>('/api/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ wd, sourceKeys: sources.map((s) => s.key), sources, filterAdult, ...(mode ? { mode } : {}) }),
+        body: JSON.stringify(payload),
         signal,
       });
     }
-    return searchStream(wd, sources, filterAdult, onSource, signal, mode);
+    return searchStream(wd, sources, filterAdult, onSource, signal, mode, opts?.aliases);
+  },
+
+  /**
+   * AI 聚合搜意图解析：只读取服务端锁定 scene 返回的结构化 JSON，
+   * 非法字段在前端再次白名单过滤，避免污染后续搜索请求。
+   */
+  aiSearchIntent: async (query: string, signal?: AbortSignal): Promise<AiSearchIntent | null> => {
+    const data = await request<{ choices?: Array<{ message?: { content?: string } }> }>('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        scene: 'search_intent',
+        stream: false,
+        context: { query },
+        messages: [{ role: 'user', content: query }],
+      }),
+      signal,
+    });
+    const content = data.choices?.[0]?.message?.content ?? '';
+    const cleaned = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    let parsed: Record<string, unknown>;
+    try {
+      const value: unknown = JSON.parse(cleaned);
+      if (!value || typeof value !== 'object') return null;
+      parsed = value as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+    if (typeof parsed.name !== 'string' || !parsed.name.trim()) return null;
+    const media = ['movie', 'tv', 'anime', 'variety', 'documentary', 'short'];
+    const sourceCategories = ['general', 'movie_tv', 'anime', 'short', 'variety_doc', 'private'];
+    const strings = (value: unknown, limit: number) =>
+      Array.isArray(value)
+        ? value.filter((v): v is string => typeof v === 'string').slice(0, limit)
+        : [];
+    return {
+      name: parsed.name.trim().slice(0, 100),
+      aliases: strings(parsed.aliases, 8).map((v) => v.trim().slice(0, 100)).filter(Boolean),
+      categories: strings(parsed.categories, 6).filter((v) => media.includes(v)) as AiSearchIntent['categories'],
+      sourceCategories: strings(parsed.sourceCategories, 6).filter((v) =>
+        sourceCategories.includes(v)
+      ) as AiSearchIntent['sourceCategories'],
+    };
   },
 
   detail: (id: string, source: SourceConfig, signal?: AbortSignal) => {
@@ -416,12 +474,20 @@ async function searchStream(
   filterAdult: boolean,
   onSource: (outcome: SourceSearchOutcome) => void,
   signal?: AbortSignal,
-  mode?: 'search' | 'short'
+  mode?: 'search' | 'short' | 'ai',
+  aliases?: string[]
 ): Promise<SearchResponse> {
   const res = await apiFetch('/api/search?stream=1', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ wd, sourceKeys: sources.map((s) => s.key), sources, filterAdult, ...(mode ? { mode } : {}) }),
+    body: JSON.stringify({
+      wd,
+      sourceKeys: sources.map((s) => s.key),
+      sources,
+      filterAdult,
+      ...(mode ? { mode } : {}),
+      ...(aliases?.length ? { aliases } : {}),
+    }),
     signal,
   });
     throwForAuthStatus(res);

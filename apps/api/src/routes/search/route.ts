@@ -18,8 +18,10 @@ interface SearchBody {
   categories?: VodSourceCategory[];
   sources?: SourceConfig[];
   filterAdult?: boolean;
-  /** short：短剧专场模式，优先抓取源站「短剧」分类目录，未命中时回落关键词搜索 */
-  mode?: 'search' | 'short';
+  /** short：短剧专场模式，优先抓取源站「短剧」分类目录；ai：多别名并发聚合 */
+  mode?: 'search' | 'short' | 'ai';
+  /** AI 搜索意图解析出的别名，仅在 ai 模式下服务端并发检索 */
+  aliases?: string[];
 }
 
 /** 搜索结果短缓存：同一关键词 + 同一组源在 TTL 内直接返回（播放页返回搜索页等场景） */
@@ -218,7 +220,8 @@ function aggregateOutcomes(
   outcomes: SourceSearchOutcome[],
   wd: string,
   filterAdult: boolean,
-  mode: 'search' | 'short' = 'search'
+  mode: 'search' | 'short' = 'search',
+  keywords: string[] = [wd]
 ): SearchResponse {
   const seen = new Set<string>();
   let list = outcomes.flatMap((o) => o.list).filter((item) => {
@@ -231,15 +234,19 @@ function aggregateOutcomes(
   list = filterAdultResults(list, filterAdult);
   // 常规搜索按标题相关性过滤；短剧分类模式返回的是真实短剧目录，标题通常不含「短剧」字样，不做标题硬过滤
   if (mode !== 'short') {
-    list = filterRelevantResults(list, wd);
+    const terms = keywords.length > 0 ? keywords : [wd];
+    list = list.filter((item) => terms.some((term) => filterRelevantResults([item], term).length > 0));
   }
 
-  // 私有 NAS/Alist 私人源最高优先级置顶，其次精确命中排在最前，其余按名称
+  // 私有 NAS/Alist 源优先，其次 AI 别名相关度、精确命中，最后按名称稳定排序
   const exact = normalizeTitle(wd);
   list.sort((a, b) => {
     const aPriv = a.isPrivate ? 0 : 1;
     const bPriv = b.isPrivate ? 0 : 1;
     if (aPriv !== bPriv) return aPriv - bPriv;
+    const aRank = a.matchRank ?? 9;
+    const bRank = b.matchRank ?? 9;
+    if (aRank !== bRank) return aRank - bRank;
     const aExact = normalizeTitle(a.name || '') === exact ? 0 : 1;
     const bExact = normalizeTitle(b.name || '') === exact ? 0 : 1;
     if (aExact !== bExact) return aExact - bExact;
@@ -286,9 +293,37 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: '请至少选择一个点播源' }, { status: 400 });
   }
   const filterAdult = body.filterAdult !== false;
-  const mode: 'search' | 'short' = body.mode === 'short' ? 'short' : 'search';
+  const mode: 'search' | 'short' | 'ai' =
+    body.mode === 'ai' ? 'ai' : body.mode === 'short' ? 'short' : 'search';
+  const aliases = Array.isArray(body.aliases)
+    ? body.aliases
+        .filter((alias): alias is string => typeof alias === 'string' && alias.trim().length > 0)
+        .map((alias) => alias.trim().slice(0, 100))
+        .filter((alias) => normalizeTitle(alias) !== normalizeTitle(wd))
+        .slice(0, 6)
+    : [];
+  const terms = mode === 'ai' ? [wd, ...aliases] : [wd];
+  const sourceMode: 'search' | 'short' = mode === 'short' ? 'short' : 'search';
 
-  const cacheKey = searchCacheKey(wd, sources, filterAdult, privateSources.map((p) => p.key), mode);
+  const withRank = (outcome: SourceSearchOutcome, rank: number): SourceSearchOutcome => ({
+    ...outcome,
+    list: outcome.list.map((item) => ({ ...item, matchRank: rank })),
+  });
+  const runAiOutcomes = async (): Promise<SourceSearchOutcome[]> =>
+    Promise.all([
+      ...privateSources.map(async (priv) => withRank(await searchPrivateSource(priv, wd), 0)),
+      ...terms.flatMap((term, rank) =>
+        sources.map(async (source) => withRank(await searchSource(source, term, 'search'), rank))
+      ),
+    ]);
+
+  const cacheKey = searchCacheKey(
+    terms.join('|'),
+    sources,
+    filterAdult,
+    privateSources.map((p) => p.key),
+    sourceMode
+  );
   const cached = getCache<SearchResponse>(cacheKey);
   if (cached) {
     // 流式模式下缓存命中也要走 done 事件，客户端解析逻辑保持单一
@@ -303,11 +338,14 @@ export async function POST(req: Request) {
 
   const isStream = new URL(req.url).searchParams.get('stream') === '1';
   if (!isStream) {
-    const [privOutcomes, pubOutcomes] = await Promise.all([
-      Promise.all(privateSources.map((p) => searchPrivateSource(p, wd))),
-      Promise.all(sources.map((source) => searchSource(source, wd, mode))),
-    ]);
-    const payload = aggregateOutcomes([...privOutcomes, ...pubOutcomes], wd, filterAdult, mode);
+    const outcomes =
+      mode === 'ai'
+        ? await runAiOutcomes()
+        : await Promise.all([
+            ...privateSources.map((p) => searchPrivateSource(p, wd)),
+            ...sources.map((source) => searchSource(source, wd, sourceMode)),
+          ]);
+    const payload = aggregateOutcomes(outcomes, wd, filterAdult, sourceMode, terms);
     setCache(cacheKey, payload, SEARCH_CACHE_TTL);
     return NextResponse.json(payload);
   }
@@ -325,6 +363,23 @@ export async function POST(req: Request) {
         }
       };
 
+      // AI 多别名模式一次性并发检索所有别名，完成后逐源推送与最终聚合
+      if (mode === 'ai') {
+        const outcomes = await runAiOutcomes();
+        for (const outcome of outcomes) {
+          const { list } = aggregateOutcomes([outcome], wd, filterAdult, sourceMode, terms);
+          send({ type: 'source', ...outcome, list });
+        }
+        const payload = aggregateOutcomes(outcomes, wd, filterAdult, sourceMode, terms);
+        setCache(cacheKey, payload, SEARCH_CACHE_TTL);
+        send({ type: 'done', list: payload.list, failures: payload.failures });
+        closed = true;
+        try {
+          controller.close();
+        } catch { /* 已断开 */ }
+        return;
+      }
+
       // 逐源结算即推送（私有 NAS 源与公网源并行）；outcomes 按下标回填保证聚合顺序稳定
       const total = privateSources.length + sources.length;
       const outcomes: SourceSearchOutcome[] = new Array(total);
@@ -332,19 +387,19 @@ export async function POST(req: Request) {
         ...privateSources.map(async (priv, idx) => {
           const outcome = await searchPrivateSource(priv, wd);
           outcomes[idx] = outcome;
-          const { list } = aggregateOutcomes([outcome], wd, filterAdult, mode);
+          const { list } = aggregateOutcomes([outcome], wd, filterAdult, sourceMode);
           send({ type: 'source', ...outcome, list });
         }),
         ...sources.map(async (source, i) => {
-          const outcome = await searchSource(source, wd, mode);
+          const outcome = await searchSource(source, wd, sourceMode);
           outcomes[privateSources.length + i] = outcome;
           // 中间结果与最终结果共用去重和过滤规则，避免无关/成人条目短暂出现在页面上。
-          const { list } = aggregateOutcomes([outcome], wd, filterAdult, mode);
+          const { list } = aggregateOutcomes([outcome], wd, filterAdult, sourceMode);
           send({ type: 'source', ...outcome, list });
         }),
       ]);
 
-      const payload = aggregateOutcomes(outcomes, wd, filterAdult, mode);
+      const payload = aggregateOutcomes(outcomes, wd, filterAdult, sourceMode);
       setCache(cacheKey, payload, SEARCH_CACHE_TTL);
       send({ type: 'done', list: payload.list, failures: payload.failures });
       closed = true;

@@ -6,6 +6,7 @@ import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import { serve } from '@hono/node-server';
 import { routeEntries, type RouteModule } from './routes/registry.generated';
+import { startSourceMonitor } from './lib/source-monitor';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(here, '../../..');
@@ -93,6 +94,7 @@ const port = Number(process.env.API_PORT || 8081);
 const host = process.env.API_HOST || '0.0.0.0';
 
 if (process.env.NODE_ENV !== 'test') {
+  startSourceMonitor();
   serve({ fetch: app.fetch, port, hostname: host }, (info) => {
     console.log(`LibreTV API listening on http://${host}:${info.port}`);
   });

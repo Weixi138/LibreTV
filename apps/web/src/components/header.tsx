@@ -15,6 +15,7 @@ import { useAppStore } from '@/lib/store';
 import { useAuth } from './auth';
 import { SiteAnnouncement } from './site-chrome';
 import { cn } from '@/lib/utils';
+import { MEDIA_CATEGORIES, MEDIA_CATEGORY_LABELS, type MediaCategory } from '@libretv/shared';
 
 const NAV_ITEMS: Array<{ href: string; label: string; icon: IconName }> = [
   { href: '/', label: '发现', icon: 'home' },
@@ -46,6 +47,8 @@ export function Header({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [query, setQuery] = useState(initialQuery ?? '');
+  const [searchScope, setSearchScope] = useState<MediaCategory | 'all'>('all');
+  const [aiAggregate, setAiAggregate] = useState(false);
   const [isMac, setIsMac] = useState(false);
   const incognitoMode = useAppStore((s) => s.incognitoMode);
   const updateSettings = useAppStore((s) => s.updateSettings);
@@ -81,7 +84,10 @@ export function Header({
     const q = text.trim().slice(0, 100);
     if (!q) return;
     searchHistory.close();
-    router.push(`/?s=${encodeURIComponent(q)}`, { scroll: false });
+    const params = new URLSearchParams({ s: q });
+    if (searchScope !== 'all') params.set('scope', searchScope);
+    if (aiAggregate) params.set('ai', '1');
+    router.push(`/?${params.toString()}`, { scroll: false });
     searchHistory.record(q);
   };
 
@@ -128,6 +134,32 @@ export function Header({
 
           {/* 分隔竖线 */}
           <span className="hidden md:block h-4 w-px bg-line mx-0.5 shrink-0" aria-hidden />
+
+          {/* 搜前快捷范围选择与 AI 聚合搜 */}
+          <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+            <select
+              aria-label="搜索范围"
+              value={searchScope}
+              onChange={(e) => setSearchScope(e.target.value as MediaCategory | 'all')}
+              className="h-8 rounded-full bg-chip/70 px-2 text-[11px] text-muted focus:outline-none"
+            >
+              <option value="all">全部范围</option>
+              {MEDIA_CATEGORIES.map((category) => (
+                <option key={category} value={category}>{MEDIA_CATEGORY_LABELS[category]}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setAiAggregate((v) => !v)}
+              title="AI 聚合搜：按语义解析片名与别名并路由多源"
+              className={cn(
+                'h-8 px-2.5 rounded-full text-[11px] font-medium transition-colors',
+                aiAggregate ? 'bg-accent text-on-accent' : 'bg-chip/70 text-muted hover:text-content'
+              )}
+            >
+              AI 聚合搜
+            </button>
+          </div>
 
           {/* 桌面端 & 平板端内嵌搜索胶囊 */}
           <form
@@ -233,6 +265,27 @@ export function Header({
             }}
           >
             <div className="rounded-full bg-chip/80 focus-within:bg-surface focus-within:ring-1 focus-within:ring-content/15 px-2.5 h-8 flex items-center gap-1.5">
+              <select
+                aria-label="搜索范围"
+                value={searchScope}
+                onChange={(e) => setSearchScope(e.target.value as MediaCategory | 'all')}
+                className="max-w-[54px] bg-transparent text-[10px] text-muted focus:outline-none"
+              >
+                <option value="all">全部</option>
+                {MEDIA_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>{MEDIA_CATEGORY_LABELS[category]}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setAiAggregate((v) => !v)}
+                className={cn(
+                  'shrink-0 px-1 py-0.5 rounded-full text-[10px]',
+                  aiAggregate ? 'bg-accent text-on-accent' : 'bg-surface/80 text-muted'
+                )}
+              >
+                AI
+              </button>
               <Icon name="search" className="w-3.5 h-3.5 text-faint shrink-0" />
               <input
                 ref={mobileInputRef}

@@ -13,6 +13,10 @@ vitest-results.json
 .codebuddy/
 generated-images/
 data/
+docs/
+.AGENTS.md
+.CLAUDE.md
+.GEMINI.md
 # 迁移期旧文件归档（不入库）
 .legacy/
 dist/

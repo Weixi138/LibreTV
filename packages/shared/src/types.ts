@@ -1,4 +1,4 @@
-import type { VodSourceCategory } from './media-category';
+import type { MediaCategory, VodSourceCategory } from './media-category';
 
 // 采集站（Apple CMS 资源站）描述
 export interface SourceConfig {
@@ -33,6 +33,8 @@ export interface SearchResultItem {
   updatedAt?: string;
   /** 私有源直链播放地址（跳过 CMS 详情抓取） */
   directPlayUrl?: string;
+  /** AI 聚合搜：该条目命中第几个别名，0 最相关（仅服务端排序使用） */
+  matchRank?: number;
 }
 
 export interface VideoInfo {
@@ -245,6 +247,12 @@ export interface AuthStatusResponse {
   defaultRecommendSource: 'douban' | 'bangumi' | 'hot-list' | null;
   /** 部署者通过 DEFAULT_IMAGE_MODE 环境变量指定的封面图加载方式默认值（未配置时为 null） */
   defaultImageMode: 'direct' | 'proxy' | null;
+  /** 后台统一播放源的只读视图（不含源 URL 与私有密钥） */
+  vodSources?: PublicVodSource[];
+  /** 后台启用的直播源只读视图 */
+  liveSources?: Array<{ key: string; name: string; latencyMs?: number; lastOk?: boolean }>;
+  /** 当前生效的站点公告 */
+  announcements?: AnnouncementItem[];
   /** 站点公开配置（后台「网站管理」维护） */
   siteConfig?: PublicSiteConfig;
   /** 注册模式：closed / invite / approval / open */
@@ -361,6 +369,8 @@ export interface AdminVodSource extends SourceConfig {
   enabled: boolean;
   autoDisabled?: boolean;
   autoDisabledReason?: string;
+  /** 自动熔断前的权重，供半开恢复时原样还原 */
+  autoDisabledPreviousWeight?: number;
   aiClassified?: boolean;
   aiConfidence?: number;
   aiSummary?: string;
@@ -462,3 +472,48 @@ export interface AiJailbreakResult {
   blocked: boolean;
   reason?: string;
 }
+
+/** AI 搜索意图解析结果（scene: search_intent，服务端只信任白名单字段） */
+export interface AiSearchIntent {
+  name: string;
+  aliases: string[];
+  categories: MediaCategory[];
+  sourceCategories: VodSourceCategory[];
+}
+
+/** 播放源 AI 分类建议（scene: source_classify） */
+export interface SourceClassificationSuggestion {
+  key: string;
+  name: string;
+  originalCategory: VodSourceCategory;
+  category: VodSourceCategory;
+  confidence: number;
+  tags: string[];
+  summary: string;
+  /** 分类依据来自服务端 AI 中转站或内置启发式规则 */
+  source: 'ai' | 'heuristic';
+}
+
+/** 后台自动巡检策略（管理员可动态调整，立即生效） */
+export interface SourceMonitorConfig {
+  enabled: boolean;
+  intervalMinutes: 15 | 30 | 60 | 180 | 360;
+  failThreshold: number;
+  deepProbeM3u8: boolean;
+  autoRecover: boolean;
+}
+
+/** 最近 20 条巡检快照 */
+export interface SourceMonitorRecord {
+  at: number;
+  durationMs: number;
+  checked: number;
+  ok: number;
+  failed: number;
+  disabled: number;
+  recovered: number;
+  avgLatencyMs?: number;
+}
+
+export type MediaCategoryLike = MediaCategory | 'all';
+export type VodSourceCategoryLike = VodSourceCategory | 'all';

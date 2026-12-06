@@ -4,6 +4,7 @@ import path from 'node:path';
 const root = path.resolve(__dirname);
 
 export default defineConfig({
+  root,
   test: {
     name: 'api',
     include: ['src/**/*.test.ts'],

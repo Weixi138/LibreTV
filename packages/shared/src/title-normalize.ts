@@ -169,7 +169,7 @@ export function pickBestPoster(items: Pick<SearchResultItem, 'pic'>[]): string |
 }
 
 export type QualityTier = 'all' | '4k' | '1080p' | '720p';
-export type SearchSortMode = 'quality' | 'speed' | 'latest';
+export type SearchSortMode = 'smart' | 'quality' | 'speed' | 'latest';
 
 export function inferQualityTierFromText(text?: string): '4k' | '1080p' | '720p' | undefined {
   if (!text) return undefined;

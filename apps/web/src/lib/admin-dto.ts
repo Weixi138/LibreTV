@@ -45,6 +45,9 @@ export interface StoredSession {
 }
 
 export type AdminVodSource = import('@libretv/shared').AdminVodSource;
+export type SourceClassificationSuggestion = import('@libretv/shared').SourceClassificationSuggestion;
+export type SourceMonitorConfig = import('@libretv/shared').SourceMonitorConfig;
+export type SourceMonitorRecord = import('@libretv/shared').SourceMonitorRecord;
 
 export interface AdminLiveSource extends LiveSourceConfig {
   enabled: boolean;

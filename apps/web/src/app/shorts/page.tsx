@@ -19,7 +19,7 @@ import {
 } from '@/lib/db';
 import { useAuth } from '@/components/auth';
 import { useToast } from '@/components/toast';
-import { api } from '@/lib/client-api';
+import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
 import {
   isInDisabledSubscription,
   isSourceDisabled,
@@ -86,9 +86,17 @@ export default function ShortsPage() {
   const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
   const touchStartYRef = useRef<number | null>(null);
 
-  // 只聚合启用中的点播源；与首页搜索的可用性判断保持一致
+  const statusQuery = useQuery({
+    queryKey: STATUS_QUERY_KEY,
+    queryFn: () => api.status(),
+    staleTime: 5 * 60_000,
+  });
+
+  // 短剧专场优先检索后台标记为 short 的源，其余源作为兜底
   const sources = useMemo(() => {
     const seen = new Set<string>();
+    const categoryOf = (key: string) =>
+      statusQuery.data?.vodSources?.find((source) => source.key === key)?.category;
     return selectedKeys
       .map((key) => resolveSource({ customAPIs, envSources }, key))
       .filter((s): s is NonNullable<typeof s> => {
@@ -97,8 +105,9 @@ export default function ShortsPage() {
         return true;
       })
       .filter((s) => !isSourceDisabled({ sourceHealth }, s.key))
-      .filter((s) => !isInDisabledSubscription({ subscriptions }, s.key));
-  }, [customAPIs, envSources, selectedKeys, sourceHealth, subscriptions]);
+      .filter((s) => !isInDisabledSubscription({ subscriptions }, s.key))
+      .sort((a, b) => Number(categoryOf(b.key) === 'short') - Number(categoryOf(a.key) === 'short'));
+  }, [customAPIs, envSources, selectedKeys, sourceHealth, subscriptions, statusQuery.data]);
 
   const searchQuery = useQuery({
     queryKey: ['shorts-catalog-v2', sources.map((s) => s.key).join('|'), yellowFilter],
@@ -121,10 +130,14 @@ export default function ShortsPage() {
     () =>
       new Set(
         sources
-          .filter((s) => /(短剧|微短剧|竖屏|duanju|short)/i.test(`${s.name}${s.url}`))
+          .filter(
+            (s) =>
+              statusQuery.data?.vodSources?.find((source) => source.key === s.key)?.category === 'short' ||
+              /(短剧|微短剧|竖屏|duanju|short)/i.test(`${s.name}${s.url}`)
+          )
           .map((s) => s.key)
       ),
-    [sources]
+    [sources, statusQuery.data]
   );
 
   const isStreamingCatalog = searchQuery.isFetching && !searchQuery.data;

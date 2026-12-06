@@ -187,6 +187,12 @@ export async function PUT(req: Request) {
           enabled: s.enabled !== false,
           autoDisabled: s.autoDisabled === true,
           autoDisabledReason: s.autoDisabledReason,
+          autoDisabledPreviousWeight: s.autoDisabledPreviousWeight,
+          aiClassified: s.aiClassified === true,
+          aiConfidence: Number.isFinite(s.aiConfidence)
+            ? Math.min(100, Math.max(0, Number(s.aiConfidence)))
+            : undefined,
+          aiSummary: s.aiSummary,
           latencyMs: s.latencyMs,
           lastCheckedAt: s.lastCheckedAt,
           lastOk: s.lastOk,

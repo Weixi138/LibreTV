@@ -5,6 +5,8 @@ import type {
   AdminVodSource as SharedAdminVodSource,
   AnnouncementItem,
   DanmakuProviderType as SharedDanmakuProviderType,
+  SourceMonitorConfig,
+  SourceMonitorRecord,
 } from '@libretv/shared';
 import { normalizeVodSourceCategory } from '@libretv/shared';
 import type { LiveSourceConfig } from './types';
@@ -242,6 +244,33 @@ export interface ProxyConfig {
   recommendSource: 'douban' | 'bangumi' | 'hot-list' | null;
 }
 
+export function createDefaultSourceMonitorConfig(): SourceMonitorConfig {
+  return {
+    enabled: true,
+    intervalMinutes: 60,
+    failThreshold: 3,
+    deepProbeM3u8: true,
+    autoRecover: true,
+  };
+}
+
+/** 后台策略只允许白名单值，避免持久化异常数据 */
+export function normalizeSourceMonitorConfig(raw: Partial<SourceMonitorConfig> | undefined): SourceMonitorConfig {
+  const def = createDefaultSourceMonitorConfig();
+  if (!raw || typeof raw !== 'object') return def;
+  const intervals: SourceMonitorConfig['intervalMinutes'][] = [15, 30, 60, 180, 360];
+  const threshold = Number(raw.failThreshold);
+  return {
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : def.enabled,
+    intervalMinutes: intervals.includes(raw.intervalMinutes as SourceMonitorConfig['intervalMinutes'])
+      ? (raw.intervalMinutes as SourceMonitorConfig['intervalMinutes'])
+      : def.intervalMinutes,
+    failThreshold: Number.isFinite(threshold) ? Math.min(20, Math.max(1, Math.round(threshold))) : def.failThreshold,
+    deepProbeM3u8: typeof raw.deepProbeM3u8 === 'boolean' ? raw.deepProbeM3u8 : def.deepProbeM3u8,
+    autoRecover: typeof raw.autoRecover === 'boolean' ? raw.autoRecover : def.autoRecover,
+  };
+}
+
 export interface SharedCollectionRecord {
   token: string;
   ownerUserId: string;
@@ -348,6 +377,9 @@ export interface ServerStoreData {
   announcements: AnnouncementItem[];
   /** 兼容开关：默认关闭，禁止前端提交任意外部源 URL */
   legacyAllowClientSources: boolean;
+  /** 后台自动巡检策略与最近 20 条快照 */
+  sourceMonitorConfig: SourceMonitorConfig;
+  sourceMonitorHistory: SourceMonitorRecord[];
   registrationConfig: RegistrationConfig;
   userSyncData?: Record<string, UserSyncPayload>;
   sharedCollections?: Record<string, SharedCollectionRecord>;
@@ -455,6 +487,8 @@ function createDefaultStore(): ServerStoreData {
     siteConfig: createDefaultSiteConfig(),
     announcements: [],
     legacyAllowClientSources: false,
+    sourceMonitorConfig: createDefaultSourceMonitorConfig(),
+    sourceMonitorHistory: [],
     registrationConfig: createDefaultRegistrationConfig(),
     userSyncData: {},
     sharedCollections: {},
@@ -562,6 +596,10 @@ function normalizeStore(raw: Partial<ServerStoreData>): ServerStoreData {
       ? raw.announcements.filter((a) => a && typeof a.id === 'string' && typeof a.content === 'string')
       : [],
     legacyAllowClientSources: raw.legacyAllowClientSources === true,
+    sourceMonitorConfig: normalizeSourceMonitorConfig(raw.sourceMonitorConfig),
+    sourceMonitorHistory: Array.isArray(raw.sourceMonitorHistory)
+      ? raw.sourceMonitorHistory.slice(-20)
+      : [],
     siteConfig: {
       ...def.siteConfig,
       ...(raw.siteConfig ?? {}),

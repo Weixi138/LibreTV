@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Header } from '@/components/header';
@@ -9,8 +9,17 @@ import { ContinueWatching } from '@/components/continue-watching';
 import { DetailModal } from '@/components/detail-modal';
 import { AggregatedCard, aggregateResults, type AggregatedGroup } from '@/components/video-card';
 import { useAppStore, resolveSource, isInDisabledSubscription, isSourceDisabled } from '@/lib/store';
-import { api } from '@/lib/client-api';
-import type { SearchResultItem, SourceSearchOutcome } from '@/lib/types';
+import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
+import type { AiSearchIntent, SearchResultItem, SourceSearchOutcome } from '@/lib/types';
+import {
+  MEDIA_CATEGORIES,
+  MEDIA_CATEGORY_LABELS,
+  VOD_SOURCE_CATEGORIES,
+  VOD_SOURCE_CATEGORY_LABELS,
+  normalizeMediaCategory,
+  type MediaCategory,
+  type VodSourceCategory,
+} from '@libretv/shared';
 import { addSearchHistory } from '@/lib/db';
 import { buildWatchUrl, cn, formatDisableTtl, validateSourceUrl } from '@/lib/utils';
 import {
@@ -41,6 +50,11 @@ function HomeContent() {
   const router = useRouter();
   const { toast } = useToast();
   const urlQuery = searchParams.get('s') || '';
+  const urlScopeParam = searchParams.get('scope');
+  const urlScope = (MEDIA_CATEGORIES as readonly string[]).includes(urlScopeParam || '')
+    ? (urlScopeParam as MediaCategory)
+    : 'all';
+  const aiMode = searchParams.get('ai') === '1';
 
   const customAPIs = useAppStore((s) => s.customAPIs);
   const envSources = useAppStore((s) => s.envSources);
@@ -54,13 +68,56 @@ function HomeContent() {
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
   const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
   const [qualityTier, setQualityTier] = useState<QualityTier>('all');
-  const [sortMode, setSortMode] = useState<SearchSortMode>('quality');
+  const [sortMode, setSortMode] = useState<SearchSortMode>('smart');
+  const [mediaFilter, setMediaFilter] = useState<MediaCategory | 'all'>(urlScope);
+  const [vodCategoryFilter, setVodCategoryFilter] = useState<VodSourceCategory | 'all'>('all');
+  const [yearFilter, setYearFilter] = useState<string>('all');
+  const [aiIntent, setAiIntent] = useState<AiSearchIntent | null>(null);
+  const [aiIntentFor, setAiIntentFor] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiExpanded, setAiExpanded] = useState(true);
   const [smartPlaying, setSmartPlaying] = useState(false);
 
   const sourceName = (key: string) =>
     customAPIs.find((a) => a.key === key)?.name ??
     envSources.find((a) => a.key === key)?.name ??
     key;
+
+  useEffect(() => {
+    setMediaFilter(urlScope);
+    setYearFilter('all');
+    setVodCategoryFilter('all');
+  }, [urlScope, urlQuery]);
+
+  const statusQuery = useQuery({
+    queryKey: STATUS_QUERY_KEY,
+    queryFn: () => api.status(),
+    staleTime: 5 * 60_000,
+  });
+
+  const sourceMeta = useMemo(() => {
+    const map = new Map<string, { category: VodSourceCategory; weight: number; healthScore: number }>();
+    for (const source of statusQuery.data?.vodSources ?? []) {
+      map.set(source.key, {
+        category: source.category,
+        weight: source.weight ?? 50,
+        healthScore: source.healthScore ?? 100,
+      });
+    }
+    return map;
+  }, [statusQuery.data]);
+
+  const scopedSourceCategories = useMemo(() => {
+    const categories = new Set<VodSourceCategory>();
+    if (urlScope === 'anime') {
+      categories.add('anime');
+      categories.add('general');
+    }
+    if (urlScope === 'short') categories.add('short');
+    if (urlScope === 'variety' || urlScope === 'documentary') categories.add('variety_doc');
+    for (const category of aiIntent?.sourceCategories ?? []) categories.add(category);
+    return categories.size > 0 ? [...categories] : undefined;
+  }, [urlScope, aiIntent]);
 
   const selectedSources = useMemo(() => {
     const seen = new Set<string>();
@@ -72,8 +129,13 @@ function HomeContent() {
         return true;
       })
       .filter((s) => !isSourceDisabled({ sourceHealth }, s.key))
-      .filter((s) => !isInDisabledSubscription({ subscriptions }, s.key));
-  }, [customAPIs, envSources, selectedKeys, sourceHealth, subscriptions]);
+      .filter((s) => !isInDisabledSubscription({ subscriptions }, s.key))
+      .filter((s) => {
+        if (!scopedSourceCategories) return true;
+        const category = sourceMeta.get(s.key)?.category;
+        return category ? scopedSourceCategories.includes(category) : true;
+      });
+  }, [customAPIs, envSources, selectedKeys, sourceHealth, subscriptions, scopedSourceCategories, sourceMeta]);
 
   const disabledSources = useMemo(
     () => selectedKeys.filter((key) => isSourceDisabled({ sourceHealth }, key)),
@@ -87,12 +149,43 @@ function HomeContent() {
     [selectedKeys, sourceHealth, subscriptions]
   );
 
+  const aiReady = aiMode && aiIntentFor === urlQuery;
+  const effectiveQuery = aiReady && aiIntent?.name ? aiIntent.name : urlQuery;
+
+  useEffect(() => {
+    if (!aiMode || !urlQuery || aiIntentFor === urlQuery) return;
+    let cancelled = false;
+    setAiLoading(true);
+    api
+      .aiSearchIntent(urlQuery)
+      .then((intent) => {
+        if (cancelled) return;
+        setAiIntent(intent);
+        setAiIntentFor(urlQuery);
+        if (intent?.categories.length) setMediaFilter(intent.categories[0]);
+      })
+      .catch(() => {
+        if (!cancelled) setAiIntentFor(urlQuery);
+      })
+      .finally(() => {
+        if (!cancelled) setAiLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [aiMode, urlQuery, aiIntentFor]);
+
   const searchQuery = useQuery({
-    queryKey: ['search', urlQuery, selectedKeys, yellowFilter],
+    queryKey: ['search', effectiveQuery, selectedKeys, yellowFilter, aiReady ? aiIntent?.aliases : undefined],
     queryFn: ({ signal }) => {
       setStreamedOutcomes([]);
-      return api.search(urlQuery.slice(0, 100), selectedSources, yellowFilter, {
+      const aliases =
+        aiReady && aiIntent
+          ? [aiIntent.name, ...aiIntent.aliases].filter((term) => term !== effectiveQuery)
+          : [];
+      return api.search(effectiveQuery.slice(0, 100), selectedSources, yellowFilter, {
         signal,
+        ...(aliases.length > 0 ? { mode: 'ai' as const, aliases } : {}),
         onSource: (outcome) => {
           setStreamedOutcomes((prev) => [...prev, outcome]);
           for (const ev of useAppStore.getState().recordSourceHealth([outcome])) {
@@ -106,7 +199,7 @@ function HomeContent() {
         },
       });
     },
-    enabled: Boolean(urlQuery) && selectedSources.length > 0,
+    enabled: Boolean(effectiveQuery) && selectedSources.length > 0,
     staleTime: 300_000,
   });
 
@@ -120,7 +213,10 @@ function HomeContent() {
       toast('请先在设置中添加并勾选点播源', 'warning');
       return;
     }
-    router.push(`/?s=${encodeURIComponent(query)}`, { scroll: false });
+    const params = new URLSearchParams({ s: query });
+    if (urlScope !== 'all') params.set('scope', urlScope);
+    if (aiMode) params.set('ai', '1');
+    router.push(`/?${params.toString()}`, { scroll: false });
     if (!useAppStore.getState().incognitoMode) addSearchHistory(query).catch(() => {});
   };
 
@@ -138,7 +234,45 @@ function HomeContent() {
     streamedOutcomes
       .filter((o) => !o.ok)
       .map((o) => ({ sourceKey: o.sourceKey, error: o.error || '请求失败', timedOut: o.timedOut }));
-  const groups = useMemo(() => aggregateResults(list), [list]);
+  const itemCategory = useCallback(
+    (item: SearchResultItem): MediaCategory =>
+      normalizeMediaCategory(item.typeName, item.remarks, sourceMeta.get(item.sourceKey)?.category),
+    [sourceMeta]
+  );
+  const itemSourceCategory = useCallback(
+    (item: SearchResultItem): VodSourceCategory | undefined => sourceMeta.get(item.sourceKey)?.category,
+    [sourceMeta]
+  );
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<MediaCategory, number> = {
+      movie: 0, tv: 0, anime: 0, variety: 0, documentary: 0, short: 0,
+    };
+    for (const item of list) counts[itemCategory(item)] += 1;
+    return counts;
+  }, [list, itemCategory]);
+
+  const yearOptions = useMemo(() => {
+    const years = new Set<string>();
+    for (const item of list) {
+      const match = item.year?.match(/(19|20)\d{2}/);
+      if (match) years.add(match[0]);
+    }
+    return [...years].sort((a, b) => b.localeCompare(a)).slice(0, 8);
+  }, [list]);
+
+  const filteredItems = useMemo(
+    () =>
+      list.filter((item) => {
+        if (mediaFilter !== 'all' && itemCategory(item) !== mediaFilter) return false;
+        if (vodCategoryFilter !== 'all' && itemSourceCategory(item) !== vodCategoryFilter) return false;
+        if (yearFilter !== 'all' && !item.year?.includes(yearFilter)) return false;
+        return true;
+      }),
+    [list, mediaFilter, vodCategoryFilter, yearFilter, itemCategory, itemSourceCategory]
+  );
+
+  const groups = useMemo(() => aggregateResults(filteredItems), [filteredItems]);
 
   const sourceLatencies = useMemo(() => {
     const map: Record<string, number> = {};
@@ -159,7 +293,24 @@ function HomeContent() {
       const bPriv = b.hasPrivate ? 0 : 1;
       if (aPriv !== bPriv) return aPriv - bPriv;
 
-      if (sortMode === 'quality') {
+      if (sortMode === 'smart') {
+        const score = (g: AggregatedGroup) => {
+          const best = [...g.items].sort((x, y) => (x.matchRank ?? 9) - (y.matchRank ?? 9))[0];
+          if (!best) return 0;
+          const meta = sourceMeta.get(best.sourceKey);
+          return (
+            (best.isPrivate ? 10_000 : 0) -
+            (best.matchRank ?? 9) * 1000 +
+            (meta?.weight ?? 50) * 2 +
+            (meta?.healthScore ?? 100) +
+            getItemQualityHeight(best, qualityMap) / 100 -
+            (sourceLatencies[best.sourceKey] ?? 9999) / 100
+          );
+        };
+        const aScore = score(a);
+        const bScore = score(b);
+        if (aScore !== bScore) return bScore - aScore;
+      } else if (sortMode === 'quality') {
         const aMax = Math.max(0, ...a.items.map((i) => getItemQualityHeight(i, qualityMap)));
         const bMax = Math.max(0, ...b.items.map((i) => getItemQualityHeight(i, qualityMap)));
         if (aMax !== bMax) return bMax - aMax;
@@ -175,7 +326,7 @@ function HomeContent() {
       return b.items.length - a.items.length;
     });
     return sorted;
-  }, [groups, qualityMap, qualityTier, sortMode, sourceLatencies]);
+  }, [groups, qualityMap, qualityTier, sortMode, sourceLatencies, sourceMeta]);
 
   const [visibleCount, setVisibleCount] = useState(RESULT_PAGE_SIZE);
   const visibleGroups = useMemo(
@@ -292,72 +443,168 @@ function HomeContent() {
               </div>
             </div>
 
-            {/* 画质筛选 + 排序 + 健康状态条 */}
-            {list.length > 0 && (
-              <div className="mb-4 rounded-2xl bg-surface border border-line/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs text-faint mr-1">画质:</span>
-                  {(
-                    [
-                      { id: 'all', label: '全部' },
-                      { id: '4k', label: '4K' },
-                      { id: '1080p', label: '1080P' },
-                      { id: '720p', label: '720P' },
-                    ] as const
-                  ).map((q) => (
-                    <button
-                      key={q.id}
-                      type="button"
-                      onClick={() => {
-                        setQualityTier(q.id);
-                        // 画质筛选依赖已探测结果：仍在探测中时给出轻微提示
-                        if (q.id !== 'all') {
-                          const pending = groups.some(
-                            (g) => g.items.some((i) => !qualityMap[`${i.sourceKey}:${i.vodId}`])
-                          );
-                          if (pending) toast('正在补测剩余源画质，稍候即会显示 4K/1080P 结果', 'info');
-                        }
-                      }}
-                      className={cn(
-                        'px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
-                        qualityTier === q.id
-                          ? 'bg-accent text-on-accent'
-                          : 'bg-chip text-muted hover:text-content'
-                      )}
-                    >
-                      {q.label}
-                    </button>
-                  ))}
+            {aiMode && (aiIntent || aiLoading) && (
+              <div className="mb-4 rounded-2xl bg-surface/85 border border-line/80 backdrop-blur-xl px-4 py-3.5 shadow-[0_10px_36px_rgba(17,19,21,0.05)]">
+                <button
+                  type="button"
+                  onClick={() => setAiExpanded((v) => !v)}
+                  className="w-full flex items-center justify-between gap-3 text-left"
+                >
+                  <span className="flex items-center gap-2 text-sm font-medium text-content">
+                    <Icon name="cpu" className="w-4 h-4 text-accent" />
+                    AI 语义理解与路由
+                  </span>
+                  <Icon
+                    name="chevronDown"
+                    className={cn('w-4 h-4 text-faint transition-transform', aiExpanded && 'rotate-180')}
+                  />
+                </button>
+                {aiExpanded && (
+                  <div className="mt-3 text-xs text-muted leading-relaxed space-y-1.5">
+                    {aiLoading ? (
+                      <p>正在解析搜索意图并路由播放源…</p>
+                    ) : aiIntent ? (
+                      <>
+                        <p>
+                          识别片名 <strong className="text-content">{aiIntent.name}</strong>
+                          {aiIntent.aliases.length > 0 && ` · 扩展别名：${aiIntent.aliases.join(' / ')}`}
+                        </p>
+                        <p>
+                          推荐分类 {aiIntent.categories.map((c) => MEDIA_CATEGORY_LABELS[c]).join(' / ') || '不限'}
+                          {aiIntent.sourceCategories.length > 0 &&
+                            ` · 目标源组：${aiIntent.sourceCategories.map((c) => VOD_SOURCE_CATEGORY_LABELS[c]).join(' / ')}`}
+                        </p>
+                        <p className="text-faint">已并发检索多别名并按相关度、私有库、源权重健康分与画质聚合去重。</p>
+                      </>
+                    ) : (
+                      <p>AI 未返回可用结构，已使用原始关键词搜索。</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
-                  <span className="hidden sm:inline-block h-3.5 w-px bg-line mx-1.5" aria-hidden />
-                  <span className="text-xs text-faint mr-1">排序:</span>
-                  {(
-                    [
-                      { id: 'quality', label: '画质优先' },
-                      { id: 'speed', label: '速度最快' },
-                      { id: 'latest', label: '更新最新' },
-                    ] as const
-                  ).map((s) => (
+            {/* 双层精细筛选：内容分类 + 源类型 / 年份 / 画质 / 排序 */}
+            {list.length > 0 && (
+              <div className="mb-4 space-y-2.5">
+                <div className="rounded-2xl bg-surface border border-line/80 px-3.5 py-2.5 flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-faint mr-1">内容类型:</span>
+                  <button
+                    type="button"
+                    onClick={() => setMediaFilter('all')}
+                    className={cn(
+                      'px-2.5 py-1 rounded-full text-xs font-medium transition-colors tabular-nums',
+                      mediaFilter === 'all' ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content'
+                    )}
+                  >
+                    全部 {list.length}
+                  </button>
+                  {MEDIA_CATEGORIES.map((category) => (
                     <button
-                      key={s.id}
+                      key={category}
                       type="button"
-                      onClick={() => setSortMode(s.id)}
+                      onClick={() => setMediaFilter(category)}
                       className={cn(
-                        'px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
-                        sortMode === s.id
-                          ? 'bg-accent text-on-accent'
-                          : 'bg-chip text-muted hover:text-content'
+                        'px-2.5 py-1 rounded-full text-xs font-medium transition-colors tabular-nums',
+                        mediaFilter === category ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content'
                       )}
                     >
-                      {s.label}
+                      {MEDIA_CATEGORY_LABELS[category]} {categoryCounts[category]}
                     </button>
                   ))}
                 </div>
 
-                <span className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full bg-success/10 text-success tabular-nums">
-                  <span className="w-1.5 h-1.5 rounded-full bg-success" />
-                  {Math.max(0, selectedSources.length - failures.length)}/{selectedSources.length} 源健康在线
-                </span>
+                <div className="rounded-2xl bg-surface border border-line/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-faint mr-1">来源:</span>
+                    <button
+                      type="button"
+                      onClick={() => setVodCategoryFilter('all')}
+                      className={cn(
+                        'px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
+                        vodCategoryFilter === 'all' ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content'
+                      )}
+                    >
+                      全部源
+                    </button>
+                    {VOD_SOURCE_CATEGORIES.map((category) => (
+                      <button
+                        key={category}
+                        type="button"
+                        onClick={() => setVodCategoryFilter(category)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
+                          vodCategoryFilter === category ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content'
+                        )}
+                      >
+                        {VOD_SOURCE_CATEGORY_LABELS[category]}
+                      </button>
+                    ))}
+
+                    <span className="hidden sm:inline-block h-3.5 w-px bg-line mx-1.5" aria-hidden />
+                    <select
+                      aria-label="年份筛选"
+                      value={yearFilter}
+                      onChange={(e) => setYearFilter(e.target.value)}
+                      className="h-7 rounded-full bg-chip px-2.5 text-xs text-muted focus:outline-none"
+                    >
+                      <option value="all">全部年份</option>
+                      {yearOptions.map((year) => (
+                        <option key={year} value={year}>{year}</option>
+                      ))}
+                    </select>
+
+                    <span className="hidden sm:inline-block h-3.5 w-px bg-line mx-1.5" aria-hidden />
+                    <span className="text-xs text-faint mr-1">画质:</span>
+                    {(
+                      [
+                        { id: 'all', label: '全部' },
+                        { id: '4k', label: '4K' },
+                        { id: '1080p', label: '1080P' },
+                        { id: '720p', label: '720P' },
+                      ] as const
+                    ).map((q) => (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => {
+                          setQualityTier(q.id);
+                          if (q.id !== 'all') {
+                            const pending = groups.some(
+                              (g) => g.items.some((i) => !qualityMap[`${i.sourceKey}:${i.vodId}`])
+                            );
+                            if (pending) toast('正在补测剩余源画质，稍候即会显示 4K/1080P 结果', 'info');
+                          }
+                        }}
+                        className={cn(
+                          'px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
+                          qualityTier === q.id ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content'
+                        )}
+                      >
+                        {q.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs text-faint">排序:</span>
+                    <select
+                      aria-label="排序方式"
+                      value={sortMode}
+                      onChange={(e) => setSortMode(e.target.value as SearchSortMode)}
+                      className="h-7 rounded-full bg-chip px-2.5 text-xs text-muted focus:outline-none"
+                    >
+                      <option value="smart">智能推荐</option>
+                      <option value="quality">画质优先</option>
+                      <option value="speed">测速最快</option>
+                      <option value="latest">最新更新</option>
+                    </select>
+                    <span className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full bg-success/10 text-success tabular-nums">
+                      <span className="w-1.5 h-1.5 rounded-full bg-success" />
+                      {Math.max(0, selectedSources.length - failures.length)}/{selectedSources.length} 源健康在线
+                    </span>
+                  </div>
+                </div>
               </div>
             )}
 
