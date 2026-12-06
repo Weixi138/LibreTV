@@ -23,6 +23,10 @@ import {
   type DanmakuSettings,
 } from '@/lib/danmaku';
 import {
+  DEFAULT_PLAYER_CUSTOM_SETTINGS,
+  type PlayerCustomSettings,
+} from '@/lib/store';
+import {
   DEFAULT_SUBTITLE_SETTINGS,
   findActiveCues,
   getCueDisplayLines,
@@ -183,6 +187,8 @@ interface PlayerShellProps {
    * 需关闭亮度/音量手势避免同一次滑动被两套逻辑同时消费。
    */
   enableGestures?: boolean;
+  /** 自定义播放器 2.0 偏好 */
+  customSettings?: PlayerCustomSettings;
 }
 
 export function PlayerShell({
@@ -230,6 +236,7 @@ export function PlayerShell({
   onSeek,
   onPlaybackStateChange,
   enableGestures = true,
+  customSettings = DEFAULT_PLAYER_CUSTOM_SETTINGS,
 }: PlayerShellProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -257,6 +264,7 @@ export function PlayerShell({
     subtitleCues, subtitleSettings, onToggleSubtitle, onLoadSubtitleFile,
     playbackRate, onPlaybackRateChange, nightDrc, audioOnlyMode, abLoop,
     onPrefetchSeconds, onStallSwitchSource, onSeek, onPlaybackStateChange,
+    customSettings,
   });
   propsRef.current = {
     url, title, adFilter, autoplayNext, skipMark, autoSkipSegments, volumeBoost, miniProgressBar,
@@ -268,6 +276,7 @@ export function PlayerShell({
     subtitleCues, subtitleSettings, onToggleSubtitle, onLoadSubtitleFile,
     playbackRate, onPlaybackRateChange, nightDrc, audioOnlyMode, abLoop,
     onPrefetchSeconds, onStallSwitchSource, onSeek, onPlaybackStateChange,
+    customSettings,
   };
 
   /** 上报实测画质：多次上报取大值由调用方决定，这里只管把拿到的高度传出去 */
@@ -325,17 +334,41 @@ export function PlayerShell({
     hintTimerRef.current = setTimeout(() => setHint(''), 2500);
   };
 
-  // 片段缓存开启时调大 hls.js 自身缓冲，缓冲之外的空窗由预取器补齐
+  // 片段缓存开启时调大 hls.js 自身缓冲，缓冲之外的空窗由预取器补齐；同时按 bufferProfile 动态调优
   const buildHlsConfig = (): Partial<HlsConfig> => {
     const p = propsRef.current;
     const cacheSettings = loadCacheSettings();
     const cacheEnabled = cacheSettings.enabled && !!p.episodeKey;
+    const profile = p.customSettings?.bufferProfile ?? 'balanced';
+    const profileCfg =
+      profile === 'fast'
+        ? {
+            backBufferLength: 30,
+            maxBufferLength: 15,
+            maxMaxBufferLength: 45,
+            lowLatencyMode: true,
+            fragLoadingTimeOut: 12000,
+          }
+        : profile === 'stable'
+          ? {
+              backBufferLength: 120,
+              maxBufferLength: cacheEnabled ? 180 : 60,
+              maxMaxBufferLength: cacheEnabled ? 600 : 120,
+              lowLatencyMode: false,
+              fragLoadingTimeOut: 30000,
+            }
+          : {
+              backBufferLength: 90,
+              maxBufferLength: cacheEnabled ? 120 : 30,
+              maxMaxBufferLength: cacheEnabled ? 600 : 60,
+              lowLatencyMode: false,
+              fragLoadingTimeOut: 20000,
+            };
+
     return {
       debug: false,
       enableWorker: true,
-      backBufferLength: 90,
-      maxBufferLength: cacheEnabled ? 120 : 30,
-      maxMaxBufferLength: cacheEnabled ? 600 : 60,
+      ...profileCfg,
       maxBufferSize: (cacheEnabled ? 90 : 30) * 1000 * 1000,
       maxBufferHole: 0.5,
       fragLoadingMaxRetry: 6,
@@ -1101,9 +1134,14 @@ export function PlayerShell({
       ensurePrefetch(currentMediaUrlRef.current, art.currentTime, 0);
     });
     art.on('video:waiting', () => {
-      // 卡顿：预取临时让出带宽给播放，并启动 5s 断流自动热换源检测
+      // 卡顿：预取临时让出带宽给播放，并在开启自动换源时启动 5s 断流热换源检测
       getVideoPrefetcher().setThrottled(true);
-      if (!stallTimerRef.current && !stallTriggeredRef.current && playbackStartedRef.current) {
+      if (
+        propsRef.current.customSettings?.autoSwitchOnStall !== false &&
+        !stallTimerRef.current &&
+        !stallTriggeredRef.current &&
+        playbackStartedRef.current
+      ) {
         stallTimerRef.current = setTimeout(() => {
           stallTimerRef.current = null;
           if (!artRef.current?.video?.paused && !endedRef.current && !stallTriggeredRef.current) {
@@ -1151,9 +1189,10 @@ export function PlayerShell({
             rightHoldTimer = setTimeout(() => {
               rightHoldTimer = null;
               if (current.video && !current.video.paused) {
+                const holdRate = propsRef.current.customSettings?.longPressRate ?? 3;
                 rightHoldActive = true;
-                current.video.playbackRate = 3.0;
-                showHint('3.0x 倍速中');
+                current.video.playbackRate = holdRate;
+                showHint(`${holdRate}x 倍速中`);
               }
             }, 350);
           }
@@ -1284,9 +1323,10 @@ export function PlayerShell({
       originalRate = art.video.playbackRate;
       longPressTimer = setTimeout(() => {
         if (art.video?.paused) return;
-        art.video.playbackRate = 3.0;
+        const holdRate = propsRef.current.customSettings?.longPressRate ?? 3;
+        art.video.playbackRate = holdRate;
         isLongPress = true;
-        showHint('3 倍速');
+        showHint(`${holdRate} 倍速`);
       }, 500);
     };
     const onTouchEnd = () => {
@@ -1303,11 +1343,20 @@ export function PlayerShell({
     // ArtPlayer 的 contextmenu 组件只在桌面端初始化（移动端构造函数里跳过 init），
     // 长按倍速因而会连带呼出系统原生菜单/气泡。播放器表面没有可用的原生菜单，统一抑制
     const onContextMenu = (e: Event) => e.preventDefault();
+    const onDblClick = (e: MouseEvent) => {
+      if (propsRef.current.customSettings?.doubleClickAction !== 'playpause') return;
+      if ((e.target as HTMLElement).closest?.('.art-controls, .art-settings')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      art.toggle();
+      showHint(art.video?.paused ? '已暂停' : '继续播放');
+    };
     el?.addEventListener('touchstart', onTouchStart, { passive: false });
     el?.addEventListener('touchend', onTouchEnd);
     el?.addEventListener('touchcancel', onTouchEnd);
     el?.addEventListener('touchmove', onTouchMove, { passive: false });
     el?.addEventListener('contextmenu', onContextMenu);
+    el?.addEventListener('dblclick', onDblClick, true);
 
     // 卸载与页面隐藏时保存进度
     const saveOnHide = () => {
@@ -1339,6 +1388,7 @@ export function PlayerShell({
       el?.removeEventListener('touchcancel', onTouchEnd);
       el?.removeEventListener('touchmove', onTouchMove);
       el?.removeEventListener('contextmenu', onContextMenu);
+      el?.removeEventListener('dblclick', onDblClick, true);
       art.video?.removeEventListener('resize', reportVideoHeight);
       el?.removeEventListener('mousemove', showControlsOnPointerMove);
       el?.removeEventListener('mouseleave', hideControlsOnMouseLeave);
@@ -1378,6 +1428,33 @@ export function PlayerShell({
       video.playbackRate = playbackRate;
     }
   }, [playbackRate]);
+
+  // 自定义播放器 2.0：实时同步画面比例与色彩滤镜（不重建播放器实例）
+  useEffect(() => {
+    const art = artRef.current;
+    const video = art?.video as HTMLVideoElement | undefined;
+    if (!art || !video) return;
+
+    const f = customSettings.videoFilter;
+    const parts = [
+      `brightness(${f.brightness})`,
+      `contrast(${f.contrast})`,
+      `saturate(${f.saturate})`,
+    ];
+    if (f.warmEyeCare) parts.push('sepia(0.18)', 'hue-rotate(-6deg)');
+    video.style.filter = parts.join(' ');
+
+    if (customSettings.aspectRatio === 'cover') {
+      art.aspectRatio = 'default';
+      video.style.objectFit = 'cover';
+    } else if (customSettings.aspectRatio === '16:9' || customSettings.aspectRatio === '4:3') {
+      art.aspectRatio = customSettings.aspectRatio;
+      video.style.objectFit = 'contain';
+    } else {
+      art.aspectRatio = 'default';
+      video.style.objectFit = 'contain';
+    }
+  }, [customSettings.aspectRatio, customSettings.videoFilter]);
 
   // —— 底栏弹幕开关按钮状态同步 ——
   useEffect(() => {
@@ -1457,7 +1534,7 @@ export function PlayerShell({
 
   return (
     <div
-      className="relative w-full h-full"
+      className={`relative w-full h-full libretv-player-theme-${customSettings.theme}`}
       {...gestures.handlers}
       onDragOver={(e) => {
         if (e.dataTransfer?.types?.includes('Files')) {
@@ -1576,10 +1653,36 @@ export function PlayerShell({
         </div>
       )}
       {hint && !undoSkip && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 rounded-full bg-black/70 px-3 py-1.5 text-sm text-white animate-fade-in pointer-events-none">
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 rounded-full bg-black/75 backdrop-blur-md border border-white/15 shadow-lg px-3.5 py-1.5 text-xs font-medium text-white animate-fade-in pointer-events-none">
           <span>{hint}</span>
         </div>
       )}
+      <style>{`
+        .libretv-player-theme-glass-light .art-bottom {
+          background: rgba(248, 249, 251, 0.82) !important;
+          backdrop-filter: blur(16px);
+          color: #111315 !important;
+          border-top: 1px solid rgba(17, 19, 21, 0.08);
+        }
+        .libretv-player-theme-glass-light .art-bottom .art-control,
+        .libretv-player-theme-glass-light .art-bottom .art-control svg {
+          color: #111315 !important;
+        }
+        .libretv-player-theme-glass-light .art-progress-played {
+          background-color: #D97706 !important;
+        }
+        .libretv-player-theme-cinema-dark .art-bottom {
+          background: rgba(17, 19, 21, 0.86) !important;
+          backdrop-filter: blur(14px);
+          border-top: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .libretv-player-theme-cinema-dark .art-progress-played {
+          background-color: #EAB308 !important;
+        }
+        .libretv-player-theme-minimal .art-bottom {
+          background: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent) !important;
+        }
+      `}</style>
       {undoSkip && (
         <div className="absolute bottom-16 left-4 z-10 flex items-center gap-2 rounded-full bg-black/75 backdrop-blur-md border border-white/10 px-3.5 py-1.5 text-xs text-white shadow-lg animate-fade-in">
           <span className="pointer-events-none">

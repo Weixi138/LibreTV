@@ -463,11 +463,19 @@ function createDefaultStore(): ServerStoreData {
     danmakuConfig: {
       providers: [
         {
+          id: 'zxz-danmuku-public',
+          name: '公共弹幕库 (danmu.zxz.ee)',
+          type: 'zxz-danmuku',
+          url: 'https://danmu.zxz.ee/',
+          priority: 10,
+          enabled: true,
+        },
+        {
           id: 'dandan-compat',
           name: '自建弹弹play 兼容源（danmu_api）',
           type: 'dandan-compat',
           url: '',
-          priority: 10,
+          priority: 20,
           enabled: true,
         },
       ],
@@ -501,7 +509,9 @@ let cachedStore: ServerStoreData | null = null;
 /** 旧配置兼容：补齐 type / priority / enabled 等新字段，丢弃空壳占位源 */
 function normalizeDanmakuProvider(raw: DanmakuProvider, index: number): DanmakuProvider {
   const type: DanmakuProviderType =
-    raw.type === 'direct-template' || raw.type === 'xml-url' ? raw.type : 'dandan-compat';
+    raw.type === 'direct-template' || raw.type === 'xml-url' || raw.type === 'zxz-danmuku'
+      ? raw.type
+      : 'dandan-compat';
   return {
     id: raw.id?.trim() || `dm_${index}`,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `弹幕源 ${index + 1}`,

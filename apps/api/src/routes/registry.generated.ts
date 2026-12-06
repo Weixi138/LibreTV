@@ -45,6 +45,7 @@ export const routeEntries: RouteEntry[] = [
   { path: '/api/live/epg', load: () => import('./live/epg/route') },
   { path: '/api/ai/chat', load: () => import('./ai/chat/route') },
   { path: '/api/ai/test', load: () => import('./ai/test/route') },
+  { path: '/api/danmaku/send', load: () => import('./danmaku/send/route') },
   { path: '/api/danmaku', load: () => import('./danmaku/route') },
   { path: '/api/publish', load: () => import('./publish/route') },
   { path: '/api/quality', load: () => import('./quality/route') },

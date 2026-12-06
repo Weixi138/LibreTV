@@ -15,7 +15,7 @@ import { bumpDanmakuCacheEpoch, danmakuProviderTypeLabel } from '@/lib/danmaku';
 
 export const runtime = 'nodejs';
 
-const VALID_TYPES = new Set<DanmakuProviderType>(['dandan-compat', 'direct-template', 'xml-url']);
+const VALID_TYPES = new Set<DanmakuProviderType>(['zxz-danmuku', 'dandan-compat', 'direct-template', 'xml-url']);
 
 function sanitizeProvider(
   raw: Partial<DanmakuProvider>,

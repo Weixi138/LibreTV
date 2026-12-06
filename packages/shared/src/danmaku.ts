@@ -11,12 +11,17 @@ import type { DanmakuProvider } from './types';
 
 export type DanmakuMode = 'scroll' | 'top' | 'bottom';
 
+export type DanmakuStrokeStyle = 'none' | 'thin' | 'shadow';
+export type DanmakuDensity = 'low' | 'normal' | 'high';
+
 export interface DanmakuItem {
   time: number;
   text: string;
   color: string;
   mode: DanmakuMode;
   source?: string;
+  /** 本地新发弹幕标记：用于播放层展示精致白框高亮预览 */
+  isSelf?: boolean;
 }
 
 export interface DanmakuSettings {
@@ -28,7 +33,14 @@ export interface DanmakuSettings {
   blockTop: boolean;
   blockBottom: boolean;
   blockColor: boolean;
+  blockScroll: boolean;
+  strokeStyle: DanmakuStrokeStyle;
+  fontWeight: 400 | 500 | 700;
+  antiOverlap: boolean;
+  timeOffsetSec: number; // -10 ~ +10, step 0.5
+  maxDensity: DanmakuDensity;
   blockedWords: string[];
+  blockedRegexes: string[];
 }
 
 export const DEFAULT_DANMAKU_SETTINGS: DanmakuSettings = {
@@ -40,7 +52,14 @@ export const DEFAULT_DANMAKU_SETTINGS: DanmakuSettings = {
   blockTop: false,
   blockBottom: false,
   blockColor: false,
+  blockScroll: false,
+  strokeStyle: 'thin',
+  fontWeight: 500,
+  antiOverlap: true,
+  timeOffsetSec: 0,
+  maxDensity: 'normal',
   blockedWords: [],
+  blockedRegexes: [],
 };
 
 export interface DanmakuSearchEpisode {
@@ -67,6 +86,12 @@ export function intColorToHex(colorInt: number | string | undefined): string {
   if (typeof colorInt === 'string') {
     const trimmed = colorInt.trim();
     if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toUpperCase();
+    if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+      const r = trimmed[1];
+      const g = trimmed[2];
+      const b = trimmed[3];
+      return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+    }
     const parsed = Number(trimmed);
     if (!Number.isFinite(parsed)) return '#FFFFFF';
     colorInt = parsed;
@@ -172,7 +197,11 @@ export function parseCustomDanmakuPayload(rawTextOrJson: string | unknown, sourc
       if (!text || !Number.isFinite(time) || time < 0) continue;
       const rawMode = row[1];
       const mode: DanmakuMode =
-        rawMode === 1 || rawMode === 'top' ? 'top' : rawMode === 2 || rawMode === 'bottom' ? 'bottom' : 'scroll';
+        rawMode === 1 || rawMode === 5 || rawMode === 'top'
+          ? 'top'
+          : rawMode === 2 || rawMode === 4 || rawMode === 'bottom'
+            ? 'bottom'
+            : 'scroll';
       out.push({
         time,
         text,
@@ -230,14 +259,28 @@ export function dedupeDanmaku(items: DanmakuItem[], blockedWords: string[] = [])
 /** 按播放器当前弹幕设置过滤单条弹幕 */
 export function filterDanmakuBySettings(items: DanmakuItem[], settings: DanmakuSettings): DanmakuItem[] {
   if (!settings.enabled) return [];
-  const blocked = settings.blockedWords.map((w) => w.trim().toLowerCase()).filter(Boolean);
+  const blocked = (settings.blockedWords ?? []).map((w) => w.trim().toLowerCase()).filter(Boolean);
+  const compiledRegexes: RegExp[] = [];
+  for (const pattern of settings.blockedRegexes ?? []) {
+    const trimmed = pattern.trim();
+    if (!trimmed) continue;
+    try {
+      compiledRegexes.push(new RegExp(trimmed, 'i'));
+    } catch {
+      // 忽略无效正则表达式，避免影响正常播放
+    }
+  }
   return items.filter((item) => {
+    if (settings.blockScroll && item.mode === 'scroll') return false;
     if (settings.blockTop && item.mode === 'top') return false;
     if (settings.blockBottom && item.mode === 'bottom') return false;
     if (settings.blockColor && item.color.toUpperCase() !== '#FFFFFF') return false;
     if (blocked.length > 0) {
       const lowered = item.text.toLowerCase();
       if (blocked.some((w) => lowered.includes(w))) return false;
+    }
+    if (compiledRegexes.length > 0 && compiledRegexes.some((re) => re.test(item.text))) {
+      return false;
     }
     return true;
   });
@@ -409,6 +452,7 @@ export function normalizeDandanSearchResponse(raw: unknown): DandanSearchAnimeRa
 
 /** 弹幕源按其协议生成显示标签 */
 export function danmakuProviderTypeLabel(type: DanmakuProvider['type']): string {
+  if (type === 'zxz-danmuku') return 'zxz 公共弹幕库';
   if (type === 'direct-template') return 'URL 模板';
   if (type === 'xml-url') return 'B站 XML';
   return '弹弹play 兼容';

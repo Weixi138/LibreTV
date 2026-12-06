@@ -10,9 +10,16 @@ import { isEpisodeSpoilerProtected } from '@/lib/series-link';
 import type { DanmakuDiagnostic, DanmakuSearchAnime, DanmakuSettings } from '@/lib/danmaku';
 import type { SubtitleCue, SubtitleLangMode, SubtitleSettings } from '@/lib/subtitle';
 import type { SkipMark } from '@/lib/skip-marks';
+import {
+  DEFAULT_PLAYER_CUSTOM_SETTINGS,
+  type PlayerAspectRatio,
+  type PlayerBufferProfile,
+  type PlayerCustomSettings,
+  type PlayerCustomTheme,
+} from '@/lib/store';
 import { showLiveActivity, updateLiveActivity, dismissLiveActivity } from '@/lib/live-activity';
 
-export type WatchSidebarTab = 'episodes' | 'danmaku' | 'ai';
+export type WatchSidebarTab = 'episodes' | 'danmaku' | 'player' | 'ai';
 
 interface ChatItem {
   role: 'user' | 'assistant';
@@ -61,6 +68,9 @@ interface WatchSidebarTabsProps {
   onOpenSkipPanel: () => void;
   playbackRate: number;
   onPlaybackRateChange: (rate: number) => void;
+  // 自定义播放器 2.0
+  playerCustomSettings: PlayerCustomSettings;
+  onUpdatePlayerCustom: (patch: Partial<PlayerCustomSettings>) => void;
   // AI 伴看助手
   videoDesc?: string;
   videoYear?: string;
@@ -107,6 +117,8 @@ export function WatchSidebarTabs({
   onOpenSkipPanel,
   playbackRate,
   onPlaybackRateChange,
+  playerCustomSettings,
+  onUpdatePlayerCustom,
   videoYear,
   videoType,
 }: WatchSidebarTabsProps) {
@@ -120,6 +132,7 @@ export function WatchSidebarTabs({
   const [searchResults, setSearchResults] = useState<DanmakuSearchAnime[]>([]);
   const [searchingDanmaku, setSearchingDanmaku] = useState(false);
   const [blockedWordInput, setBlockedWordInput] = useState('');
+  const [blockedRegexInput, setBlockedRegexInput] = useState('');
 
   // —— 本地字幕文件选择器 ——
   const subInputRef = useRef<HTMLInputElement>(null);
@@ -258,13 +271,14 @@ export function WatchSidebarTabs({
 
   return (
     <aside className="bg-surface-raised border border-line/80 rounded-2xl p-3.5 h-fit flex flex-col">
-      {/* 顶部三栏 Tab */}
+      {/* 顶部四栏 Tab */}
       <div className="flex items-center border-b border-line/80 mb-3">
         {(
           [
             { key: 'episodes', label: '选集' },
-            { key: 'danmaku', label: '弹幕与字幕' },
-            { key: 'ai', label: '跳过与AI' },
+            { key: 'danmaku', label: '弹幕设置' },
+            { key: 'player', label: '播放器' },
+            { key: 'ai', label: 'AI伴看' },
           ] as { key: WatchSidebarTab; label: string }[]
         ).map((tab) => {
           const active = activeTab === tab.key;
@@ -441,12 +455,16 @@ export function WatchSidebarTabs({
                   : '暂未匹配到弹幕，可手动搜剧集 ID'}
             </p>
             {danmakuDiagnostics.length > 0 && (
-              <div className="rounded-lg bg-chip/60 px-2 py-1.5 space-y-0.5">
+              <div className="rounded-xl bg-chip/60 px-2.5 py-2 space-y-1">
                 {danmakuDiagnostics.map((d, i) => (
-                  <p key={`${d.providerName}-${i}`} className="text-[10px] text-faint truncate">
-                    <span className={cn('inline-block w-1 h-1 rounded-full mr-1', d.ok ? 'bg-emerald-500' : 'bg-danger')} />
-                    {d.providerName}
-                    {d.ok ? ` ${d.count} 条` : ` ${d.error || '失败'}`}
+                  <p key={`${d.providerName}-${i}`} className="text-[11px] text-muted flex items-center justify-between gap-2 tabular-nums">
+                    <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                      <span className={cn('inline-block w-1.5 h-1.5 rounded-full shrink-0', d.ok ? 'bg-emerald-500' : 'bg-danger')} />
+                      <span className="truncate text-content">{d.providerName}</span>
+                    </span>
+                    <span className="shrink-0 text-[10px] text-faint">
+                      {d.ok ? `已连通 · ${d.count.toLocaleString()} 条` : d.error || '未连通'}
+                    </span>
                   </p>
                 ))}
               </div>
@@ -530,13 +548,153 @@ export function WatchSidebarTabs({
                 </div>
               </div>
 
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted shrink-0">描边/阴影</span>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { v: 'none', label: '无' },
+                      { v: 'thin', label: '细描边' },
+                      { v: 'shadow', label: '立体阴影' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() => onUpdateDanmaku({ strokeStyle: opt.v })}
+                      className={cn(
+                        'px-2 py-0.5 rounded-full text-[10px]',
+                        (danmakuSettings.strokeStyle ?? 'thin') === opt.v
+                          ? 'bg-accent text-on-accent'
+                          : 'bg-chip text-muted hover:text-content'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted shrink-0">字重</span>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { v: 400, label: '细' },
+                      { v: 500, label: '中' },
+                      { v: 700, label: '粗' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() => onUpdateDanmaku({ fontWeight: opt.v })}
+                      className={cn(
+                        'px-2.5 py-0.5 rounded-full text-[10px]',
+                        (danmakuSettings.fontWeight ?? 500) === opt.v
+                          ? 'bg-accent text-on-accent'
+                          : 'bg-chip text-muted hover:text-content'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted shrink-0">最大密度</span>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { v: 'low', label: '稀疏' },
+                      { v: 'normal', label: '标准' },
+                      { v: 'high', label: '密集' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.v}
+                      type="button"
+                      onClick={() => onUpdateDanmaku({ maxDensity: opt.v })}
+                      className={cn(
+                        'px-2 py-0.5 rounded-full text-[10px]',
+                        (danmakuSettings.maxDensity ?? 'normal') === opt.v
+                          ? 'bg-accent text-on-accent'
+                          : 'bg-chip text-muted hover:text-content'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted shrink-0">防重叠</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={danmakuSettings.antiOverlap ?? true}
+                  onClick={() => onUpdateDanmaku({ antiOverlap: !(danmakuSettings.antiOverlap ?? true) })}
+                  className={cn(
+                    'w-8 h-4.5 rounded-full transition-colors relative',
+                    (danmakuSettings.antiOverlap ?? true) ? 'bg-rating' : 'bg-chip border border-line'
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'block w-3 h-3 rounded-full bg-white shadow transition-transform absolute top-0.5',
+                      (danmakuSettings.antiOverlap ?? true) ? 'translate-x-4 left-0.5' : 'left-0.5'
+                    )}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted shrink-0">时间偏移</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateDanmaku({
+                        timeOffsetSec: Math.max(-10, Math.round(((danmakuSettings.timeOffsetSec ?? 0) - 0.5) * 10) / 10),
+                      })
+                    }
+                    className="px-2 py-0.5 rounded-full bg-chip text-muted hover:text-content text-[10px] tabular-nums"
+                  >
+                    -0.5s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateDanmaku({ timeOffsetSec: 0 })}
+                    className="px-2 py-0.5 rounded-full bg-chip text-content text-[10px] tabular-nums min-w-[44px] text-center"
+                    title="点击归零"
+                  >
+                    {(danmakuSettings.timeOffsetSec ?? 0) >= 0 ? '+' : ''}
+                    {(danmakuSettings.timeOffsetSec ?? 0).toFixed(1)}s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateDanmaku({
+                        timeOffsetSec: Math.min(10, Math.round(((danmakuSettings.timeOffsetSec ?? 0) + 0.5) * 10) / 10),
+                      })
+                    }
+                    className="px-2 py-0.5 rounded-full bg-chip text-muted hover:text-content text-[10px] tabular-nums"
+                  >
+                    +0.5s
+                  </button>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 {[
+                  { key: 'blockScroll' as const, label: '屏蔽滚动' },
                   { key: 'blockTop' as const, label: '屏蔽顶部' },
                   { key: 'blockBottom' as const, label: '屏蔽底部' },
                   { key: 'blockColor' as const, label: '只看纯白' },
                 ].map((item) => {
-                  const active = danmakuSettings[item.key];
+                  const active = Boolean(danmakuSettings[item.key]);
                   return (
                     <button
                       key={item.key}
@@ -565,14 +723,14 @@ export function WatchSidebarTabs({
                       e.preventDefault();
                       const word = blockedWordInput.trim();
                       onUpdateDanmaku({
-                        blockedWords: Array.from(new Set([...danmakuSettings.blockedWords, word])),
+                        blockedWords: Array.from(new Set([...(danmakuSettings.blockedWords ?? []), word])),
                       });
                       setBlockedWordInput('');
                     }
                   }}
                 />
               </div>
-              {danmakuSettings.blockedWords.length > 0 && (
+              {(danmakuSettings.blockedWords ?? []).length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {danmakuSettings.blockedWords.map((w) => (
                     <button
@@ -587,6 +745,45 @@ export function WatchSidebarTabs({
                       title="点击移除"
                     >
                       {w} ×
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* 正则屏蔽规则 */}
+              <div className="flex items-center gap-1.5">
+                <input
+                  className="input flex-1 text-[11px] h-7 px-2.5 font-mono"
+                  placeholder="添加正则屏蔽（如 ^打卡|剧透.*），回车确认"
+                  value={blockedRegexInput}
+                  onChange={(e) => setBlockedRegexInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && blockedRegexInput.trim()) {
+                      e.preventDefault();
+                      const pattern = blockedRegexInput.trim();
+                      onUpdateDanmaku({
+                        blockedRegexes: Array.from(new Set([...(danmakuSettings.blockedRegexes ?? []), pattern])),
+                      });
+                      setBlockedRegexInput('');
+                    }
+                  }}
+                />
+              </div>
+              {(danmakuSettings.blockedRegexes ?? []).length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {(danmakuSettings.blockedRegexes ?? []).map((re) => (
+                    <button
+                      key={re}
+                      type="button"
+                      onClick={() =>
+                        onUpdateDanmaku({
+                          blockedRegexes: (danmakuSettings.blockedRegexes ?? []).filter((x) => x !== re),
+                        })
+                      }
+                      className="px-2 py-0.5 rounded-full bg-chip text-[10px] font-mono text-muted hover:text-content"
+                      title="点击移除正则"
+                    >
+                      /{re}/ ×
                     </button>
                   ))}
                 </div>
@@ -775,7 +972,282 @@ export function WatchSidebarTabs({
         </div>
       )}
 
-      {/* Tab 3: 智能跳过、倍速与 AI 伴看助手 */}
+      {/* Tab 3: 自定义播放器 2.0 */}
+      {activeTab === 'player' && (
+        <div className="space-y-4 max-h-[68vh] overflow-y-auto scrollbar-thin pr-1 text-[11px]">
+          {/* 播放器主题皮肤 */}
+          <div className="space-y-2">
+            <span className="text-xs font-semibold text-content">播放器主题</span>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  {
+                    key: 'glass-light',
+                    label: '极简磨砂白',
+                    previewClass: 'bg-gradient-to-br from-[#F8F9FB] to-[#E5E7EB] border-line',
+                    barClass: 'bg-white/85',
+                  },
+                  {
+                    key: 'cinema-dark',
+                    label: '暗夜影院',
+                    previewClass: 'bg-gradient-to-br from-[#1A1D24] to-[#0B0C0F] border-zinc-700',
+                    barClass: 'bg-zinc-900/90',
+                  },
+                  {
+                    key: 'minimal',
+                    label: '纯净沉浸',
+                    previewClass: 'bg-gradient-to-br from-[#141518] to-[#262930] border-zinc-700',
+                    barClass: 'bg-white/30',
+                  },
+                ] as Array<{
+                  key: PlayerCustomTheme;
+                  label: string;
+                  previewClass: string;
+                  barClass: string;
+                }>
+              ).map((item) => {
+                const active = playerCustomSettings.theme === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => onUpdatePlayerCustom({ theme: item.key })}
+                    className={cn(
+                      'rounded-xl p-1.5 border text-center transition-all',
+                      active ? 'border-rating ring-1 ring-rating/50 bg-chip/50' : 'border-line/70 hover:bg-hover'
+                    )}
+                  >
+                    <div className={cn('h-10 rounded-lg border relative overflow-hidden mb-1.5', item.previewClass)}>
+                      <div className={cn('absolute inset-x-1.5 bottom-1.5 h-2 rounded-full', item.barClass)} />
+                    </div>
+                    <span className={cn('text-[10px]', active ? 'text-content font-semibold' : 'text-muted')}>
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 画面比例 */}
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-line/60">
+            <span className="text-muted shrink-0">画面比例</span>
+            <div className="flex items-center gap-1">
+              {(
+                [
+                  { key: 'auto', label: '自适应' },
+                  { key: '16:9', label: '16:9' },
+                  { key: '4:3', label: '4:3' },
+                  { key: 'cover', label: '铺满' },
+                ] as Array<{ key: PlayerAspectRatio; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => onUpdatePlayerCustom({ aspectRatio: opt.key })}
+                  className={cn(
+                    'px-2 py-0.5 rounded-full text-[10px]',
+                    playerCustomSettings.aspectRatio === opt.key
+                      ? 'bg-accent text-on-accent'
+                      : 'bg-chip text-muted hover:text-content'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 实时画面滤镜 */}
+          <div className="space-y-2 pt-2 border-t border-line/60">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-content">画面色彩调节</span>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdatePlayerCustom({
+                    videoFilter: { ...DEFAULT_PLAYER_CUSTOM_SETTINGS.videoFilter },
+                  })
+                }
+                className="text-[10px] text-muted hover:text-content"
+              >
+                一键重置
+              </button>
+            </div>
+
+            {(
+              [
+                { key: 'brightness', label: '亮度' },
+                { key: 'contrast', label: '对比度' },
+                { key: 'saturate', label: '饱和度' },
+              ] as const
+            ).map((item) => {
+              const val = playerCustomSettings.videoFilter[item.key];
+              return (
+                <label key={item.key} className="flex items-center justify-between gap-2">
+                  <span className="text-muted shrink-0">{item.label}</span>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={1.5}
+                    step={0.05}
+                    value={val}
+                    onChange={(e) =>
+                      onUpdatePlayerCustom({
+                        videoFilter: {
+                          ...playerCustomSettings.videoFilter,
+                          [item.key]: parseFloat(e.target.value),
+                        },
+                      })
+                    }
+                    className="w-28 accent-rating"
+                  />
+                  <span className="tabular-nums text-content w-8 text-right">{val.toFixed(1)}</span>
+                </label>
+              );
+            })}
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">护眼暖色模式</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={playerCustomSettings.videoFilter.warmEyeCare}
+                onClick={() =>
+                  onUpdatePlayerCustom({
+                    videoFilter: {
+                      ...playerCustomSettings.videoFilter,
+                      warmEyeCare: !playerCustomSettings.videoFilter.warmEyeCare,
+                    },
+                  })
+                }
+                className={cn(
+                  'w-8 h-4.5 rounded-full transition-colors relative',
+                  playerCustomSettings.videoFilter.warmEyeCare ? 'bg-rating' : 'bg-chip border border-line'
+                )}
+              >
+                <span
+                  className={cn(
+                    'block w-3 h-3 rounded-full bg-white shadow transition-transform absolute top-0.5',
+                    playerCustomSettings.videoFilter.warmEyeCare ? 'translate-x-4 left-0.5' : 'left-0.5'
+                  )}
+                />
+              </button>
+            </div>
+          </div>
+
+          {/* 缓冲策略与播放行为 */}
+          <div className="space-y-2.5 pt-2 border-t border-line/60">
+            <span className="text-xs font-semibold text-content">缓冲与手势策略</span>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted shrink-0">HLS 缓冲</span>
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { key: 'fast', label: '极速起播' },
+                    { key: 'balanced', label: '均衡' },
+                    { key: 'stable', label: '稳态大缓存' },
+                  ] as Array<{ key: PlayerBufferProfile; label: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => onUpdatePlayerCustom({ bufferProfile: opt.key })}
+                    className={cn(
+                      'px-2 py-0.5 rounded-full text-[10px]',
+                      playerCustomSettings.bufferProfile === opt.key
+                        ? 'bg-accent text-on-accent'
+                        : 'bg-chip text-muted hover:text-content'
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted">卡顿无感热换源</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={playerCustomSettings.autoSwitchOnStall}
+                onClick={() =>
+                  onUpdatePlayerCustom({ autoSwitchOnStall: !playerCustomSettings.autoSwitchOnStall })
+                }
+                className={cn(
+                  'w-8 h-4.5 rounded-full transition-colors relative',
+                  playerCustomSettings.autoSwitchOnStall ? 'bg-rating' : 'bg-chip border border-line'
+                )}
+              >
+                <span
+                  className={cn(
+                    'block w-3 h-3 rounded-full bg-white shadow transition-transform absolute top-0.5',
+                    playerCustomSettings.autoSwitchOnStall ? 'translate-x-4 left-0.5' : 'left-0.5'
+                  )}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted shrink-0">长按倍速</span>
+              <div className="flex items-center gap-1">
+                {([2, 2.5, 3] as const).map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    onClick={() => onUpdatePlayerCustom({ longPressRate: rate })}
+                    className={cn(
+                      'px-2.5 py-0.5 rounded-full text-[10px] tabular-nums',
+                      playerCustomSettings.longPressRate === rate
+                        ? 'bg-accent text-on-accent'
+                        : 'bg-chip text-muted hover:text-content'
+                    )}
+                  >
+                    {rate}x
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted shrink-0">双击手势</span>
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { key: 'fullscreen', label: '全屏/退出' },
+                    { key: 'playpause', label: '暂停/播放' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => onUpdatePlayerCustom({ doubleClickAction: opt.key })}
+                    className={cn(
+                      'px-2 py-0.5 rounded-full text-[10px]',
+                      playerCustomSettings.doubleClickAction === opt.key
+                        ? 'bg-accent text-on-accent'
+                        : 'bg-chip text-muted hover:text-content'
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* 快捷键说明 */}
+          <div className="rounded-xl bg-chip/60 p-2.5 space-y-1 text-[10px] text-muted">
+            <p className="font-medium text-content">桌面快捷键</p>
+            <p>空格：播放/暂停 · ←/→：快退/快进 · 长按 →：自定义倍速</p>
+            <p>D：弹幕开关 · C：字幕开关 · F：全屏 · Alt+←/→：上/下一集</p>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 4: 智能跳过、倍速与 AI 伴看助手 */}
       {activeTab === 'ai' && (
         <div className="space-y-4 max-h-[68vh] overflow-y-auto scrollbar-thin pr-1">
           {/* 智能跳过片头片尾 */}

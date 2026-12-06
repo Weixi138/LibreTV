@@ -18,6 +18,7 @@ import {
   type DandanSearchAnimeRaw,
 } from '@/lib/danmaku';
 import { buildDandanAuthHeaders } from '@/lib/danmaku-sign';
+import { computeZxzDanmakuId } from '@/lib/danmaku-zxz';
 
 export const runtime = 'nodejs';
 
@@ -31,6 +32,7 @@ export interface DanmakuCommentsResult {
   matchedAnimeTitle?: string;
   matchedEpisodeTitle?: string;
   episodeId?: number;
+  zxzVideoId?: string;
   totalRaw: number;
   totalDeduped: number;
   diagnostics: DanmakuDiagnostic[];
@@ -58,7 +60,7 @@ async function fetchDandanJson(
  */
 async function fetchFromProvider(
   provider: DanmakuProvider,
-  params: { title: string; episode: number; episodeId?: number }
+  params: { title: string; episode: number; episodeId?: number; zxzVideoId: string }
 ): Promise<{ items: DanmakuItem[]; diagnostic: DanmakuDiagnostic; matchedAnimeTitle?: string; matchedEpisodeTitle?: string; episodeId?: number }> {
   const start = Date.now();
   const baseDiagnostic = { providerName: provider.name, ok: false, count: 0 };
@@ -71,6 +73,29 @@ async function fetchFromProvider(
   }
 
   try {
+    if (provider.type === 'zxz-danmuku') {
+      const base = provider.url.replace(/\/+$/, '');
+      const url = `${base}/?mode=artplayer&type=json&id=${encodeURIComponent(params.zxzVideoId)}`;
+      const finalVerdict = await checkUpstreamAllowed(url);
+      if (!finalVerdict.ok) {
+        return { items: [], diagnostic: { ...baseDiagnostic, error: finalVerdict.reason } };
+      }
+      const res = await fetchUpstream(url, {
+        timeoutMs: 7000,
+        headers: {
+          Accept: 'application/json, text/plain, */*',
+          'User-Agent': 'LibreTV/4.0',
+          ...(provider.headers ?? {}),
+        },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const items = parseCustomDanmakuPayload(await res.text(), provider.name);
+      return {
+        items,
+        diagnostic: { ...baseDiagnostic, ok: true, count: items.length, latencyMs: Date.now() - start },
+      };
+    }
+
     if (provider.type === 'xml-url') {
       const url = fillDanmakuTemplate(provider.url, params);
       // 模板展开后的最终 URL 可能被参数重定向到内网，必须重新校验
@@ -191,6 +216,8 @@ export async function GET(req: Request) {
   const title = (searchParams.get('title') || '').trim();
   const episode = Math.max(1, parseInt(searchParams.get('episode') || '1', 10) || 1);
   const explicitEpisodeId = parseInt(searchParams.get('episodeId') || '0', 10) || 0;
+  const danmakuId = (searchParams.get('danmakuId') || '').trim();
+  const mediaUrl = (searchParams.get('mediaUrl') || '').trim();
 
   const store = readServerStore();
   const providers = (store.danmakuConfig?.providers ?? [])
@@ -221,11 +248,15 @@ export async function GET(req: Request) {
     return NextResponse.json({ animes: results.flat() });
   }
 
-  if (!title && !explicitEpisodeId) {
+  if (!title && !explicitEpisodeId && !danmakuId && !mediaUrl) {
     return NextResponse.json({ error: '缺少 title 或 episodeId 参数' }, { status: 400 });
   }
 
-  const cacheKey = danmakuCacheKey(`comments:${explicitEpisodeId || `${normalizeTitle(title)}:${episode}`}`);
+  const zxzVideoId = computeZxzDanmakuId({ title, episode, danmakuId, mediaUrl });
+  const customSuffix = danmakuId || mediaUrl ? `:${danmakuId || mediaUrl}` : '';
+  const cacheKey = danmakuCacheKey(
+    `comments:${explicitEpisodeId || `${normalizeTitle(title)}:${episode}`}${customSuffix}`
+  );
   const cached = getCache<DanmakuCommentsResult>(cacheKey);
   if (cached) return NextResponse.json(cached);
 
@@ -251,7 +282,7 @@ export async function GET(req: Request) {
 
   const outcomes = await Promise.all(
     providers.map((provider) =>
-      fetchFromProvider(provider, { title, episode, episodeId: resolvedEpisodeId }).then((outcome) => ({
+      fetchFromProvider(provider, { title, episode, episodeId: resolvedEpisodeId, zxzVideoId }).then((outcome) => ({
         provider,
         outcome,
       }))
@@ -276,6 +307,7 @@ export async function GET(req: Request) {
     matchedAnimeTitle,
     matchedEpisodeTitle,
     episodeId: resolvedEpisodeId,
+    zxzVideoId,
     totalRaw: rawItems.length,
     totalDeduped: deduped.length,
     diagnostics,

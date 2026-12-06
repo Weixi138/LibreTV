@@ -6,7 +6,7 @@
     "host": "api.juliang.live",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 1183,
+    "listMs": 1974,
     "classCount": 72,
     "classNames": [
       "电影",
@@ -86,19 +86,19 @@
     "cn": {
       "ok": true,
       "count": 11,
-      "ms": 609,
+      "ms": 873,
       "sample": "庆余年之大赵逍遥王"
     },
     "en": {
       "ok": true,
       "count": 6,
-      "ms": 416,
+      "ms": 728,
       "sample": "真正的权力的游戏"
     },
     "jp": {
       "ok": true,
       "count": 5,
-      "ms": 392,
+      "ms": 586,
       "sample": "请回答1988之野鸡变凤凰"
     },
     "ok": true,
@@ -127,7 +127,7 @@
     "host": "bfzy2.tv",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 849,
+    "listMs": 4008,
     "classCount": 48,
     "classNames": [
       "电影片",
@@ -183,19 +183,19 @@
     "cn": {
       "ok": true,
       "count": 20,
-      "ms": 329,
+      "ms": 296,
       "sample": "庆余年 第一季"
     },
     "en": {
       "ok": true,
       "count": 20,
-      "ms": 349,
+      "ms": 315,
       "sample": "权力的游戏第七季"
     },
     "jp": {
       "ok": true,
       "count": 20,
-      "ms": 628,
+      "ms": 290,
       "sample": "请回答1988"
     },
     "ok": true,
@@ -216,7 +216,7 @@
     "overseasTotal": 23895,
     "libraryTotal": 83152,
     "mirrors": [
-      "https://bfzyapi.com/api.php/provide/vod"
+      "https://app.bfzyapi.com/api.php/provide/vod"
     ]
   },
   {
@@ -226,7 +226,7 @@
     "host": "cj.lziapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 2208,
+    "listMs": 4402,
     "classCount": 40,
     "classNames": [
       "电影片",
@@ -274,19 +274,19 @@
     "cn": {
       "ok": true,
       "count": 20,
-      "ms": 561,
+      "ms": 427,
       "sample": "庆余年第二季"
     },
     "en": {
       "ok": true,
       "count": 20,
-      "ms": 472,
+      "ms": 242,
       "sample": "权力的游戏 第七季[电影解说]"
     },
     "jp": {
       "ok": true,
       "count": 20,
-      "ms": 514,
+      "ms": 341,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -315,7 +315,7 @@
     "host": "cj.ffzyapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 1016,
+    "listMs": 2909,
     "classCount": 31,
     "classNames": [
       "电影片",
@@ -354,19 +354,19 @@
     "cn": {
       "ok": true,
       "count": 8,
-      "ms": 303,
+      "ms": 629,
       "sample": "庆余年第二季粤语"
     },
     "en": {
       "ok": true,
       "count": 9,
-      "ms": 286,
+      "ms": 522,
       "sample": "权力的游戏：最后的守夜人"
     },
     "jp": {
       "ok": true,
       "count": 3,
-      "ms": 271,
+      "ms": 404,
       "sample": "请回答1988 十周年MT"
     },
     "ok": true,
@@ -397,7 +397,7 @@
     "host": "caiji.dyttzyapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 1304,
+    "listMs": 820,
     "classCount": 32,
     "classNames": [
       "电影片",
@@ -437,19 +437,19 @@
     "cn": {
       "ok": true,
       "count": 7,
-      "ms": 326,
+      "ms": 296,
       "sample": "庆余年 第一季"
     },
     "en": {
       "ok": true,
       "count": 8,
-      "ms": 310,
+      "ms": 276,
       "sample": "权力的游戏第三季"
     },
     "jp": {
       "ok": true,
       "count": 3,
-      "ms": 292,
+      "ms": 252,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -472,13 +472,13 @@
     "mirrors": []
   },
   {
-    "name": "优质资源",
+    "name": "优质资源·yyzytv",
     "api": "https://api.yyzy-tv.vip/inc/apijson.php",
     "from": "erxuw",
     "host": "api.yyzy-tv.vip",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 2574,
+    "listMs": 3595,
     "classCount": 62,
     "classNames": [
       "电影",
@@ -548,19 +548,19 @@
     "cn": {
       "ok": true,
       "count": 5,
-      "ms": 446,
+      "ms": 404,
       "sample": "庆余年第二季粤语"
     },
     "en": {
       "ok": true,
       "count": 10,
-      "ms": 295,
+      "ms": 418,
       "sample": "权力的游戏  第二季"
     },
     "jp": {
       "ok": true,
       "count": 3,
-      "ms": 609,
+      "ms": 375,
       "sample": "请回答1988之野鸡变凤凰"
     },
     "ok": true,
@@ -585,13 +585,13 @@
     ]
   },
   {
-    "name": "优质资源",
+    "name": "优质资源·1080zyku",
     "api": "https://api.1080zyku.com/inc/api_mac10.php",
     "from": "erxuw",
     "host": "api.1080zyku.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 2963,
+    "listMs": 1553,
     "classCount": 62,
     "classNames": [
       "电影",
@@ -661,19 +661,19 @@
     "cn": {
       "ok": true,
       "count": 20,
-      "ms": 357,
+      "ms": 436,
       "sample": "冰雪狙击"
     },
     "en": {
       "ok": true,
       "count": 20,
-      "ms": 494,
+      "ms": 437,
       "sample": "冰雪狙击"
     },
     "jp": {
       "ok": true,
       "count": 20,
-      "ms": 501,
+      "ms": 384,
       "sample": "冰雪狙击"
     },
     "ok": true,
@@ -702,7 +702,7 @@
     "host": "ikunzyapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 4601,
+    "listMs": 3370,
     "classCount": 53,
     "classNames": [
       "电影",
@@ -763,13 +763,13 @@
     "cn": {
       "ok": true,
       "count": 3,
-      "ms": 489,
+      "ms": 333,
       "sample": "庆余年第二季"
     },
     "en": {
       "ok": true,
       "count": 10,
-      "ms": 482,
+      "ms": 311,
       "sample": "真正的权力的游戏"
     },
     "jp": {
@@ -804,7 +804,7 @@
     "host": "www.mdzyapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 2975,
+    "listMs": 4708,
     "classCount": 42,
     "classNames": [
       "国产动漫",
@@ -854,19 +854,19 @@
     "cn": {
       "ok": true,
       "count": 3,
-      "ms": 387,
+      "ms": 707,
       "sample": "庆余年之风起沧州"
     },
     "en": {
       "ok": true,
       "count": 8,
-      "ms": 368,
+      "ms": 535,
       "sample": "权力的游戏第八季"
     },
     "jp": {
       "ok": true,
       "count": 2,
-      "ms": 335,
+      "ms": 429,
       "sample": "请回答1988 十周年MT"
     },
     "ok": true,
@@ -897,7 +897,7 @@
     "host": "api.wujinapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 596,
+    "listMs": 1044,
     "classCount": 63,
     "classNames": [
       "电影",
@@ -968,19 +968,19 @@
     "cn": {
       "ok": true,
       "count": 9,
-      "ms": 173,
+      "ms": 322,
       "sample": "庆余年之风起沧州"
     },
     "en": {
       "ok": true,
       "count": 8,
-      "ms": 179,
+      "ms": 424,
       "sample": "权力的游戏第七季"
     },
     "jp": {
       "ok": true,
       "count": 4,
-      "ms": 166,
+      "ms": 419,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -1009,7 +1009,7 @@
     "host": "api.zuidapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 735,
+    "listMs": 3978,
     "classCount": 59,
     "classNames": [
       "电影",
@@ -1076,19 +1076,19 @@
     "cn": {
       "ok": true,
       "count": 20,
-      "ms": 224,
+      "ms": 368,
       "sample": "12月6日 26-27赛季英超第14轮 诺丁汉森林VS布莱顿"
     },
     "en": {
       "ok": true,
       "count": 20,
-      "ms": 204,
+      "ms": 395,
       "sample": "12月6日 26-27赛季英超第14轮 诺丁汉森林VS布莱顿"
     },
     "jp": {
       "ok": true,
       "count": 20,
-      "ms": 210,
+      "ms": 257,
       "sample": "霹雳狼烟之九轮燎原"
     },
     "ok": true,
@@ -1113,13 +1113,13 @@
     ]
   },
   {
-    "name": "金鹰资源",
+    "name": "金鹰资源·jyzyapi",
     "api": "https://jyzyapi.com/provide/vod",
     "from": "wdx-tvbox",
     "host": "jyzyapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 643,
+    "listMs": 882,
     "classCount": 44,
     "classNames": [
       "电视剧",
@@ -1171,19 +1171,19 @@
     "cn": {
       "ok": true,
       "count": 8,
-      "ms": 171,
+      "ms": 187,
       "sample": "庆余年 第二季"
     },
     "en": {
       "ok": true,
       "count": 14,
-      "ms": 173,
+      "ms": 537,
       "sample": "权力的游戏前传：龙族"
     },
     "jp": {
       "ok": true,
       "count": 3,
-      "ms": 180,
+      "ms": 174,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -1206,13 +1206,13 @@
     "mirrors": []
   },
   {
-    "name": "jinying",
+    "name": "金鹰资源·jinyingzy",
     "api": "https://jinyingzy.com/api.php/provide/vod",
     "from": "erxuw",
     "host": "jinyingzy.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 1632,
+    "listMs": 1869,
     "classCount": 44,
     "classNames": [
       "电视剧",
@@ -1264,19 +1264,19 @@
     "cn": {
       "ok": true,
       "count": 8,
-      "ms": 332,
+      "ms": 327,
       "sample": "庆余年 第二季"
     },
     "en": {
       "ok": true,
       "count": 14,
-      "ms": 503,
+      "ms": 431,
       "sample": "权力的游戏前传：龙族"
     },
     "jp": {
       "ok": true,
       "count": 3,
-      "ms": 471,
+      "ms": 484,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -1305,7 +1305,7 @@
     "host": "www.huyaapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 1002,
+    "listMs": 1847,
     "classCount": 44,
     "classNames": [
       "电视剧",
@@ -1357,19 +1357,19 @@
     "cn": {
       "ok": true,
       "count": 8,
-      "ms": 418,
+      "ms": 234,
       "sample": "庆余年 第二季"
     },
     "en": {
       "ok": true,
       "count": 14,
-      "ms": 555,
+      "ms": 460,
       "sample": "权力的游戏前传：龙族"
     },
     "jp": {
       "ok": true,
       "count": 3,
-      "ms": 567,
+      "ms": 455,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -1398,7 +1398,7 @@
     "host": "subocj.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 3593,
+    "listMs": 1326,
     "classCount": 44,
     "classNames": [
       "电影",
@@ -1450,19 +1450,19 @@
     "cn": {
       "ok": true,
       "count": 8,
-      "ms": 1118,
+      "ms": 374,
       "sample": "庆余年 第二季"
     },
     "en": {
       "ok": true,
       "count": 14,
-      "ms": 869,
+      "ms": 402,
       "sample": "权力的游戏前传：龙族"
     },
     "jp": {
       "ok": true,
       "count": 3,
-      "ms": 550,
+      "ms": 367,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -1483,6 +1483,7 @@
     "overseasTotal": 12222,
     "libraryTotal": 30622,
     "mirrors": [
+      "https://api.xinlangapi.com/xinlangapi.php/provide/vod",
       "https://subocaiji.com/api.php/provide/vod"
     ]
   },
@@ -1493,7 +1494,7 @@
     "host": "hhzyapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 922,
+    "listMs": 1565,
     "classCount": 48,
     "classNames": [
       "电视剧",
@@ -1549,19 +1550,19 @@
     "cn": {
       "ok": true,
       "count": 8,
-      "ms": 261,
+      "ms": 217,
       "sample": "庆余年 第二季"
     },
     "en": {
       "ok": true,
       "count": 14,
-      "ms": 312,
+      "ms": 293,
       "sample": "权力的游戏前传：龙族"
     },
     "jp": {
       "ok": true,
       "count": 3,
-      "ms": 305,
+      "ms": 244,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -1584,110 +1585,13 @@
     "mirrors": []
   },
   {
-    "name": "新浪采集",
-    "api": "https://api.xinlangapi.com/xinlangapi.php/provide/vod",
-    "from": "wdx-tvbox",
-    "host": "api.xinlangapi.com",
-    "checkedAt": "2026-12-06",
-    "alive": true,
-    "listMs": 1012,
-    "classCount": 48,
-    "classNames": [
-      "电影",
-      "电视剧",
-      "动漫",
-      "综艺",
-      "纪录片",
-      "动作片",
-      "爱情片",
-      "科幻片",
-      "战争片",
-      "剧情片",
-      "恐怖片",
-      "喜剧片",
-      "大陆剧",
-      "港澳剧",
-      "台湾剧",
-      "欧美剧",
-      "动画片",
-      "韩剧",
-      "日剧",
-      "泰剧",
-      "伦理片",
-      "体育",
-      "短剧",
-      "预告片",
-      "足球",
-      "篮球",
-      "台球",
-      "其他赛事",
-      "中国动漫",
-      "日本动漫",
-      "欧美动漫",
-      "灾难片",
-      "悬疑片",
-      "犯罪片",
-      "奇幻片",
-      "大陆综艺",
-      "日韩综艺",
-      "港台综艺",
-      "欧美综艺",
-      "古装仙侠",
-      "现代都市",
-      "穿越年代",
-      "言情总裁",
-      "重生民国",
-      "反转爽剧",
-      "脑洞悬疑",
-      "擦边短剧",
-      "AI漫剧"
-    ],
-    "isAdult": false,
-    "cn": {
-      "ok": true,
-      "count": 8,
-      "ms": 331,
-      "sample": "庆余年 第二季"
-    },
-    "en": {
-      "ok": true,
-      "count": 14,
-      "ms": 348,
-      "sample": "权力的游戏前传：龙族"
-    },
-    "jp": {
-      "ok": true,
-      "count": 3,
-      "ms": 315,
-      "sample": "请回答1988十周年MT"
-    },
-    "ok": true,
-    "buckets": {
-      "欧美剧": 4287,
-      "日韩剧": 3099,
-      "港台剧": 843,
-      "欧美电影": 0,
-      "日韩电影": 0,
-      "海外综艺": 970,
-      "海外动漫": 3010,
-      "动漫": 5170,
-      "短剧": 1210,
-      "综艺": 1980,
-      "体育": 9687,
-      "纪录": 2504
-    },
-    "overseasTotal": 12209,
-    "libraryTotal": 32760,
-    "mirrors": []
-  },
-  {
     "name": "极速资源",
     "api": "https://jszyapi.com/api.php/provide/vod",
     "from": "xiaoma",
     "host": "jszyapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 1919,
+    "listMs": 4337,
     "classCount": 48,
     "classNames": [
       "电视剧",
@@ -1743,19 +1647,19 @@
     "cn": {
       "ok": true,
       "count": 8,
-      "ms": 363,
+      "ms": 579,
       "sample": "庆余年 第二季"
     },
     "en": {
       "ok": true,
       "count": 15,
-      "ms": 466,
+      "ms": 592,
       "sample": "权力的游戏  第二季"
     },
     "jp": {
       "ok": true,
       "count": 3,
-      "ms": 476,
+      "ms": 519,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -1784,7 +1688,7 @@
     "host": "api.guangsuapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 2973,
+    "listMs": 2651,
     "classCount": 44,
     "classNames": [
       "电影",
@@ -1836,19 +1740,19 @@
     "cn": {
       "ok": true,
       "count": 8,
-      "ms": 290,
+      "ms": 288,
       "sample": "庆余年 第二季"
     },
     "en": {
       "ok": true,
       "count": 14,
-      "ms": 580,
+      "ms": 362,
       "sample": "权力的游戏前传：龙族"
     },
     "jp": {
       "ok": true,
       "count": 3,
-      "ms": 429,
+      "ms": 315,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -1877,7 +1781,7 @@
     "host": "www.hongniuzy2.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 2346,
+    "listMs": 5880,
     "classCount": 44,
     "classNames": [
       "电影",
@@ -1929,19 +1833,19 @@
     "cn": {
       "ok": true,
       "count": 8,
-      "ms": 401,
+      "ms": 421,
       "sample": "庆余年 第二季"
     },
     "en": {
       "ok": true,
       "count": 14,
-      "ms": 504,
+      "ms": 509,
       "sample": "权力的游戏前传：龙族"
     },
     "jp": {
       "ok": true,
       "count": 3,
-      "ms": 399,
+      "ms": 460,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -1972,7 +1876,7 @@
     "host": "cj.rycjapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 3641,
+    "listMs": 4736,
     "classCount": 39,
     "classNames": [
       "电影片",
@@ -2019,19 +1923,19 @@
     "cn": {
       "ok": true,
       "count": 3,
-      "ms": 475,
+      "ms": 458,
       "sample": "庆余年之风起沧州"
     },
     "en": {
       "ok": true,
       "count": 8,
-      "ms": 469,
+      "ms": 474,
       "sample": "权力的游戏第一季"
     },
     "jp": {
       "ok": true,
       "count": 2,
-      "ms": 472,
+      "ms": 2124,
       "sample": "请回答1988十周年MT"
     },
     "ok": true,
@@ -2060,7 +1964,7 @@
     "host": "api.zeqaht.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 3567,
+    "listMs": 2858,
     "classCount": 48,
     "classNames": [
       "电影",
@@ -2116,19 +2020,19 @@
     "cn": {
       "ok": true,
       "count": 2,
-      "ms": 485,
+      "ms": 430,
       "sample": "庆余年1"
     },
     "en": {
       "ok": true,
       "count": 8,
-      "ms": 486,
+      "ms": 480,
       "sample": "权力的游戏8"
     },
     "jp": {
       "ok": true,
       "count": 2,
-      "ms": 563,
+      "ms": 509,
       "sample": "请回答1988 十周年MT"
     },
     "ok": true,
@@ -2139,15 +2043,15 @@
       "欧美电影": 0,
       "日韩电影": 0,
       "海外综艺": 964,
-      "海外动漫": 3033,
+      "海外动漫": 3034,
       "动漫": 3057,
       "短剧": 0,
       "综艺": 0,
       "体育": 0,
       "纪录": 0
     },
-    "overseasTotal": 9778,
-    "libraryTotal": 12835,
+    "overseasTotal": 9779,
+    "libraryTotal": 12836,
     "mirrors": []
   },
   {
@@ -2157,7 +2061,7 @@
     "host": "iqiyizyapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 1881,
+    "listMs": 5781,
     "classCount": 43,
     "classNames": [
       "国产动漫",
@@ -2208,19 +2112,19 @@
     "cn": {
       "ok": true,
       "count": 2,
-      "ms": 1272,
+      "ms": 1313,
       "sample": "庆余年第二季"
     },
     "en": {
       "ok": true,
       "count": 8,
-      "ms": 1596,
+      "ms": 1339,
       "sample": "权力的游戏第八季"
     },
     "jp": {
       "ok": true,
       "count": 1,
-      "ms": 1315,
+      "ms": 1835,
       "sample": "请回答1988 十周年MT"
     },
     "ok": true,
@@ -2249,7 +2153,7 @@
     "host": "api.ukuapi.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 3660,
+    "listMs": 6363,
     "classCount": 29,
     "classNames": [
       "电影",
@@ -2286,19 +2190,19 @@
     "cn": {
       "ok": true,
       "count": 3,
-      "ms": 641,
+      "ms": 676,
       "sample": "庆余年 第二季"
     },
     "en": {
       "ok": true,
       "count": 5,
-      "ms": 569,
+      "ms": 686,
       "sample": "权力的游戏 第四季"
     },
     "jp": {
       "ok": false,
       "count": 0,
-      "ms": 576,
+      "ms": 700,
       "sample": ""
     },
     "ok": true,
@@ -2329,7 +2233,7 @@
     "host": "360zy.com",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 2185,
+    "listMs": 2246,
     "classCount": 51,
     "classNames": [
       "电影",
@@ -2388,19 +2292,19 @@
     "cn": {
       "ok": true,
       "count": 3,
-      "ms": 512,
+      "ms": 557,
       "sample": "庆余年第二季"
     },
     "en": {
       "ok": true,
       "count": 9,
-      "ms": 543,
+      "ms": 586,
       "sample": "权力的游戏 第五季"
     },
     "jp": {
       "ok": true,
       "count": 1,
-      "ms": 476,
+      "ms": 546,
       "sample": "请回答1988 十周年MT"
     },
     "ok": true,
@@ -2429,7 +2333,7 @@
     "host": "www.qlys.cc",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 1171,
+    "listMs": 1132,
     "classCount": 24,
     "classNames": [
       "电影",
@@ -2461,19 +2365,19 @@
     "cn": {
       "ok": true,
       "count": 4,
-      "ms": 774,
+      "ms": 905,
       "sample": "庆余年之风起沧州"
     },
     "en": {
       "ok": true,
       "count": 4,
-      "ms": 691,
+      "ms": 864,
       "sample": "权力的游戏第三季"
     },
     "jp": {
       "ok": true,
       "count": 2,
-      "ms": 1014,
+      "ms": 887,
       "sample": "请回答1988之野鸡变凤凰"
     },
     "ok": true,
@@ -2502,7 +2406,7 @@
     "host": "api.maoyanapi.top",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 2020,
+    "listMs": 676,
     "classCount": 53,
     "classNames": [
       "电影",
@@ -2563,19 +2467,19 @@
     "cn": {
       "ok": true,
       "count": 1,
-      "ms": 243,
+      "ms": 219,
       "sample": "庆余年 第一季"
     },
     "en": {
       "ok": true,
       "count": 8,
-      "ms": 258,
+      "ms": 224,
       "sample": "权力的游戏 第一季 Game of Thrones Season 1"
     },
     "jp": {
       "ok": true,
       "count": 1,
-      "ms": 255,
+      "ms": 211,
       "sample": "请回答1988十周年"
     },
     "ok": true,
@@ -2604,7 +2508,7 @@
     "host": "154.219.117.232:9981",
     "checkedAt": "2026-12-06",
     "alive": true,
-    "listMs": 743,
+    "listMs": 436,
     "classCount": 21,
     "classNames": [
       "电影",
@@ -2633,19 +2537,19 @@
     "cn": {
       "ok": true,
       "count": 20,
-      "ms": 374,
+      "ms": 329,
       "sample": "群英会2026"
     },
     "en": {
       "ok": true,
       "count": 20,
-      "ms": 297,
+      "ms": 259,
       "sample": "群英会2026"
     },
     "jp": {
       "ok": true,
       "count": 20,
-      "ms": 315,
+      "ms": 319,
       "sample": "群英会2026"
     },
     "ok": true,
@@ -2665,605 +2569,6 @@
     },
     "overseasTotal": 1059,
     "libraryTotal": 26599,
-    "mirrors": []
-  },
-  {
-    "name": "辣椒资源",
-    "api": "http://apilj.com/api.php/provide/vod",
-    "from": "erxuw",
-    "host": "apilj.com",
-    "checkedAt": "2026-12-06",
-    "alive": true,
-    "listMs": 953,
-    "classCount": 30,
-    "classNames": [
-      "国产自拍",
-      "欧美极品",
-      "日韩无码",
-      "AV明星",
-      "中文字幕",
-      "动漫精品",
-      "极骚萝莉",
-      "人妖视频",
-      "重咸口味",
-      "三级自慰",
-      "强奸乱伦",
-      "独家擂台格斗",
-      "辣椒GIGA",
-      "HEYZO",
-      "独家DMM",
-      "HEY诱惑",
-      "童颜巨乳",
-      "高潮喷吹",
-      "激情口交",
-      "绝美少女",
-      "首次亮相",
-      "柚木TINA",
-      "原纱央莉",
-      "大桥未久",
-      "AV明星1",
-      "仁科百华",
-      "天海翼",
-      "小川阿佐美",
-      "三上悠亚",
-      "长泽梓"
-    ],
-    "isAdult": true,
-    "cn": {
-      "ok": true,
-      "count": 20,
-      "ms": 330,
-      "sample": "【明星AI换脸】 宋轶《庆余年》 范若若 无码诱惑之乘骑等多段合一"
-    },
-    "en": {
-      "ok": true,
-      "count": 20,
-      "ms": 338,
-      "sample": "【角色扮演】《权力的游戏》中的丹妮莉丝·坦格利安用按钮式指法"
-    },
-    "jp": {
-      "ok": true,
-      "count": 20,
-      "ms": 282,
-      "sample": "請調教我的妻子寢取調教編小日向舞"
-    },
-    "ok": true,
-    "buckets": {
-      "欧美剧": 0,
-      "日韩剧": 0,
-      "港台剧": 0,
-      "欧美电影": 0,
-      "日韩电影": 0,
-      "海外综艺": 0,
-      "海外动漫": 0,
-      "动漫": 0,
-      "短剧": 0,
-      "综艺": 0,
-      "体育": 0,
-      "纪录": 0
-    },
-    "overseasTotal": 0,
-    "libraryTotal": 0,
-    "mirrors": []
-  },
-  {
-    "name": "鲨鱼资源",
-    "api": "https://shayuapi.com/api.php/provide/vod",
-    "from": "erxuw",
-    "host": "shayuapi.com",
-    "checkedAt": "2026-12-06",
-    "alive": true,
-    "listMs": 2062,
-    "classCount": 22,
-    "classNames": [
-      "国产情色",
-      "日本无码",
-      "AV明星",
-      "中文字幕",
-      "网红主播",
-      "成人动漫",
-      "欧美情色",
-      "国模私拍",
-      "长腿丝袜",
-      "邻家人妻",
-      "韩国伦理",
-      "香港伦理",
-      "精品推荐",
-      "原纱央莉",
-      "柚木TINA",
-      "大桥未久",
-      "AV明星1",
-      "仁科百华",
-      "天海翼",
-      "小川阿佐美",
-      "三上悠亚",
-      "长泽梓"
-    ],
-    "isAdult": true,
-    "cn": {
-      "ok": true,
-      "count": 20,
-      "ms": 367,
-      "sample": "李沁 人生于世 承余庆 庆余年 步兵无码"
-    },
-    "en": {
-      "ok": true,
-      "count": 20,
-      "ms": 972,
-      "sample": "第360期11月10日水户加奈满身汗水，猥琐老头接吻性交！商场如战场，情场如战场"
-    },
-    "jp": {
-      "ok": true,
-      "count": 20,
-      "ms": 369,
-      "sample": "?请临兵掩护我!?大眼主播儿童公园自慰吃鸡!!有路人还继续吃?!"
-    },
-    "ok": true,
-    "buckets": {
-      "欧美剧": 0,
-      "日韩剧": 0,
-      "港台剧": 0,
-      "欧美电影": 0,
-      "日韩电影": 0,
-      "海外综艺": 0,
-      "海外动漫": 0,
-      "动漫": 0,
-      "短剧": 0,
-      "综艺": 0,
-      "体育": 0,
-      "纪录": 0
-    },
-    "overseasTotal": 0,
-    "libraryTotal": 0,
-    "mirrors": []
-  },
-  {
-    "name": "155资源",
-    "api": "https://155api.com/api.php/provide/vod",
-    "from": "erxuw",
-    "host": "155api.com",
-    "checkedAt": "2026-12-06",
-    "alive": true,
-    "listMs": 4939,
-    "classCount": 24,
-    "classNames": [
-      "无码专区",
-      "麻豆传媒",
-      "制服诱惑",
-      "三级伦理",
-      "AI换脸",
-      "中文字幕",
-      "卡通动漫",
-      "欧美系列",
-      "美女主播",
-      "国产自拍",
-      "熟女人妻",
-      "萝莉少女",
-      "女同性爱",
-      "多人群交",
-      "美乳巨乳",
-      "强奸乱伦",
-      "抖音视频",
-      "韩国主播",
-      "网红头条",
-      "网爆黑料",
-      "欧美无码",
-      "女优明星",
-      "SM调教",
-      "AV解说"
-    ],
-    "isAdult": true,
-    "cn": {
-      "ok": true,
-      "count": 16,
-      "ms": 275,
-      "sample": "李沁 人生于世 承余庆 庆余年 步兵无码"
-    },
-    "en": {
-      "ok": true,
-      "count": 20,
-      "ms": 274,
-      "sample": "GF很烂嘴里有精液而继妹权力的游戏se【TeacherofMagic】"
-    },
-    "jp": {
-      "ok": true,
-      "count": 20,
-      "ms": 260,
-      "sample": "请佣人-btiu_katsuni02_720p_8000"
-    },
-    "ok": true,
-    "buckets": {
-      "欧美剧": 0,
-      "日韩剧": 0,
-      "港台剧": 0,
-      "欧美电影": 0,
-      "日韩电影": 0,
-      "海外综艺": 0,
-      "海外动漫": 0,
-      "动漫": 0,
-      "短剧": 0,
-      "综艺": 0,
-      "体育": 0,
-      "纪录": 0
-    },
-    "overseasTotal": 0,
-    "libraryTotal": 0,
-    "mirrors": []
-  },
-  {
-    "name": "蕃茄资源",
-    "api": "https://fqzy.me/api.php/provide/vod",
-    "from": "erxuw",
-    "host": "fqzy.me",
-    "checkedAt": "2026-12-06",
-    "alive": true,
-    "listMs": 4070,
-    "classCount": 30,
-    "classNames": [
-      "视频一区",
-      "视频二区",
-      "欧美精品",
-      "偷拍自拍",
-      "国产大制作",
-      "乱伦毁三观",
-      "主播女网红",
-      "黑料网曝",
-      "高清无码",
-      "中文字幕",
-      "欧美精品",
-      "淫乱学生妹",
-      "动漫精选",
-      "动漫精选",
-      "高清有码",
-      "日本素人",
-      "视频三区",
-      "无码流出",
-      "FC2",
-      "会所技师",
-      "国产推荐",
-      "探花约炮",
-      "韩国直播",
-      "国产直播",
-      "淫妻绿帽",
-      "制服诱惑",
-      "重口猎奇",
-      "东京热",
-      "一本道",
-      "AI短剧"
-    ],
-    "isAdult": true,
-    "cn": {
-      "ok": true,
-      "count": 8,
-      "ms": 1630,
-      "sample": "《庆余年》"
-    },
-    "en": {
-      "ok": true,
-      "count": 8,
-      "ms": 1515,
-      "sample": "权力的游戏 1-7季床戏集锦大全集"
-    },
-    "jp": {
-      "ok": false,
-      "count": 0,
-      "ms": 1628,
-      "sample": ""
-    },
-    "ok": true,
-    "buckets": {
-      "欧美剧": 0,
-      "日韩剧": 0,
-      "港台剧": 0,
-      "欧美电影": 0,
-      "日韩电影": 0,
-      "海外综艺": 0,
-      "海外动漫": 0,
-      "动漫": 0,
-      "短剧": 3698,
-      "综艺": 0,
-      "体育": 0,
-      "纪录": 0
-    },
-    "overseasTotal": 0,
-    "libraryTotal": 3698,
-    "mirrors": []
-  },
-  {
-    "name": "精品资源",
-    "api": "https://www.jingpinx.com/api.php/provide/vod",
-    "from": "erxuw",
-    "host": "www.jingpinx.com",
-    "checkedAt": "2026-12-06",
-    "alive": true,
-    "listMs": 3984,
-    "classCount": 29,
-    "classNames": [
-      "国产",
-      "日本",
-      "欧美",
-      "动漫",
-      "偷拍自拍",
-      "国产大制作",
-      "乱伦毁三观",
-      "嫖妓全过程",
-      "淫乱学生妹",
-      "黑料不打烊",
-      "监控摄像头",
-      "主播网红",
-      "高清无码",
-      "中文字幕",
-      "成人综艺",
-      "媚黑母狗",
-      "为国争光",
-      "少女破处",
-      "人兽典藏",
-      "中文剧情",
-      "燃烧荷尔蒙",
-      "女同口交",
-      "重口味",
-      "3D动漫",
-      "剧情故事",
-      "同人动漫",
-      "激情中字",
-      "东南亚",
-      "AI短剧"
-    ],
-    "isAdult": true,
-    "cn": {
-      "ok": true,
-      "count": 8,
-      "ms": 1263,
-      "sample": "《庆余年》"
-    },
-    "en": {
-      "ok": true,
-      "count": 1,
-      "ms": 1184,
-      "sample": "权力的游戏~第一季到第七季会员都看不到的全部漏点视频~大牌云集各种明星假戏真做~"
-    },
-    "jp": {
-      "ok": false,
-      "count": 0,
-      "ms": 1230,
-      "sample": ""
-    },
-    "ok": true,
-    "buckets": {
-      "欧美剧": 0,
-      "日韩剧": 0,
-      "港台剧": 0,
-      "欧美电影": 0,
-      "日韩电影": 0,
-      "海外综艺": 0,
-      "海外动漫": 0,
-      "动漫": 0,
-      "短剧": 3698,
-      "综艺": 0,
-      "体育": 0,
-      "纪录": 0
-    },
-    "overseasTotal": 0,
-    "libraryTotal": 3698,
-    "mirrors": []
-  },
-  {
-    "name": "玉兔资源",
-    "api": "https://apiyutu.com/api.php/provide/vod",
-    "from": "erxuw",
-    "host": "apiyutu.com",
-    "checkedAt": "2026-12-06",
-    "alive": true,
-    "listMs": 865,
-    "classCount": 25,
-    "classNames": [
-      "精品推荐",
-      "国产精品",
-      "主播秀色",
-      "日本有码",
-      "日本无码",
-      "中文字幕",
-      "童颜巨乳",
-      "性感人妻",
-      "强奸乱伦",
-      "欧美情色",
-      "三级伦理",
-      "卡通动漫",
-      "丝袜OL",
-      "自拍偷拍",
-      "日本片商",
-      "剧情介绍",
-      "网曝系列",
-      "麻豆传媒",
-      "明星换脸",
-      "国产乱伦",
-      "国产丝袜",
-      "国产SM",
-      "国产人妻",
-      "探花嫖娼",
-      "同性恋"
-    ],
-    "isAdult": true,
-    "cn": {
-      "ok": true,
-      "count": 5,
-      "ms": 5152,
-      "sample": "塌房泄密视频曝光庆余年二皇子刘瑞瑞与女子共度一宿.酒店啪啪视频曝光"
-    },
-    "en": {
-      "ok": false,
-      "count": 0,
-      "ms": 8960,
-      "sample": ""
-    },
-    "jp": {
-      "ok": false,
-      "count": 0,
-      "ms": 7799,
-      "sample": ""
-    },
-    "ok": true,
-    "buckets": {
-      "欧美剧": 0,
-      "日韩剧": 0,
-      "港台剧": 0,
-      "欧美电影": 0,
-      "日韩电影": 0,
-      "海外综艺": 0,
-      "海外动漫": 0,
-      "动漫": 0,
-      "短剧": 0,
-      "综艺": 0,
-      "体育": 0,
-      "纪录": 0
-    },
-    "overseasTotal": 0,
-    "libraryTotal": 0,
-    "mirrors": [
-      "https://apilsbzy1.com/api.php/provide/vod"
-    ]
-  },
-  {
-    "name": "滴滴资源",
-    "api": "https://api.ddapi.cc/api.php/provide/vod",
-    "from": "erxuw",
-    "host": "api.ddapi.cc",
-    "checkedAt": "2026-12-06",
-    "alive": true,
-    "listMs": 2708,
-    "classCount": 28,
-    "classNames": [
-      "国产专区",
-      "国产厂商",
-      "主播视讯",
-      "日本无码",
-      "日本有码",
-      "中文字幕",
-      "中字无码",
-      "中字有码",
-      "水果派解说",
-      "麻豆传媒",
-      "91制片厂",
-      "蜜桃影像传媒",
-      "天美传媒",
-      "精东影业",
-      "星空无限传媒",
-      "台湾swag",
-      "其他传媒",
-      "三级伦理",
-      "美女写真",
-      "卡通动漫",
-      "采集教程",
-      "葫芦影业",
-      "糖心Vlog",
-      "欧美性爱",
-      "黑料事件",
-      "SM调教",
-      "女同系列",
-      "男同系列"
-    ],
-    "isAdult": true,
-    "cn": {
-      "ok": true,
-      "count": 1,
-      "ms": 835,
-      "sample": "短发气质美少妇约跑友到酒店里面看着庆余年花样多样啪啪无套做爱，战后的逼逼湿漉漉的"
-    },
-    "en": {
-      "ok": false,
-      "count": 0,
-      "ms": 849,
-      "sample": ""
-    },
-    "jp": {
-      "ok": false,
-      "count": 0,
-      "ms": 924,
-      "sample": ""
-    },
-    "ok": true,
-    "buckets": {
-      "欧美剧": 0,
-      "日韩剧": 0,
-      "港台剧": 0,
-      "欧美电影": 0,
-      "日韩电影": 0,
-      "海外综艺": 0,
-      "海外动漫": 0,
-      "动漫": 0,
-      "短剧": 0,
-      "综艺": 0,
-      "体育": 0,
-      "纪录": 0
-    },
-    "overseasTotal": 0,
-    "libraryTotal": 0,
-    "mirrors": []
-  },
-  {
-    "name": "乐播资源",
-    "api": "https://lbapi9.com/api.php/provide/vod",
-    "from": "erxuw",
-    "host": "lbapi9.com",
-    "checkedAt": "2026-12-06",
-    "alive": true,
-    "listMs": 704,
-    "classCount": 17,
-    "classNames": [
-      "亚洲情色",
-      "国产主播",
-      "国产自拍",
-      "无码专区",
-      "欧美性爱",
-      "熟女人妻",
-      "强奸乱伦",
-      "巨乳美乳",
-      "中文字幕",
-      "制服诱惑",
-      "女同性恋",
-      "卡通动画",
-      "视频伦理",
-      "少女萝莉",
-      "重口色情",
-      "人兽性交",
-      "福利姬"
-    ],
-    "isAdult": true,
-    "cn": {
-      "ok": true,
-      "count": 1,
-      "ms": 273,
-      "sample": "李沁 人生于世 承余庆 庆余年 步兵无码"
-    },
-    "en": {
-      "ok": false,
-      "count": 0,
-      "ms": 272,
-      "sample": ""
-    },
-    "jp": {
-      "ok": false,
-      "count": 0,
-      "ms": 272,
-      "sample": ""
-    },
-    "ok": true,
-    "buckets": {
-      "欧美剧": 0,
-      "日韩剧": 0,
-      "港台剧": 0,
-      "欧美电影": 0,
-      "日韩电影": 0,
-      "海外综艺": 0,
-      "海外动漫": 0,
-      "动漫": 0,
-      "短剧": 0,
-      "综艺": 0,
-      "体育": 0,
-      "纪录": 0
-    },
-    "overseasTotal": 0,
-    "libraryTotal": 0,
     "mirrors": []
   }
 ]

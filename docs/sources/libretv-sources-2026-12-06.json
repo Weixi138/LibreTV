@@ -1,7 +1,7 @@
 {
   "name": "LibreTV 实测可用源清单（2026-12-06）",
-  "version": 3,
-  "generatedAt": "2026-12-06T14:08:11.515Z",
+  "version": 4,
+  "generatedAt": "2026-12-06T14:27:59.774Z",
   "keywords": [
     {
       "lang": "cn",
@@ -16,7 +16,7 @@
       "kw": "请回答1988"
     }
   ],
-  "note": "isAdult 源受「成人内容过滤」开关控制；overseasTotal 为该源欧美/日韩/港台剧集 + 海外动漫/综艺的条目数合计",
+  "note": "已剔除成人源；overseasTotal 为该源欧美/日韩/港台剧集 + 海外动漫/综艺的条目数合计",
   "sources": [
     {
       "name": "巨量资源",
@@ -28,7 +28,7 @@
       "url": "https://bfzy2.tv/api.php/provide/vod",
       "overseasTotal": 23895,
       "mirrors": [
-        "https://bfzyapi.com/api.php/provide/vod"
+        "https://app.bfzyapi.com/api.php/provide/vod"
       ]
     },
     {
@@ -50,7 +50,7 @@
       "overseasTotal": 19515
     },
     {
-      "name": "优质资源",
+      "name": "优质资源·yyzytv",
       "url": "https://api.yyzy-tv.vip/inc/apijson.php",
       "overseasTotal": 17720,
       "mirrors": [
@@ -58,7 +58,7 @@
       ]
     },
     {
-      "name": "优质资源",
+      "name": "优质资源·1080zyku",
       "url": "https://api.1080zyku.com/inc/api_mac10.php",
       "overseasTotal": 17720
     },
@@ -89,12 +89,12 @@
       ]
     },
     {
-      "name": "金鹰资源",
+      "name": "金鹰资源·jyzyapi",
       "url": "https://jyzyapi.com/provide/vod",
       "overseasTotal": 12237
     },
     {
-      "name": "jinying",
+      "name": "金鹰资源·jinyingzy",
       "url": "https://jinyingzy.com/api.php/provide/vod",
       "overseasTotal": 12237
     },
@@ -108,6 +108,7 @@
       "url": "https://subocj.com/api.php/provide/vod",
       "overseasTotal": 12222,
       "mirrors": [
+        "https://api.xinlangapi.com/xinlangapi.php/provide/vod",
         "https://subocaiji.com/api.php/provide/vod"
       ]
     },
@@ -115,11 +116,6 @@
       "name": "豪华资源",
       "url": "https://hhzyapi.com/api.php/provide/vod",
       "overseasTotal": 12221
-    },
-    {
-      "name": "新浪采集",
-      "url": "https://api.xinlangapi.com/xinlangapi.php/provide/vod",
-      "overseasTotal": 12209
     },
     {
       "name": "极速资源",
@@ -147,7 +143,7 @@
     {
       "name": "秒播资源",
       "url": "https://api.zeqaht.com/api.php/provide/vod",
-      "overseasTotal": 9778
+      "overseasTotal": 9779
     },
     {
       "name": "蜜源资源",
@@ -181,49 +177,6 @@
       "name": "建安资源",
       "url": "http://154.219.117.232:9981/jacloudapi.php/provide/vod",
       "overseasTotal": 1059
-    },
-    {
-      "name": "辣椒资源",
-      "url": "http://apilj.com/api.php/provide/vod",
-      "isAdult": true
-    },
-    {
-      "name": "鲨鱼资源",
-      "url": "https://shayuapi.com/api.php/provide/vod",
-      "isAdult": true
-    },
-    {
-      "name": "155资源",
-      "url": "https://155api.com/api.php/provide/vod",
-      "isAdult": true
-    },
-    {
-      "name": "蕃茄资源",
-      "url": "https://fqzy.me/api.php/provide/vod",
-      "isAdult": true
-    },
-    {
-      "name": "精品资源",
-      "url": "https://www.jingpinx.com/api.php/provide/vod",
-      "isAdult": true
-    },
-    {
-      "name": "玉兔资源",
-      "url": "https://apiyutu.com/api.php/provide/vod",
-      "isAdult": true,
-      "mirrors": [
-        "https://apilsbzy1.com/api.php/provide/vod"
-      ]
-    },
-    {
-      "name": "滴滴资源",
-      "url": "https://api.ddapi.cc/api.php/provide/vod",
-      "isAdult": true
-    },
-    {
-      "name": "乐播资源",
-      "url": "https://lbapi9.com/api.php/provide/vod",
-      "isAdult": true
     }
   ]
 }

@@ -467,7 +467,7 @@ export function DanmakuPanel({
           <div>
             <h2 className="text-base font-semibold text-content">跨站弹幕源管理</h2>
             <p className="text-xs text-muted mt-0.5">
-              支持自建弹弹play 兼容源（danmu_api）、通用 URL 模板与 B站 XML
+              支持公共弹幕库（zxz-danmuku 双向读写）、自建弹弹play 兼容源（danmu_api）、通用 URL 模板与 B站 XML
             </p>
           </div>
           <button type="button" onClick={clearDanmakuCache} className="btn-ghost btn-sm">
@@ -487,9 +487,17 @@ export function DanmakuPanel({
           />
           <select
             value={formType}
-            onChange={(e) => setFormType(e.target.value as DanmakuProviderType)}
+            onChange={(e) => {
+              const nextType = e.target.value as DanmakuProviderType;
+              setFormType(nextType);
+              if (nextType === 'zxz-danmuku' && !editingId && !formUrl.trim()) {
+                setFormUrl('https://danmu.zxz.ee/');
+                if (!formName.trim()) setFormName('公共弹幕库 (danmu.zxz.ee)');
+              }
+            }}
             className="input sm:col-span-2 bg-surface"
           >
+            <option value="zxz-danmuku">zxz 公共弹幕库</option>
             <option value="dandan-compat">弹弹play 兼容</option>
             <option value="direct-template">URL 模板</option>
             <option value="xml-url">B站 XML</option>
@@ -498,7 +506,7 @@ export function DanmakuPanel({
             type="text"
             value={formUrl}
             onChange={(e) => setFormUrl(e.target.value)}
-            placeholder="接口地址 URL"
+            placeholder={formType === 'zxz-danmuku' ? 'https://danmu.zxz.ee/' : '接口地址 URL'}
             className="input sm:col-span-4 bg-surface"
           />
           <input
@@ -515,6 +523,32 @@ export function DanmakuPanel({
             placeholder={editingId ? 'AppSecret（留空则保留原密钥）' : 'AppSecret（可选）'}
             className="input sm:col-span-2 bg-surface"
           />
+          <div className="sm:col-span-12 text-[11px] text-muted bg-surface/80 border border-line/60 rounded-xl px-3 py-2 leading-relaxed">
+            {formType === 'zxz-danmuku' && (
+              <span>
+                <strong className="text-content font-medium">zxz-danmuku 协议：</strong>
+                支持 <code className="font-mono">GET ?mode=artplayer&amp;type=json&amp;id=...</code> 拉取与 <code className="font-mono">POST /</code> 双向发送弹幕；自动按归一化片名+集数生成 MD5，或使用播放页绑定的 B站/腾讯/爱奇艺/优酷/芒果TV 链接。
+              </span>
+            )}
+            {formType === 'dandan-compat' && (
+              <span>
+                <strong className="text-content font-medium">dandan-compat 协议：</strong>
+                对接自建 danmu_api 或弹弹play v2 兼容接口（<code className="font-mono">/api/v2/search/episodes</code> 与 <code className="font-mono">/api/v2/comment/&#123;id&#125;</code>），可选配置 AppId / AppSecret 签名。
+              </span>
+            )}
+            {formType === 'direct-template' && (
+              <span>
+                <strong className="text-content font-medium">direct-template 协议：</strong>
+                支持 <code className="font-mono">&#123;title&#125;</code>、<code className="font-mono">&#123;episode&#125;</code>、<code className="font-mono">&#123;episodeId&#125;</code>、<code className="font-mono">&#123;url&#125;</code> 占位符，兼容 JSON 数组与 XML 响应。
+              </span>
+            )}
+            {formType === 'xml-url' && (
+              <span>
+                <strong className="text-content font-medium">xml-url 协议：</strong>
+                解析标准 B站 XML（<code className="font-mono">&lt;d p=&quot;...&quot;&gt;文本&lt;/d&gt;</code>），支持相同 URL 模板占位符。
+              </span>
+            )}
+          </div>
           <div className="sm:col-span-12 flex flex-wrap gap-2">
             <button
               type="button"

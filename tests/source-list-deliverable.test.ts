@@ -40,19 +40,31 @@ describe('docs/sources 采集源交付物', () => {
     expect(new Set(parsed.sources.map((s) => s.url)).size).toBe(parsed.sources.length);
   });
 
-  it('isAdult 标记完整透传，且成人源不进入默认源', () => {
+  it('交付物不含任何成人标记源，且剔除名单未回流', () => {
     const raw = JSON.parse(fs.readFileSync(listFile, 'utf8'));
     const parsed = parseSourceListPayload(raw);
     const adultInRaw = raw.sources.filter((s: { isAdult?: boolean }) => s.isAdult === true).length;
     const adultInParsed = parsed.sources.filter((s) => s.isAdult === true).length;
 
-    expect(adultInRaw).toBeGreaterThan(0);
-    expect(adultInParsed).toBe(adultInRaw);
+    // 成人源在流水线里被硬剔除，交付物里不该再有 isAdult 标记
+    expect(adultInRaw).toBe(0);
+    expect(adultInParsed).toBe(0);
 
     const defaults = JSON.parse(fs.readFileSync(defaultFile, 'utf8')) as { name: string; url: string }[];
-    const adultUrls = new Set(parsed.sources.filter((s) => s.isAdult).map((s) => s.url));
+    const delivered = new Set(parsed.sources.map((s) => s.url));
     for (const d of defaults) {
-      expect(adultUrls.has(d.url)).toBe(false);
+      expect(delivered.has(d.url.replace(/\/+$/, ''))).toBe(true);
+    }
+
+    // 剔除名单（tools/out/adult-dropped.json）里的 host 不得出现在交付物里
+    const droppedFile = path.join(DOCS, 'tools', 'out', 'adult-dropped.json');
+    if (fs.existsSync(droppedFile)) {
+      const dropped = JSON.parse(fs.readFileSync(droppedFile, 'utf8')) as { name: string; host: string }[];
+      expect(dropped.length).toBeGreaterThan(0);
+      const deliveredHosts = new Set(parsed.sources.map((s) => new URL(s.url).host));
+      for (const d of dropped) {
+        expect(deliveredHosts.has(d.host)).toBe(false);
+      }
     }
   });
 

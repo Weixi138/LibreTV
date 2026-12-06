@@ -75,7 +75,7 @@ line(parsed.length === payload.sources.length, `全部 ${payload.sources.length}
 line(parsed.length <= 100, `未超过 MAX_VOD_SOURCES=100 (n=${parsed.length})`);
 
 const adultCount = parsed.filter((s) => s.isAdult).length;
-line(adultCount > 0, `isAdult 标记被保留 (n=${adultCount})`);
+line(adultCount === 0, `交付物不含成人标记源 (n=${adultCount})`);
 
 // default-sources.txt 必须是单行合法 JSON 数组
 const txt = fs.readFileSync(TXT_FILE, 'utf8').trim();
@@ -94,6 +94,15 @@ line(
 );
 line(core.length <= 16, `DEFAULT_SOURCES 条目数适合塞进环境变量 (n=${core.length})`);
 line(Buffer.byteLength(txt) < 4096, `default-sources.txt 字节数 ${Buffer.byteLength(txt)} < 4096`);
+
+// 剔除名单硬校验：adult-dropped.json 里的每条 host 都不得出现在交付物中
+const droppedFile = path.join(HERE, 'out', 'adult-dropped.json');
+if (fs.existsSync(droppedFile)) {
+  const dropped = JSON.parse(fs.readFileSync(droppedFile, 'utf8'));
+  const deliveredHosts = new Set(parsed.map((s) => new URL(s.url).host));
+  const leaked = dropped.filter((d) => deliveredHosts.has(d.host)).map((d) => `${d.name}(${d.host})`);
+  line(leaked.length === 0, `剔除的成人源未回流交付物 (检查 ${dropped.length} 条, 泄漏 ${leaked.length}${leaked.length ? ': ' + leaked.join(', ') : ''})`);
+}
 
 // ---------------- 2. 存活复核 ----------------
 console.log('\n== 存活复核（重新请求，不用缓存） ==');

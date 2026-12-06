@@ -8,10 +8,16 @@
  *   node docs/sources/tools/harvest-and-verify.mjs --concurrency 6 --timeout 15000 --attempts 2
  *   node docs/sources/tools/harvest-and-verify.mjs --write            # 覆写 docs/sources 下交付物
  *   node docs/sources/tools/harvest-and-verify.mjs --no-cache         # 忽略 out/cache 重抓
+ *   node docs/sources/tools/harvest-and-verify.mjs --keep-adult       # 保留成人源（默认剔除）
  *
  * 产出:
  *   tools/out/final-sources.json   全量实测结果（含每源分类桶、海外总量、耗时、品牌归并信息）
  *   tools/out/report.md            人读报告
+ *
+ * 成人源策略（默认）:
+ *   成人标记源不进交付物，也不进 final-sources.json 的定稿段；它们单独落在
+ *   tools/out/adult-dropped.json 供审计。交付物里 isAdult 字段恒为缺失，
+ *   下游 LibreTV 的「成人内容过滤」开关仍然对「正常站里的伦理片分类」生效。
  *   加 --write 时: ../libretv-sources-<date>.json  ../default-sources.txt
  *
  * 判定标准（苹果 CMS V10 / MacCMS10 通用）:
@@ -43,6 +49,8 @@ const TIMEOUT = Number(arg('timeout', 15000));
 const ATTEMPTS = Number(arg('attempts', 2));
 const USE_CACHE = !flag('no-cache');
 const WRITE = flag('write');
+// 默认剔除成人标记源；--keep-adult 仅用于审计对照，不写进交付物。
+const KEEP_ADULT = flag('keep-adult');
 const DATE = new Date().toISOString().slice(0, 10);
 
 const UA =
@@ -400,35 +408,78 @@ for (const r of byHost.values()) {
   brands[brands.indexOf(hit)] = keep;
 }
 
-const final = brands
+// 品牌名归一：拼音/英文名（ikun、jinying、zuidame、baofeng2）在同一个图床下
+// 若存在中文名，就采用中文名——图床域名即品牌身份，同一图床的不同端点属于同一品牌。
+const picToCnName = new Map();
+for (const r of brands) {
+  if (!r.fpPicHost) continue;
+  if (!/[\u4e00-\u9fa5]/.test(r.name)) continue;
+  const cur = picToCnName.get(r.fpPicHost);
+  // 取更完整的中文名（长度优先，避免「量子」压过「量子资源」）
+  if (!cur || r.name.length > cur.length) picToCnName.set(r.fpPicHost, r.name);
+}
+for (const r of brands) {
+  if (/[\u4e00-\u9fa5]/.test(r.name)) continue;
+  const cn = r.fpPicHost && picToCnName.get(r.fpPicHost);
+  if (cn) r.name = cn;
+}
+
+// 成人源硬剔除：默认不进交付物，单独落盘供审计。
+// 「正常站里带伦理片/港台三级这类分区」的综合站不算成人源，仍保留，
+// 由 LibreTV 前端的「成人内容过滤」开关在分类层过滤（见 cms-parser 的 ADULT_KEYWORDS）。
+const allBrands = brands
   .map(({ fpNames, fpIds, fpPicHost, score, ...rest }) => rest)
   .sort((a, b) => Number(a.isAdult) - Number(b.isAdult) || (b.overseasTotal || 0) - (a.overseasTotal || 0));
+const adultDropped = allBrands.filter((r) => r.isAdult);
+const final = KEEP_ADULT ? allBrands : allBrands.filter((r) => !r.isAdult);
+// 同名去歧义：同品牌的不同内容分片（如「优质资源」有 api.yzzy-api 与 api.1080zyku 两个端点，
+// 图床相同但片库不同）必须能区分，否则用户在源列表里看到两条一样的名字无法判断。
+// 标签取「去掉常见前缀后的首段域名」：api.yyzy-tv.vip -> yyzy-tv，api.1080zyku.com -> 1080zyku。
+const shortTag = (host) => {
+  const h = host.replace(/^www\./, '');
+  const parts = h.split('.');
+  const labels = parts[0] && /^(api|caiji|cj|app|www|m|vip|ok)$/i.test(parts[0]) && parts.length > 2 ? parts.slice(1) : parts;
+  return labels[0].replace(/-/g, '');
+};
+const nameCount = new Map();
+for (const r of final) nameCount.set(r.name, (nameCount.get(r.name) || 0) + 1);
+for (const r of final) {
+  if (nameCount.get(r.name) > 1) r.name = `${r.name}·${shortTag(r.host)}`;
+}
+// 二次去重：加标签后仍同名（不同域名同一短标签）则退回完整域名
+const again = new Map();
+for (const r of final) again.set(r.name, (again.get(r.name) || 0) + 1);
+for (const r of final) {
+  if (again.get(r.name) > 1) r.name = `${r.name}·${r.host}`;
+}
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 fs.writeFileSync(path.join(OUT_DIR, 'final-sources.json'), JSON.stringify(final, null, 2));
+// 被剔除的成人源单独留档：审计、回归对比、以及「用户自己主动要」时才用得上。
+fs.writeFileSync(path.join(OUT_DIR, 'adult-dropped.json'), JSON.stringify(adultDropped, null, 2));
 
-const normal = final.filter((r) => !r.isAdult);
-const adult = final.filter((r) => r.isAdult);
+const normal = final;
+const adult = adultDropped;
 const overseasRich = normal.filter((r) => (r.overseasTotal || 0) >= 500);
 const dead = results.filter((r) => !r.ok);
-const merged = results.filter((r) => r.ok).length - final.length;
+const merged = results.filter((r) => r.ok).length - allBrands.length;
 
 console.log(`\n=== 汇总 ===`);
-console.log(`候选 ${results.length} / 存活 ${results.filter((r) => r.ok).length} / 定稿 ${final.length}（域名+品牌两级去重合并掉 ${merged}）`);
-console.log(`正常 ${normal.length} / 成人 ${adult.length} / 死亡 ${dead.length}`);
-console.log(`海外片库 >=500 的正常源 ${overseasRich.length} 个`);
+console.log(`候选 ${results.length} / 存活 ${results.filter((r) => r.ok).length} / 品牌去重后 ${allBrands.length}（合并掉 ${merged}）`);
+console.log(`交付 ${normal.length} / 剔除成人 ${adult.length} / 死亡 ${dead.length}`);
+console.log(`海外片库 >=500 的交付源 ${overseasRich.length} 个`);
 
 // ---------------------------------------------------------------- 报告
 const esc = (s) => String(s).replace(/\|/g, '\\|');
 const md = [];
 md.push(`# 采集源实测报告 ${DATE}\n`);
-md.push(`- 候选 ${results.length}，存活 ${results.filter((r) => r.ok).length}，域名 + 品牌两级去重后 **${final.length}**`);
-md.push(`- 正常源 ${normal.length}，成人标记源 ${adult.length}，不可用 ${dead.length}`);
-md.push(`- 海外片库 >=500 的正常源：${overseasRich.length}\n`);
+md.push(`- 候选 ${results.length}，存活 ${results.filter((r) => r.ok).length}，域名 + 品牌两级去重后 **${allBrands.length}**`);
+md.push(`- 交付 ${normal.length}，**剔除成人标记源 ${adult.length}**，不可用 ${dead.length}`);
+md.push(`- 海外片库 >=500 的交付源：${overseasRich.length}\n`);
 md.push(`> 口径：桶值来自 \`{api}?ac=videolist&t=<type_id>&pg=1\` 的 \`total\` 字段。`);
 md.push(`> MacCMS 的「电影」通常按类型切（动作片/喜剧片…），地区只在剧集/动漫/综艺上体现，`);
 md.push(`> 因此「欧美电影」「日韩电影」两桶在多数站为 0 属于数据事实。\n`);
-md.push(`## 正常源（按海外片库降序）\n`);
+md.push(`## 交付源（按海外片库降序）\n`);
 md.push(`| 名称 | API | 分类数 | 海外片库 | 欧美剧 | 日韩剧 | 港台剧 | 欧美电影 | 日韩电影 | 海外综艺 | 海外动漫 | 延迟 | 镜像 |`);
 md.push(`| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |`);
 for (const r of normal) {
@@ -437,11 +488,15 @@ for (const r of normal) {
     `| ${esc(r.name)} | ${esc(r.api)} | ${r.classCount} | ${r.overseasTotal || 0} | ${b['欧美剧'] || 0} | ${b['日韩剧'] || 0} | ${b['港台剧'] || 0} | ${b['欧美电影'] || 0} | ${b['日韩电影'] || 0} | ${b['海外综艺'] || 0} | ${b['海外动漫'] || 0} | ${r.listMs}ms | ${(r.mirrors || []).length} |`,
   );
 }
-md.push(`\n## 成人标记源\n`);
-md.push(`| 名称 | API | 分类数 | 延迟 | 镜像 |`);
+md.push(`\n## 已剔除的成人标记源（不进交付物）\n`);
+md.push(`| 名称 | API | 分类数 | 成人分类占比 | 镜像 |`);
 md.push(`| --- | --- | ---: | ---: | ---: |`);
-for (const r of adult)
-  md.push(`| ${esc(r.name)} | ${esc(r.api)} | ${r.classCount} | ${r.listMs}ms | ${(r.mirrors || []).length} |`);
+for (const r of adult) {
+  const cls = r.classNames || [];
+  const hit = cls.filter((n) => ADULT_TERM.test(n)).length;
+  const ratio = cls.length ? (hit / cls.length).toFixed(2) : '0.00';
+  md.push(`| ${esc(r.name)} | ${esc(r.api)} | ${r.classCount} | ${ratio} | ${(r.mirrors || []).length} |`);
+}
 md.push(`\n## 不可用\n`);
 md.push(`| 名称 | API | 原因 |`);
 md.push(`| --- | --- | --- |`);
@@ -452,13 +507,12 @@ fs.writeFileSync(path.join(OUT_DIR, 'report.md'), md.join('\n'));
 if (WRITE) {
   const json = {
     name: `LibreTV 实测可用源清单（${DATE}）`,
-    version: 3,
+    version: 4,
     generatedAt: new Date().toISOString(),
     keywords: KEYWORDS.map(([lang, kw]) => ({ lang, kw })),
-    note: 'isAdult 源受「成人内容过滤」开关控制；overseasTotal 为该源欧美/日韩/港台剧集 + 海外动漫/综艺的条目数合计',
+    note: '已剔除成人源；overseasTotal 为该源欧美/日韩/港台剧集 + 海外动漫/综艺的条目数合计',
     sources: final.map((r) => {
       const o = { name: r.name, url: r.api };
-      if (r.isAdult) o.isAdult = true;
       if (r.overseasTotal) o.overseasTotal = r.overseasTotal;
       if (r.mirrors && r.mirrors.length) o.mirrors = r.mirrors;
       return o;

@@ -29,6 +29,7 @@ import {
 } from '@/lib/skip-marks';
 import type { PlayerSkipApi } from '@/components/player-shell';
 import { WatchSidebarTabs, type WatchSidebarTab } from '@/components/watch-sidebar-tabs';
+import { DanmakuEmitter } from '@/components/danmaku-emitter';
 import { useToast } from '@/components/toast';
 import { enqueueDownload } from '@/components/download-manager';
 import { Icon } from '@/components/icon';
@@ -38,7 +39,7 @@ import { qualityKey } from '@/lib/quality';
 import { copyToClipboard } from '@/lib/clipboard';
 import { alignEpisodeIndex } from '@/lib/episode-align';
 import { normalizeMediaTitle } from '@/lib/title-normalize';
-import type { DanmakuDiagnostic, DanmakuItem } from '@/lib/danmaku';
+import type { DanmakuDiagnostic, DanmakuItem, DanmakuMode } from '@/lib/danmaku';
 import {
   detectAndDecodeSubtitle,
   parseSubtitle,
@@ -125,6 +126,9 @@ function WatchContent() {
   const [danmakuMatchedTitle, setDanmakuMatchedTitle] = useState<string | undefined>(undefined);
   const [danmakuDiagnostics, setDanmakuDiagnostics] = useState<DanmakuDiagnostic[]>([]);
   const [danmakuLoading, setDanmakuLoading] = useState(false);
+  const [zxzVideoId, setZxzVideoId] = useState<string | undefined>(undefined);
+  const [boundMediaUrl, setBoundMediaUrl] = useState('');
+  const [danmakuSending, setDanmakuSending] = useState(false);
   const [manualDanmakuEpId, setManualDanmakuEpId] = useState<{ episodeId: number; label: string } | null>(null);
   const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
   const [subtitleFileName, setSubtitleFileName] = useState<string | undefined>(undefined);
@@ -534,6 +538,8 @@ function WatchContent() {
   // 换集时重置手动弹幕匹配、AB 循环与预载计数
   useEffect(() => {
     setManualDanmakuEpId(null);
+    setBoundMediaUrl('');
+    setZxzVideoId(undefined);
     setAbLoop({ a: null, b: null });
     setPrefetchedSeconds(0);
     stallSwitchingRef.current = false;
@@ -551,6 +557,9 @@ function WatchContent() {
       params.set('title', videoTitle);
       params.set('episode', String(currentIndex + 1));
     }
+    if (boundMediaUrl) {
+      params.set('mediaUrl', boundMediaUrl);
+    }
     fetch(`/api/danmaku?${params.toString()}`, { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then(
@@ -560,6 +569,7 @@ function WatchContent() {
             sources?: string[];
             matchedAnimeTitle?: string;
             matchedEpisodeTitle?: string;
+            zxzVideoId?: string;
             diagnostics?: DanmakuDiagnostic[];
           } | null
         ) => {
@@ -567,6 +577,7 @@ function WatchContent() {
           setDanmakuComments(data.comments ?? []);
           setDanmakuSources(data.sources ?? []);
           setDanmakuDiagnostics(data.diagnostics ?? []);
+          setZxzVideoId(data.zxzVideoId);
           setDanmakuMatchedTitle(
             manualDanmakuEpId?.label ||
               [data.matchedAnimeTitle, data.matchedEpisodeTitle].filter(Boolean).join(' · ') ||
@@ -579,7 +590,53 @@ function WatchContent() {
         if (!controller.signal.aborted) setDanmakuLoading(false);
       });
     return () => controller.abort();
-  }, [verified, videoTitle, currentIndex, manualDanmakuEpId]);
+  }, [verified, videoTitle, currentIndex, manualDanmakuEpId, boundMediaUrl]);
+
+  // 发送弹幕到公共弹幕库（乐观上屏 + POST /api/danmaku/send）
+  const handleSendDanmaku = useCallback(
+    async (payload: { text: string; color: string; mode: DanmakuMode }): Promise<boolean> => {
+      if (danmakuSending) return false;
+      const currentTime = Math.max(0, Math.round((playerApiRef.current?.getCurrentTime() ?? 0) * 100) / 100);
+      const optimisticItem: DanmakuItem = {
+        time: currentTime,
+        text: payload.text,
+        color: payload.color,
+        mode: payload.mode,
+        source: '我',
+        isSelf: true,
+      };
+      setDanmakuComments((prev) => [...prev, optimisticItem]);
+      setDanmakuSending(true);
+      try {
+        const res = await fetch('/api/danmaku/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            player: zxzVideoId,
+            title: videoTitle,
+            episode: currentIndex + 1,
+            mediaUrl: boundMediaUrl || undefined,
+            text: payload.text,
+            color: payload.color,
+            time: currentTime,
+            type: payload.mode,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || '发送弹幕失败');
+        }
+        return true;
+      } catch (err) {
+        setDanmakuComments((prev) => prev.filter((item) => item !== optimisticItem));
+        toast(err instanceof Error ? err.message : '发送弹幕失败', 'error');
+        return false;
+      } finally {
+        setDanmakuSending(false);
+      }
+    },
+    [boundMediaUrl, currentIndex, danmakuSending, toast, videoTitle, zxzVideoId]
+  );
 
   // 睡眠定时（定时渐弱停止）
   useEffect(() => {
@@ -711,7 +768,13 @@ function WatchContent() {
         );
         const best = tested
           .filter((t) => t.ok && (t.detail?.episodes.length ?? 0) > 0)
-          .sort((a, b) => a.ms - b.ms)[0];
+          .sort((a, b) => {
+            const ha = store.sourceHealth[a.source.key];
+            const hb = store.sourceHealth[b.source.key];
+            const penaltyA = (ha?.ok === false ? 2000 : 0) + (ha?.failStreak ?? 0) * 800;
+            const penaltyB = (hb?.ok === false ? 2000 : 0) + (hb?.failStreak ?? 0) * 800;
+            return a.ms + penaltyA - (b.ms + penaltyB);
+          })[0];
 
         if (!best || !best.detail) {
           dismissLiveActivity('source-switch');
@@ -959,6 +1022,28 @@ function WatchContent() {
                 </span>
               )}
             </div>
+
+            {currentUrl && (
+              <DanmakuEmitter
+                enabled={store.danmakuSettings.enabled}
+                onToggleEnabled={() =>
+                  store.updateSettings({
+                    danmakuSettings: {
+                      ...store.danmakuSettings,
+                      enabled: !store.danmakuSettings.enabled,
+                    },
+                  })
+                }
+                onSend={handleSendDanmaku}
+                sending={danmakuSending}
+                boundMediaUrl={boundMediaUrl}
+                onBindMediaUrl={(nextUrl) => {
+                  setBoundMediaUrl(nextUrl);
+                  toast(nextUrl ? '已绑定外部平台链接，正在同步弹幕' : '已恢复自动匹配弹幕', 'info');
+                }}
+                activeProviderLabel={danmakuSources[0] || 'danmu.zxz.ee'}
+              />
+            )}
             <p className="text-xs text-faint">
               {source.name}
               {episodes.length > 0 && ` · 第 ${currentIndex + 1}/${episodes.length} 集`}
@@ -1014,6 +1099,28 @@ function WatchContent() {
                 </div>
               )}
             </div>
+
+            {currentUrl && (
+              <DanmakuEmitter
+                enabled={store.danmakuSettings.enabled}
+                onToggleEnabled={() =>
+                  store.updateSettings({
+                    danmakuSettings: {
+                      ...store.danmakuSettings,
+                      enabled: !store.danmakuSettings.enabled,
+                    },
+                  })
+                }
+                onSend={handleSendDanmaku}
+                sending={danmakuSending}
+                boundMediaUrl={boundMediaUrl}
+                onBindMediaUrl={(nextUrl) => {
+                  setBoundMediaUrl(nextUrl);
+                  toast(nextUrl ? '已绑定外部平台链接，正在同步弹幕' : '已恢复自动匹配弹幕', 'info');
+                }}
+                activeProviderLabel={danmakuSources[0] || 'danmu.zxz.ee'}
+              />
+            )}
             <button
               className="btn-ghost btn-sm"
               onClick={() => {
@@ -1127,6 +1234,7 @@ function WatchContent() {
                   onPrefetchSeconds={setPrefetchedSeconds}
                   onStallSwitchSource={(t) => void handleStallSwitchSource(t)}
                   onRequestSwitchSource={() => setSwitchOpen(true)}
+                  customSettings={store.playerCustomSettings}
                   onQuality={(height) => {
                     // 播放实测是最权威的画质来源，回写后搜索列表里该「源 + 影片」直接显示
                     if (!sourceKey || !vodId) return;
@@ -1147,6 +1255,28 @@ function WatchContent() {
                 </div>
               )}
             </div>
+
+            {currentUrl && (
+              <DanmakuEmitter
+                enabled={store.danmakuSettings.enabled}
+                onToggleEnabled={() =>
+                  store.updateSettings({
+                    danmakuSettings: {
+                      ...store.danmakuSettings,
+                      enabled: !store.danmakuSettings.enabled,
+                    },
+                  })
+                }
+                onSend={handleSendDanmaku}
+                sending={danmakuSending}
+                boundMediaUrl={boundMediaUrl}
+                onBindMediaUrl={(nextUrl) => {
+                  setBoundMediaUrl(nextUrl);
+                  toast(nextUrl ? '已绑定外部平台链接，正在同步弹幕' : '已恢复自动匹配弹幕', 'info');
+                }}
+                activeProviderLabel={danmakuSources[0] || 'danmu.zxz.ee'}
+              />
+            )}
 
             {/* 影片标题与外部播放 / 进阶工具栏（遵循 v5 渐进式披露，保持主画布克制清爽） */}
             <div className="mt-3.5 space-y-2.5">
@@ -1565,6 +1695,12 @@ function WatchContent() {
               store.updateSettings({ playbackRate: rate });
               playerApiRef.current?.setPlaybackRate?.(rate);
             }}
+            playerCustomSettings={store.playerCustomSettings}
+            onUpdatePlayerCustom={(patch) =>
+              store.updateSettings({
+                playerCustomSettings: { ...store.playerCustomSettings, ...patch },
+              })
+            }
             videoDesc={detailQuery.data?.videoInfo?.desc}
             videoYear={detailQuery.data?.videoInfo?.year}
             videoType={detailQuery.data?.videoInfo?.typeName}

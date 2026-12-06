@@ -24,3 +24,4 @@ docs/sources/tools/out/cache/
 # 迁移期旧文件归档（不入库）
 .legacy/
 dist/
+*.bak

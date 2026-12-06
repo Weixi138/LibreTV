@@ -11,6 +11,42 @@ import { PERSIST_KEY, createThrottledStorage, subscribePersistChanges } from './
 import { DEFAULT_DANMAKU_SETTINGS, type DanmakuSettings } from './danmaku';
 import { DEFAULT_SUBTITLE_SETTINGS, type SubtitleSettings } from './subtitle';
 
+export type PlayerCustomTheme = 'glass-light' | 'cinema-dark' | 'minimal';
+export type PlayerAspectRatio = 'auto' | '16:9' | '4:3' | 'cover';
+export type PlayerBufferProfile = 'fast' | 'balanced' | 'stable';
+
+export interface PlayerVideoFilter {
+  brightness: number;
+  contrast: number;
+  saturate: number;
+  warmEyeCare: boolean;
+}
+
+export interface PlayerCustomSettings {
+  theme: PlayerCustomTheme;
+  aspectRatio: PlayerAspectRatio;
+  videoFilter: PlayerVideoFilter;
+  bufferProfile: PlayerBufferProfile;
+  autoSwitchOnStall: boolean;
+  longPressRate: 2 | 2.5 | 3;
+  doubleClickAction: 'fullscreen' | 'playpause';
+}
+
+export const DEFAULT_PLAYER_CUSTOM_SETTINGS: PlayerCustomSettings = {
+  theme: 'glass-light',
+  aspectRatio: 'auto',
+  videoFilter: {
+    brightness: 1.0,
+    contrast: 1.0,
+    saturate: 1.0,
+    warmEyeCare: false,
+  },
+  bufferProfile: 'balanced',
+  autoSwitchOnStall: true,
+  longPressRate: 3,
+  doubleClickAction: 'fullscreen',
+};
+
 /**
  * 全局设置（zustand + localStorage 持久化）。
  * 旧版把 10+ 个零散 localStorage key 当作跨页面状态总线，这里统一为单一 store。
@@ -85,6 +121,8 @@ export interface AppSettings {
   danmakuSettings: DanmakuSettings;
   /** 多语言字幕偏好 */
   subtitleSettings: SubtitleSettings;
+  /** 自定义播放器 2.0 偏好 */
+  playerCustomSettings: PlayerCustomSettings;
   /**
    * 无痕观影模式：开启后本会话不写入观看历史、播放进度与搜索记录。
    * 刻意不进入 partialize（刷新即恢复关闭），符合「临时无痕」的语义。
@@ -416,6 +454,7 @@ export const useAppStore = create<AppState>()(
       playbackRate: 1.0,
       danmakuSettings: DEFAULT_DANMAKU_SETTINGS,
       subtitleSettings: DEFAULT_SUBTITLE_SETTINGS,
+      playerCustomSettings: DEFAULT_PLAYER_CUSTOM_SETTINGS,
       incognitoMode: false,
       announcementDismissedText: '',
       notifySettings: {
@@ -1000,6 +1039,18 @@ export const useAppStore = create<AppState>()(
         if (version < 9) {
           state.doubanCategories = normalizeDoubanCategories(state.doubanCategories);
         }
+        state.danmakuSettings = {
+          ...DEFAULT_DANMAKU_SETTINGS,
+          ...(state.danmakuSettings ?? {}),
+        };
+        state.playerCustomSettings = {
+          ...DEFAULT_PLAYER_CUSTOM_SETTINGS,
+          ...(state.playerCustomSettings ?? {}),
+          videoFilter: {
+            ...DEFAULT_PLAYER_CUSTOM_SETTINGS.videoFilter,
+            ...(state.playerCustomSettings?.videoFilter ?? {}),
+          },
+        };
         return state as AppState;
       },
       // envSources 由服务端每次下发，不进 localStorage；
@@ -1031,6 +1082,8 @@ export const useAppStore = create<AppState>()(
         imageProxyMode: s.imageProxyMode,
         imageProxyModeTouched: s.imageProxyModeTouched,
         customImageProxy: s.customImageProxy,
+        danmakuSettings: s.danmakuSettings,
+        playerCustomSettings: s.playerCustomSettings,
       }),
       // 同步 storage 会在模块加载时立即 rehydrate（早于 React hydration），
       // 一旦首屏渲染依赖持久化状态就会与 SSR 输出不一致。

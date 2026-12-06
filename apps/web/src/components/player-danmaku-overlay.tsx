@@ -31,7 +31,23 @@ interface ActiveLaneItem {
   lane: number;
   durationSec: number;
   createdAtMs: number;
+  isSelf?: boolean;
 }
+
+function getStrokeTextShadow(strokeStyle: DanmakuSettings['strokeStyle'] | undefined): string {
+  if (strokeStyle === 'none') return 'none';
+  if (strokeStyle === 'shadow') {
+    return '0 2px 4px rgba(0,0,0,0.92), 0 0 8px rgba(0,0,0,0.65)';
+  }
+  // 默认 thin 细描边
+  return '-1px 0 1px rgba(0,0,0,0.85), 1px 0 1px rgba(0,0,0,0.85), 0 -1px 1px rgba(0,0,0,0.85), 0 1px 1px rgba(0,0,0,0.85)';
+}
+
+const DENSITY_PROFILE = {
+  low: { maxPerFrame: 4, maxActive: 24, gapFactor: 1.45 },
+  normal: { maxPerFrame: 10, maxActive: 50, gapFactor: 1.0 },
+  high: { maxPerFrame: 18, maxActive: 85, gapFactor: 0.72 },
+} as const;
 
 /**
  * 轻量化弹幕渲染层（默认纯白细字 + 顶部 35% 区域防遮画面 + 支持透明度/字号/速度/区域/屏蔽词）
@@ -48,60 +64,91 @@ export function PlayerDanmakuOverlay({
   const nextIdRef = useRef(1);
   const lastCursorTimeRef = useRef(-1);
   const laneBusyUntilRef = useRef<Record<number, number>>({});
+  const fixedBusyUntilRef = useRef<Record<string, number>>({});
+  const spawnedSelfKeysRef = useRef<Set<string>>(new Set());
+  const timeOffset = settings.timeOffsetSec ?? 0;
+  const effectiveTime = Math.max(0, currentTime + timeOffset);
 
   const filtered = useMemo(
     () => filterDanmakuBySettings(comments, settings),
     [comments, settings]
   );
 
-  // 时间跳跃或关闭弹幕时清空画面残余弹幕
+  // 时间跳跃、偏移调整或关闭弹幕时清空画面残余弹幕
   useEffect(() => {
     if (!settings.enabled) {
       setActiveItems([]);
-      lastCursorTimeRef.current = currentTime;
+      lastCursorTimeRef.current = effectiveTime;
       return;
     }
-    if (lastCursorTimeRef.current >= 0 && Math.abs(currentTime - lastCursorTimeRef.current) > 2.5) {
+    if (lastCursorTimeRef.current >= 0 && Math.abs(effectiveTime - lastCursorTimeRef.current) > 2.5) {
       setActiveItems([]);
       laneBusyUntilRef.current = {};
-      lastCursorTimeRef.current = currentTime - 0.15;
+      fixedBusyUntilRef.current = {};
+      lastCursorTimeRef.current = effectiveTime - 0.15;
     }
-  }, [currentTime, settings.enabled]);
+  }, [effectiveTime, settings.enabled]);
 
-  // 播放推进时调度新进入时间窗的弹幕
   useEffect(() => {
-    if (!settings.enabled || paused || filtered.length === 0) return;
+    setActiveItems([]);
+    laneBusyUntilRef.current = {};
+    fixedBusyUntilRef.current = {};
+    lastCursorTimeRef.current = effectiveTime - 0.15;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timeOffset]);
 
-    const prevTime = lastCursorTimeRef.current < 0 ? currentTime - 0.25 : lastCursorTimeRef.current;
-    if (currentTime <= prevTime) {
-      lastCursorTimeRef.current = currentTime;
-      return;
-    }
-    lastCursorTimeRef.current = currentTime;
+  // 播放推进时调度新进入时间窗的弹幕（含自己刚发送的即时高亮弹幕）
+  useEffect(() => {
+    if (!settings.enabled || filtered.length === 0) return;
+
+    const now = performance.now();
+    const density = DENSITY_PROFILE[settings.maxDensity ?? 'normal'] ?? DENSITY_PROFILE.normal;
+    const antiOverlap = settings.antiOverlap ?? true;
+    const prevTime = lastCursorTimeRef.current < 0 ? effectiveTime - 0.25 : lastCursorTimeRef.current;
 
     const incoming: DanmakuItem[] = [];
+    // 自己刚发送的弹幕即使在暂停或当前秒内也立即上屏预览
     for (const item of filtered) {
-      if (item.time > prevTime && item.time <= currentTime) {
+      if (!item.isSelf) continue;
+      const selfKey = `${item.time.toFixed(2)}:${item.text}`;
+      if (!spawnedSelfKeysRef.current.has(selfKey) && Math.abs(item.time - effectiveTime) <= 1.5) {
+        spawnedSelfKeysRef.current.add(selfKey);
         incoming.push(item);
-        if (incoming.length >= 12) break; // 单帧最多发射 12 条防卡顿
+      }
+    }
+
+    if (!paused) {
+      if (effectiveTime <= prevTime) {
+        lastCursorTimeRef.current = effectiveTime;
+      } else {
+        lastCursorTimeRef.current = effectiveTime;
+        for (const item of filtered) {
+          if (item.isSelf && spawnedSelfKeysRef.current.has(`${item.time.toFixed(2)}:${item.text}`)) {
+            continue;
+          }
+          if (item.time > prevTime && item.time <= effectiveTime) {
+            incoming.push(item);
+            if (incoming.length >= density.maxPerFrame) break;
+          }
+        }
       }
     }
     if (incoming.length === 0) return;
 
     const containerHeight = containerRef.current?.clientHeight || 360;
-    const lineHeight = Math.round(settings.fontSize * 1.45);
+    const containerWidth = containerRef.current?.clientWidth || 720;
+    const lineHeight = Math.round(settings.fontSize * 1.48);
     const maxScrollLanes = Math.max(
       2,
       Math.floor((containerHeight * settings.areaRatio) / lineHeight)
     );
-    const now = performance.now();
     const baseDurationSec = Math.max(4, Math.min(14, 8.5 / Math.max(0.5, settings.speed * playbackRate)));
 
     const spawned: ActiveLaneItem[] = [];
     for (const item of incoming) {
       let lane = 0;
       if (item.mode === 'scroll') {
-        let picked = 0;
+        let picked = -1;
         let earliest = Number.POSITIVE_INFINITY;
         for (let l = 0; l < maxScrollLanes; l++) {
           const busyUntil = laneBusyUntilRef.current[l] ?? 0;
@@ -114,10 +161,31 @@ export function PlayerDanmakuOverlay({
             picked = l;
           }
         }
-        lane = picked;
-        laneBusyUntilRef.current[lane] = now + (baseDurationSec * 1000) / 3.2;
+        // 严格防重叠开启且所有轨道均被占用时，跳过非本人弹幕避免文字叠压
+        if (antiOverlap && picked >= 0 && (laneBusyUntilRef.current[picked] ?? 0) > now && !item.isSelf) {
+          if ((settings.maxDensity ?? 'normal') !== 'high') continue;
+        }
+        lane = Math.max(0, picked);
+        const estimatedWidth = Math.max(60, item.text.length * settings.fontSize * 0.95 + 28);
+        const clearMs = antiOverlap
+          ? (estimatedWidth / (containerWidth + estimatedWidth)) * baseDurationSec * 1000 * density.gapFactor + 200
+          : (baseDurationSec * 1000) / 3.5;
+        laneBusyUntilRef.current[lane] = now + clearMs;
       } else {
-        lane = spawned.length % 4;
+        const maxFixedLanes = 4;
+        let picked = 0;
+        let foundFree = false;
+        for (let l = 0; l < maxFixedLanes; l++) {
+          const key = `${item.mode}:${l}`;
+          if ((fixedBusyUntilRef.current[key] ?? 0) <= now) {
+            picked = l;
+            foundFree = true;
+            break;
+          }
+        }
+        if (antiOverlap && !foundFree && !item.isSelf) continue;
+        lane = picked;
+        fixedBusyUntilRef.current[`${item.mode}:${lane}`] = now + 4100;
       }
 
       spawned.push({
@@ -128,11 +196,25 @@ export function PlayerDanmakuOverlay({
         lane,
         durationSec: item.mode === 'scroll' ? baseDurationSec : 4.2,
         createdAtMs: now,
+        isSelf: item.isSelf,
       });
     }
 
-    setActiveItems((prev) => [...prev.slice(-60), ...spawned]);
-  }, [currentTime, filtered, paused, playbackRate, settings.areaRatio, settings.enabled, settings.fontSize, settings.speed]);
+    if (spawned.length > 0) {
+      setActiveItems((prev) => [...prev.slice(-density.maxActive), ...spawned]);
+    }
+  }, [
+    effectiveTime,
+    filtered,
+    paused,
+    playbackRate,
+    settings.antiOverlap,
+    settings.areaRatio,
+    settings.enabled,
+    settings.fontSize,
+    settings.maxDensity,
+    settings.speed,
+  ]);
 
   // 定期清理已飘出屏幕的弹幕节点
   useEffect(() => {
@@ -148,7 +230,9 @@ export function PlayerDanmakuOverlay({
 
   if (!settings.enabled) return null;
 
-  const lineHeight = Math.round(settings.fontSize * 1.45);
+  const lineHeight = Math.round(settings.fontSize * 1.48);
+  const textShadow = getStrokeTextShadow(settings.strokeStyle);
+  const fontWeight = settings.fontWeight ?? 500;
 
   return (
     <div
@@ -158,15 +242,19 @@ export function PlayerDanmakuOverlay({
       aria-hidden="true"
     >
       {activeItems.map((item) => {
+        const selfClass = item.isSelf
+          ? 'border border-white/90 rounded-full px-2.5 py-0.5 bg-black/25 backdrop-blur-[2px] shadow-[0_0_8px_rgba(255,255,255,0.35)]'
+          : '';
         if (item.mode === 'top' || item.mode === 'bottom') {
           return (
             <div
               key={item.id}
-              className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap font-medium tracking-wide"
+              className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap tracking-wide ${selfClass}`}
               style={{
                 fontSize: `${settings.fontSize}px`,
+                fontWeight,
                 color: item.color,
-                textShadow: '0 1px 2px rgba(0,0,0,0.85), 0 0 4px rgba(0,0,0,0.5)',
+                textShadow,
                 top: item.mode === 'top' ? `${10 + item.lane * lineHeight}px` : undefined,
                 bottom: item.mode === 'bottom' ? `${52 + item.lane * lineHeight}px` : undefined,
               }}
@@ -179,12 +267,13 @@ export function PlayerDanmakuOverlay({
         return (
           <div
             key={item.id}
-            className="absolute left-full whitespace-nowrap font-medium tracking-wide will-change-transform"
+            className={`absolute left-full whitespace-nowrap tracking-wide will-change-transform ${selfClass}`}
             style={{
               top: `${10 + item.lane * lineHeight}px`,
               fontSize: `${settings.fontSize}px`,
+              fontWeight,
               color: item.color,
-              textShadow: '0 1px 2px rgba(0,0,0,0.85), 0 0 4px rgba(0,0,0,0.5)',
+              textShadow,
               animation: `libretv-danmaku-scroll ${item.durationSec}s linear forwards`,
               animationPlayState: paused ? 'paused' : 'running',
             }}

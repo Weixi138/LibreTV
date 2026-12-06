@@ -52,6 +52,7 @@ export function SourceManagerDrawer({
   const adFilter = useAppStore((s) => s.adFilter);
   const miniProgressBar = useAppStore((s) => s.miniProgressBar);
   const autoSkipSegments = useAppStore((s) => s.autoSkipSegments);
+  const playerCustomSettings = useAppStore((s) => s.playerCustomSettings);
 
   const { data: status } = useQuery({
     queryKey: STATUS_QUERY_KEY,
@@ -207,6 +208,82 @@ export function SourceManagerDrawer({
           <ToggleRow label="广告域名过滤" checked={adFilter} onChange={(v) => updateSettings({ adFilter: v })} />
           <ToggleRow label="自动跳过片头片尾" checked={autoSkipSegments} onChange={(v) => updateSettings({ autoSkipSegments: v })} />
           <ToggleRow label="底部细进度条" checked={miniProgressBar} onChange={(v) => updateSettings({ miniProgressBar: v })} />
+          <SelectRow
+            label="播放器主题"
+            value={playerCustomSettings.theme}
+            onChange={(value) =>
+              updateSettings({
+                playerCustomSettings: {
+                  ...playerCustomSettings,
+                  theme: value as 'glass-light' | 'cinema-dark' | 'minimal',
+                },
+              })
+            }
+            options={[
+              ['glass-light', '极简磨砂白'],
+              ['cinema-dark', '暗夜影院'],
+              ['minimal', '纯净沉浸'],
+            ]}
+          />
+          <SelectRow
+            label="HLS 缓冲策略"
+            value={playerCustomSettings.bufferProfile}
+            onChange={(value) =>
+              updateSettings({
+                playerCustomSettings: {
+                  ...playerCustomSettings,
+                  bufferProfile: value as 'fast' | 'balanced' | 'stable',
+                },
+              })
+            }
+            options={[
+              ['fast', '极速起播'],
+              ['balanced', '均衡'],
+              ['stable', '稳态大缓存'],
+            ]}
+          />
+          <SelectRow
+            label="长按倍速"
+            value={String(playerCustomSettings.longPressRate)}
+            onChange={(value) =>
+              updateSettings({
+                playerCustomSettings: {
+                  ...playerCustomSettings,
+                  longPressRate: Number(value) as 2 | 2.5 | 3,
+                },
+              })
+            }
+            options={[
+              ['2', '2x'],
+              ['2.5', '2.5x'],
+              ['3', '3x'],
+            ]}
+          />
+          <SelectRow
+            label="双击手势"
+            value={playerCustomSettings.doubleClickAction}
+            onChange={(value) =>
+              updateSettings({
+                playerCustomSettings: {
+                  ...playerCustomSettings,
+                  doubleClickAction: value as 'fullscreen' | 'playpause',
+                },
+              })
+            }
+            options={[
+              ['fullscreen', '全屏/退出'],
+              ['playpause', '暂停/播放'],
+            ]}
+          />
+          <ToggleRow
+            label="卡顿无感热换源"
+            checked={playerCustomSettings.autoSwitchOnStall}
+            onChange={(v) =>
+              updateSettings({
+                playerCustomSettings: { ...playerCustomSettings, autoSwitchOnStall: v },
+              })
+            }
+          />
         </div>
       )}
 

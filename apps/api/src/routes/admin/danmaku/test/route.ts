@@ -17,6 +17,7 @@ import {
   pickEpisodeByTitle,
 } from '@/lib/danmaku';
 import { buildDandanAuthHeaders } from '@/lib/danmaku-sign';
+import { computeZxzDanmakuId } from '@/lib/danmaku-zxz';
 
 export const runtime = 'nodejs';
 
@@ -45,6 +46,18 @@ async function probeProvider(
   };
 
   try {
+    if (provider.type === 'zxz-danmuku') {
+      const base = provider.url.replace(/\/+$/, '');
+      const zxzId = computeZxzDanmakuId({ title, episode });
+      const url = `${base}/?mode=artplayer&type=json&id=${encodeURIComponent(zxzId)}`;
+      const finalVerdict = await checkUpstreamAllowed(url);
+      if (!finalVerdict.ok) return { count: 0, latencyMs: 0, error: finalVerdict.reason };
+      const res = await fetchUpstream(url, { timeoutMs: 8000, headers });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const items = parseCustomDanmakuPayload(await res.text(), provider.name);
+      return { count: items.length, latencyMs: Date.now() - start };
+    }
+
     if (provider.type === 'xml-url' || provider.type === 'direct-template') {
       const url = fillDanmakuTemplate(provider.url, { title, episode });
       const res = await fetchUpstream(url, { timeoutMs: 8000, headers });
