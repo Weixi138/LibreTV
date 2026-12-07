@@ -61,6 +61,18 @@ describe('server-store', () => {
     expect(active[0].name).toBe('后台源');
   });
 
+  it('旧数据 providers 为空时自动补齐默认公共弹幕源', () => {
+    fs.writeFileSync(
+      path.join(tempRoot, 'libretv-store.json'),
+      JSON.stringify({ danmakuConfig: { providers: [] } }),
+      'utf8'
+    );
+    resetServerStoreCache();
+    const store = readServerStore();
+    expect(store.danmakuConfig.providers.length).toBeGreaterThan(0);
+    expect(store.danmakuConfig.providers.some((p) => p.id === 'zxz-danmuku-public')).toBe(true);
+  });
+
   it('AI API Key 加密落盘且脱敏视图绝不泄露明文或密文', () => {
     const store = readServerStore();
     const rawKey = 'sk-test-secret-1234567890abcdef';

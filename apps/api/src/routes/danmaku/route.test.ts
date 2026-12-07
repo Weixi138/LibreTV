@@ -120,4 +120,52 @@ describe('GET /api/danmaku', () => {
     expect(data.animes).toEqual([]);
     expect(state.checkedUrls.some((url) => url.includes('anime=secret'))).toBe(true);
   });
+
+  it('action=search 无目录源时返回结构化提示', async () => {
+    state.providers = [
+      {
+        id: 'z1',
+        name: 'ZXZ',
+        type: 'zxz-danmuku',
+        url: 'https://danmu.example.com/',
+        enabled: true,
+        priority: 0,
+      },
+    ];
+
+    const res = await GET(get('action=search&title=Test'));
+    const data = (await res.json()) as {
+      animes: unknown[];
+      hint: string;
+      meta: { hasPublicCatalogProvider: boolean; enabledProviders: number };
+    };
+
+    expect(data.animes).toEqual([]);
+    expect(data.hint).toBe('no_catalog_provider');
+    expect(data.meta.hasPublicCatalogProvider).toBe(false);
+    expect(data.meta.enabledProviders).toBe(1);
+  });
+
+  it('仅公共哈希源且未绑定链接时返回 bind_media_url 诊断', async () => {
+    state.providers = [
+      {
+        id: 'z2',
+        name: 'ZXZ',
+        type: 'zxz-danmuku',
+        url: 'https://danmu.example.com/',
+        enabled: true,
+        priority: 0,
+      },
+    ];
+    state.xmlPayload = '';
+
+    const res = await GET(get('title=Test&episode=1'));
+    const data = (await res.json()) as {
+      meta: { configuredProviders: number; needBindMediaUrl: boolean; hint: string };
+    };
+
+    expect(data.meta.configuredProviders).toBe(1);
+    expect(data.meta.needBindMediaUrl).toBe(true);
+    expect(data.meta.hint).toBe('bind_media_url');
+  });
 });

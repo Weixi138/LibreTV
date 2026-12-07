@@ -501,11 +501,11 @@ export function LivePlayer({
 
   return (
     <div className="relative w-full h-full">
-      <div ref={containerRef} className="w-full h-full" />
+      <div ref={containerRef} className="relative z-0 isolate w-full h-full" />
       {/* 起播前的品牌占位图 */}
       {showPoster && !error && (
         <div
-          className="absolute inset-0 bg-black pointer-events-none"
+          className="absolute inset-0 z-[20] bg-black pointer-events-none"
           style={{
             backgroundImage: 'url(/player-poster.png)',
             backgroundSize: 'contain',
@@ -516,24 +516,24 @@ export function LivePlayer({
       )}
       {/* LIVE 呼吸标识 */}
       {!error && !compact && (
-        <div className="absolute top-3 right-3 flex items-center gap-1.5 bg-black/60 px-2 py-1 rounded-full pointer-events-none">
+        <div className="absolute top-3 right-3 z-[20] flex items-center gap-1.5 bg-black/60 px-2 py-1 rounded-full pointer-events-none">
           <span className="live-dot" />
           <span className="text-[10px] font-semibold text-white tracking-wider">LIVE</span>
         </div>
       )}
       {/* 换台 OSD：频道名（全屏内同样可见） */}
       {!error && osdTitle && !compact && (
-        <div className="absolute top-3 left-3 flex items-center max-w-[70%] bg-black/60 px-3 py-1.5 rounded-full pointer-events-none animate-fade-in">
+        <div className="absolute top-3 left-3 z-[20] flex items-center max-w-[70%] bg-black/60 px-3 py-1.5 rounded-full pointer-events-none animate-fade-in">
           <span className="text-sm font-medium text-white truncate">{osdTitle}</span>
         </div>
       )}
       {loading && !error && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/40 pointer-events-none">
+        <div className="absolute inset-0 z-[20] flex items-center justify-center bg-black/40 pointer-events-none">
           <Spinner size="lg" tone="onDark" />
         </div>
       )}
       {error && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80">
+        <div className="absolute inset-0 z-[40] flex flex-col items-center justify-center gap-2 bg-black/80">
           <p className="text-danger text-sm px-4 text-center">{error}</p>
           <button
             className="btn-ghost text-xs !bg-white/10 !text-white !border-white/20"
@@ -549,7 +549,7 @@ export function LivePlayer({
         </div>
       )}
       {hint && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-black/70 text-white text-sm px-3 py-1.5 rounded-full pointer-events-none animate-fade-in">
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[35] bg-black/70 text-white text-sm px-3 py-1.5 rounded-full pointer-events-none animate-fade-in">
           {hint}
         </div>
       )}

@@ -198,10 +198,20 @@ body {
  * 混搭区间。640px 与 Tailwind 的 max-sm 变体取值一致，等价于 max-sm。
  */
 @media (max-width: 640px) and (pointer: coarse) {
-  input,
-  select,
-  textarea {
+  input:not(.no-zoom-override),
+  select:not(.no-zoom-override),
+  textarea:not(.no-zoom-override) {
     font-size: 16px !important;
+  }
+}
+
+/*
+ * 应用内超级岛激活时（--super-island-offset > 0），顶部悬浮导航整体下移，
+ * 避免与深墨黑超级岛胶囊在同一坐标重影叠压。
+ */
+@media (max-width: 767px) {
+  header.site-header {
+    top: calc(max(0.75rem, env(safe-area-inset-top)) + var(--super-island-offset, 0px)) !important;
   }
 }
 

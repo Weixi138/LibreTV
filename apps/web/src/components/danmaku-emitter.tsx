@@ -27,6 +27,9 @@ interface DanmakuEmitterProps {
   boundMediaUrl?: string;
   onBindMediaUrl: (url: string) => void;
   activeProviderLabel?: string;
+  /** 当前已加载的弹幕数量：用于发射条右侧连接状态胶囊 */
+  danmakuCount?: number;
+  danmakuLoading?: boolean;
 }
 
 /**
@@ -42,6 +45,8 @@ export function DanmakuEmitter({
   boundMediaUrl = '',
   onBindMediaUrl,
   activeProviderLabel = 'danmu.zxz.ee',
+  danmakuCount,
+  danmakuLoading = false,
 }: DanmakuEmitterProps) {
   const [text, setText] = useState('');
   const [color, setColor] = useState<string>('#FFFFFF');
@@ -108,7 +113,7 @@ export function DanmakuEmitter({
                 className={cn(
                   'w-4 h-4 rounded-full border transition-transform',
                   active
-                    ? 'scale-115 ring-2 ring-content ring-offset-1 ring-offset-surface border-line'
+                    ? 'scale-110 ring-2 ring-content ring-offset-1 ring-offset-surface border-line'
                     : 'border-line/70 hover:scale-105'
                 )}
                 style={{ backgroundColor: c.hex }}
@@ -163,6 +168,46 @@ export function DanmakuEmitter({
         >
           {sending ? '发送中' : '发送'}
         </button>
+
+        {/* 弹幕连接状态：有弹幕显示已连接数量；为 0 时点击展开绑定链接 */}
+        {typeof danmakuCount === 'number' && (
+          <button
+            type="button"
+            onClick={() => {
+              setUrlDraft(boundMediaUrl);
+              setBindOpen((v) => !v);
+            }}
+            title={
+              danmakuCount > 0
+                ? '弹幕已连接，点击可重新绑定外部平台链接'
+                : '暂无弹幕：可绑定平台播放链接，或由管理员在 /admin?tab=danmaku 配置公共弹幕源'
+            }
+            className={cn(
+              'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0 transition-colors',
+              danmakuCount > 0
+                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                : 'bg-chip/70 text-muted hover:text-content'
+            )}
+          >
+            <span
+              className={cn(
+                'w-1.5 h-1.5 rounded-full shrink-0',
+                danmakuLoading
+                  ? 'bg-rating animate-pulse'
+                  : danmakuCount > 0
+                    ? 'bg-emerald-500'
+                    : 'bg-faint'
+              )}
+            />
+            <span className="tabular-nums">
+              {danmakuLoading
+                ? '弹幕匹配中'
+                : danmakuCount > 0
+                  ? `弹幕已连接 · ${danmakuCount.toLocaleString('zh-CN')} 条`
+                  : '暂无弹幕 · 绑定链接'}
+            </span>
+          </button>
+        )}
       </form>
 
       {/* 绑定外部平台链接微弹窗 */}

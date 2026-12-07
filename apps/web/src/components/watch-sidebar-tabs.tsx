@@ -435,7 +435,7 @@ export function WatchSidebarTabs({
                 <span
                   className={cn(
                     'block w-3.5 h-3.5 rounded-full bg-white shadow transition-transform absolute top-0.5',
-                    danmakuSettings.enabled ? 'translate-x-4.5 left-0.5' : 'left-0.5'
+                    danmakuSettings.enabled ? 'translate-x-[18px] left-0.5' : 'left-0.5'
                   )}
                 />
               </button>
@@ -637,7 +637,7 @@ export function WatchSidebarTabs({
                   aria-checked={danmakuSettings.antiOverlap ?? true}
                   onClick={() => onUpdateDanmaku({ antiOverlap: !(danmakuSettings.antiOverlap ?? true) })}
                   className={cn(
-                    'w-8 h-4.5 rounded-full transition-colors relative',
+                    'w-8 h-[18px] rounded-full transition-colors relative',
                     (danmakuSettings.antiOverlap ?? true) ? 'bg-rating' : 'bg-chip border border-line'
                   )}
                 >
@@ -1122,7 +1122,7 @@ export function WatchSidebarTabs({
                   })
                 }
                 className={cn(
-                  'w-8 h-4.5 rounded-full transition-colors relative',
+                  'w-8 h-[18px] rounded-full transition-colors relative',
                   playerCustomSettings.videoFilter.warmEyeCare ? 'bg-rating' : 'bg-chip border border-line'
                 )}
               >
@@ -1177,7 +1177,7 @@ export function WatchSidebarTabs({
                   onUpdatePlayerCustom({ autoSwitchOnStall: !playerCustomSettings.autoSwitchOnStall })
                 }
                 className={cn(
-                  'w-8 h-4.5 rounded-full transition-colors relative',
+                  'w-8 h-[18px] rounded-full transition-colors relative',
                   playerCustomSettings.autoSwitchOnStall ? 'bg-rating' : 'bg-chip border border-line'
                 )}
               >
@@ -1267,7 +1267,7 @@ export function WatchSidebarTabs({
                 <span
                   className={cn(
                     'block w-3.5 h-3.5 rounded-full bg-white shadow transition-transform absolute top-0.5',
-                    autoSkipSegments ? 'translate-x-4.5 left-0.5' : 'left-0.5'
+                    autoSkipSegments ? 'translate-x-[18px] left-0.5' : 'left-0.5'
                   )}
                 />
               </button>

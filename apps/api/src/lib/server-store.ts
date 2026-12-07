@@ -590,9 +590,14 @@ function normalizeStore(raw: Partial<ServerStoreData>): ServerStoreData {
       ? raw.aiUsage
       : { date: todayDateStr(), totalCalls: 0, totalTokens: 0, byUser: {} },
     danmakuConfig: {
-      providers: Array.isArray(raw.danmakuConfig?.providers)
-        ? raw.danmakuConfig.providers.map((p, i) => normalizeDanmakuProvider(p, i))
-        : def.danmakuConfig.providers,
+      providers: (() => {
+        const providers = Array.isArray(raw.danmakuConfig?.providers)
+          ? raw.danmakuConfig.providers.map((p, i) => normalizeDanmakuProvider(p, i))
+          : def.danmakuConfig.providers;
+        // 旧版本可能持久化过空 providers：无人能收到弹幕且前台毫无提示，
+        // 这里自动补回默认公共弹幕库，保证默认链路可用。
+        return providers.length > 0 ? providers : def.danmakuConfig.providers;
+      })(),
       blockedWords: Array.isArray(raw.danmakuConfig?.blockedWords) ? raw.danmakuConfig.blockedWords : [],
       subtitleSources: Array.isArray(raw.danmakuConfig?.subtitleSources) ? raw.danmakuConfig.subtitleSources : def.danmakuConfig.subtitleSources,
     },

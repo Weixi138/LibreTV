@@ -26,6 +26,18 @@ const DANMAKU_CACHE_TTL_MS = 15 * 60 * 1000;
 /** 空结果只短暂缓存，避免「刚配好源仍返回空」的错觉 */
 const DANMAKU_EMPTY_CACHE_TTL_MS = 30 * 1000;
 
+export interface DanmakuMeta {
+  /** 后台已保存的弹幕源总数（含未启用/未配置地址） */
+  configuredProviders: number;
+  /** 本次实际参与请求的已启用源数量 */
+  enabledProviders: number;
+  /** 是否存在可检索剧集目录的弹弹play 兼容源 */
+  hasPublicCatalogProvider: boolean;
+  /** 当前请求是否因缺少外部平台链接而只能落到私有哈希 */
+  needBindMediaUrl: boolean;
+  hint?: 'ok' | 'no_results' | 'no_catalog_provider' | 'bind_media_url';
+}
+
 export interface DanmakuCommentsResult {
   comments: DanmakuItem[];
   sources: string[];
@@ -36,6 +48,7 @@ export interface DanmakuCommentsResult {
   totalRaw: number;
   totalDeduped: number;
   diagnostics: DanmakuDiagnostic[];
+  meta: DanmakuMeta;
 }
 
 async function fetchDandanJson(
@@ -220,13 +233,29 @@ export async function GET(req: Request) {
   const mediaUrl = (searchParams.get('mediaUrl') || '').trim();
 
   const store = readServerStore();
-  const providers = (store.danmakuConfig?.providers ?? [])
+  const allProviders = store.danmakuConfig?.providers ?? [];
+  const providers = allProviders
     .filter((p) => p.enabled && /^https?:\/\//i.test(p.url || ''))
     .sort((a, b) => a.priority - b.priority);
+  const hasPublicCatalogProvider = providers.some((p) => p.type === 'dandan-compat');
+  const needBindMediaUrl = !mediaUrl && !danmakuId && !explicitEpisodeId && !hasPublicCatalogProvider;
+  const baseMeta: DanmakuMeta = {
+    configuredProviders: allProviders.length,
+    enabledProviders: providers.length,
+    hasPublicCatalogProvider,
+    needBindMediaUrl,
+  };
 
   if (action === 'search') {
-    if (!title) return NextResponse.json({ animes: [] });
+    if (!title) return NextResponse.json({ animes: [], meta: baseMeta });
     const compat = providers.filter((p) => p.type === 'dandan-compat');
+    if (compat.length === 0) {
+      return NextResponse.json({
+        animes: [],
+        hint: 'no_catalog_provider',
+        meta: { ...baseMeta, hint: 'no_catalog_provider' as const },
+      });
+    }
     const results = await Promise.all(
       compat.map(async (provider) => {
         try {
@@ -245,7 +274,12 @@ export async function GET(req: Request) {
         }
       })
     );
-    return NextResponse.json({ animes: results.flat() });
+    const animes = results.flat();
+    return NextResponse.json({
+      animes,
+      hint: animes.length > 0 ? 'ok' : 'no_results',
+      meta: { ...baseMeta, hint: animes.length > 0 ? ('ok' as const) : ('no_results' as const) },
+    });
   }
 
   if (!title && !explicitEpisodeId && !danmakuId && !mediaUrl) {
@@ -269,6 +303,7 @@ export async function GET(req: Request) {
       totalRaw: 0,
       totalDeduped: 0,
       diagnostics: [{ providerName: '未配置', ok: false, count: 0, error: '未配置可用弹幕源，请在后台添加' }],
+      meta: { ...baseMeta, hint: hasPublicCatalogProvider ? 'no_results' : 'no_catalog_provider' },
     };
     return NextResponse.json(result);
   }
@@ -311,6 +346,17 @@ export async function GET(req: Request) {
     totalRaw: rawItems.length,
     totalDeduped: deduped.length,
     diagnostics,
+    meta: {
+      ...baseMeta,
+      hint:
+        deduped.length > 0
+          ? 'ok'
+          : needBindMediaUrl
+            ? 'bind_media_url'
+            : hasPublicCatalogProvider
+              ? 'no_results'
+              : 'no_catalog_provider',
+    },
   };
 
   // 只有真正拿到弹幕才长缓存；空结果短缓存，保证后台改完配置很快生效

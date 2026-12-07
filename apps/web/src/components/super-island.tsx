@@ -40,6 +40,15 @@ export function SuperIsland() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [expanded, setExpanded]);
 
+  // 超级岛激活时让顶部悬浮导航整体下移，避免胶囊与导航文字/图标重影。
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--super-island-offset', activity ? '3.5rem' : '0px');
+    return () => {
+      root.style.removeProperty('--super-island-offset');
+    };
+  }, [activity]);
+
   const progress = Math.max(0, Math.min(100, Math.round(activity?.progress ?? 0)));
   const icon = activity ? KIND_ICON[activity.kind] : 'bolt';
 
@@ -59,7 +68,7 @@ export function SuperIsland() {
   };
 
   return (
-    <div className="md:hidden fixed top-3 inset-x-3 z-[60] flex justify-center pointer-events-none">
+    <div className="md:hidden fixed top-[max(0.5rem,env(safe-area-inset-top))] inset-x-3 z-[60] flex justify-center pointer-events-none">
       <AnimatePresence>
         {activity && (
           <motion.div

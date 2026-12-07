@@ -8,7 +8,7 @@ vi.mock('./db', () => ({
   saveLiveProbeResults: vi.fn(async () => {}),
 }));
 
-import { isInDisabledSubscription, isSourceDisabled, keyBelongsToSubscription, SOURCE_DISABLE_LADDER, subKeyPrefix, useAppStore } from './store';
+import { DEFAULT_PLAYER_CUSTOM_SETTINGS, isInDisabledSubscription, isSourceDisabled, keyBelongsToSubscription, SOURCE_DISABLE_LADDER, subKeyPrefix, useAppStore } from './store';
 import type { SourceConfig } from './types';
 
 const store = () => useAppStore.getState();
@@ -578,5 +578,11 @@ describe('底部细进度条设置项', () => {
     expect(store().doubanCategories).toEqual(categories);
     expect(options.partialize(store()).doubanCategories).toEqual(categories);
     store().updateSettings({ doubanCategories: [] });
+  });
+});
+
+describe('DEFAULT_PLAYER_CUSTOM_SETTINGS', () => {
+  it('默认影院暗场主题：控制栏隐藏后画布不泛白', () => {
+    expect(DEFAULT_PLAYER_CUSTOM_SETTINGS.theme).toBe('cinema-dark');
   });
 });

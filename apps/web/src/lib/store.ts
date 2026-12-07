@@ -33,7 +33,8 @@ export interface PlayerCustomSettings {
 }
 
 export const DEFAULT_PLAYER_CUSTOM_SETTINGS: PlayerCustomSettings = {
-  theme: 'glass-light',
+  // 影院暗场是默认主题：控制栏隐藏后画布 100% 透亮，绝不出现全屏泛白遮罩
+  theme: 'cinema-dark',
   aspectRatio: 'auto',
   videoFilter: {
     brightness: 1.0,

@@ -21,6 +21,8 @@ interface DanmakuOverlayProps {
   currentTime: number;
   paused: boolean;
   playbackRate: number;
+  /** 剧集标识：切集时清空残留弹幕与轨道占用 */
+  episodeKey?: string;
 }
 
 interface ActiveLaneItem {
@@ -58,6 +60,7 @@ export function PlayerDanmakuOverlay({
   currentTime,
   paused,
   playbackRate,
+  episodeKey,
 }: DanmakuOverlayProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeItems, setActiveItems] = useState<ActiveLaneItem[]>([]);
@@ -96,6 +99,32 @@ export function PlayerDanmakuOverlay({
     lastCursorTimeRef.current = effectiveTime - 0.15;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeOffset]);
+
+  // 切集立即清空上一集残留：轨道占用与“自己发过”的去重键也必须一起重置，
+  // 否则新一集同秒同文案的弹幕会被误判为已发送而永不出现。
+  useEffect(() => {
+    setActiveItems([]);
+    laneBusyUntilRef.current = {};
+    fixedBusyUntilRef.current = {};
+    spawnedSelfKeysRef.current.clear();
+    lastCursorTimeRef.current = effectiveTime - 0.15;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [episodeKey]);
+
+  // 记录容器实测宽度：滚动动画按舞台宽度而非 100vw 位移，
+  // 桌面小窗与全屏速度一致，不再出现“全屏超速 2 倍”。
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const apply = () => {
+      el.style.setProperty('--dm-stage-width', `${el.clientWidth}px`);
+    };
+    apply();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(apply);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [settings.enabled]);
 
   // 播放推进时调度新进入时间窗的弹幕（含自己刚发送的即时高亮弹幕）
   useEffect(() => {
@@ -237,7 +266,7 @@ export function PlayerDanmakuOverlay({
   return (
     <div
       ref={containerRef}
-      className="absolute inset-0 pointer-events-none overflow-hidden select-none z-[5]"
+      className="absolute inset-0 pointer-events-none overflow-hidden select-none z-[25]"
       style={{ opacity: settings.opacity }}
       aria-hidden="true"
     >
@@ -284,8 +313,8 @@ export function PlayerDanmakuOverlay({
       })}
       <style>{`
         @keyframes libretv-danmaku-scroll {
-          from { transform: translateX(0); }
-          to { transform: translateX(calc(-100vw - 100%)); }
+          from { transform: translate3d(0, 0, 0); }
+          to { transform: translate3d(calc(var(--dm-stage-width, 100vw) * -1 - 100%), 0, 0); }
         }
       `}</style>
     </div>
@@ -316,7 +345,7 @@ export function DanmakuEnergyCurveBar({
 
   return (
     <div
-      className="absolute left-[14px] right-[14px] bottom-[44px] h-[22px] pointer-events-none z-[4] opacity-70"
+      className="absolute left-[14px] right-[14px] bottom-[44px] h-[22px] pointer-events-none z-[65] opacity-70"
       aria-hidden="true"
     >
       <svg viewBox="0 0 1000 22" preserveAspectRatio="none" className="w-full h-full">
@@ -359,7 +388,7 @@ export function PlayerSubtitleOverlay({
 
   return (
     <div
-      className="absolute inset-x-6 flex flex-col items-center text-center pointer-events-none select-none z-[6]"
+      className="absolute inset-x-6 flex flex-col items-center text-center pointer-events-none select-none z-[28]"
       style={{ bottom: `${settings.bottomOffset}px` }}
       aria-live="off"
     >

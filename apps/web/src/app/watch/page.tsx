@@ -106,6 +106,7 @@ function WatchContent() {
 
   const [reversed, setReversed] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [skipPanelOpen, setSkipPanelOpen] = useState(false);
   const [bookmarkModalOpen, setBookmarkModalOpen] = useState(false);
   const [bookmarkDraft, setBookmarkDraft] = useState<{
@@ -1008,11 +1009,13 @@ function WatchContent() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="sticky top-3 z-40 px-4 pointer-events-none">
-        <div className="pointer-events-auto max-w-7xl mx-auto px-3 sm:px-4 h-[52px] rounded-full floating-nav-glass flex items-center gap-1.5 sm:gap-3">
+      <header className="site-header sticky top-[max(0.75rem,env(safe-area-inset-top))] sm:top-3 z-40 px-3 sm:px-4 pointer-events-none">
+        <div className="pointer-events-auto max-w-7xl mx-auto px-2.5 sm:px-4 h-[52px] rounded-full floating-nav-glass flex items-center gap-1.5 sm:gap-3">
           <BackButton />
-          <HomeButton />
-          <div className="min-w-0">
+          <span className="hidden sm:inline-flex">
+            <HomeButton />
+          </span>
+          <div className="min-w-0 flex-1 sm:flex-none">
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-medium text-content truncate">{videoTitle}</h1>
               {prefetchedSeconds > 0 && (
@@ -1022,38 +1025,16 @@ function WatchContent() {
                 </span>
               )}
             </div>
-
-            {currentUrl && (
-              <DanmakuEmitter
-                enabled={store.danmakuSettings.enabled}
-                onToggleEnabled={() =>
-                  store.updateSettings({
-                    danmakuSettings: {
-                      ...store.danmakuSettings,
-                      enabled: !store.danmakuSettings.enabled,
-                    },
-                  })
-                }
-                onSend={handleSendDanmaku}
-                sending={danmakuSending}
-                boundMediaUrl={boundMediaUrl}
-                onBindMediaUrl={(nextUrl) => {
-                  setBoundMediaUrl(nextUrl);
-                  toast(nextUrl ? '已绑定外部平台链接，正在同步弹幕' : '已恢复自动匹配弹幕', 'info');
-                }}
-                activeProviderLabel={danmakuSources[0] || 'danmu.zxz.ee'}
-              />
-            )}
-            <p className="text-xs text-faint">
+            <p className="text-xs text-faint hidden sm:block truncate">
               {source.name}
               {episodes.length > 0 && ` · 第 ${currentIndex + 1}/${episodes.length} 集`}
             </p>
           </div>
-          <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="ml-auto flex items-center gap-1 sm:gap-2 shrink-0">
             {/* 跨屏接力 / 投屏：低频能力收进轻弹层 */}
             <button
               type="button"
-              className="btn-ghost btn-sm"
+              className="btn-ghost btn-sm hidden sm:inline-flex"
               onClick={() => setHandoffOpen(true)}
               title="跨屏接力 / 投屏（二维码 + AirPlay）"
             >
@@ -1062,7 +1043,7 @@ function WatchContent() {
             {/* 一起看：有房间时显示「一起看中」，否则弹出创建/加入 */}
             <button
               type="button"
-              className={roomParam ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'}
+              className={cn('btn-sm hidden sm:inline-flex', roomParam ? 'btn-primary' : 'btn-ghost')}
               onClick={() => setPartyPanelOpen(true)}
               title="轻量一起看同步放映室"
             >
@@ -1099,30 +1080,8 @@ function WatchContent() {
                 </div>
               )}
             </div>
-
-            {currentUrl && (
-              <DanmakuEmitter
-                enabled={store.danmakuSettings.enabled}
-                onToggleEnabled={() =>
-                  store.updateSettings({
-                    danmakuSettings: {
-                      ...store.danmakuSettings,
-                      enabled: !store.danmakuSettings.enabled,
-                    },
-                  })
-                }
-                onSend={handleSendDanmaku}
-                sending={danmakuSending}
-                boundMediaUrl={boundMediaUrl}
-                onBindMediaUrl={(nextUrl) => {
-                  setBoundMediaUrl(nextUrl);
-                  toast(nextUrl ? '已绑定外部平台链接，正在同步弹幕' : '已恢复自动匹配弹幕', 'info');
-                }}
-                activeProviderLabel={danmakuSources[0] || 'danmu.zxz.ee'}
-              />
-            )}
             <button
-              className="btn-ghost btn-sm"
+              className="btn-ghost btn-sm hidden sm:inline-flex"
               onClick={() => {
                 if (!currentUrl) return;
                 enqueueDownload({
@@ -1133,13 +1092,74 @@ function WatchContent() {
                 });
               }}
             >
-              <Icon name="download" className="w-4 h-4 sm:hidden" />
-              <span className="hidden sm:inline">下载本集</span>
-              <span className="sr-only sm:hidden">下载本集</span>
+              <Icon name="download" className="w-4 h-4" />
+              <span className="ml-1">下载本集</span>
             </button>
             <button className="btn-ghost btn-sm" onClick={() => setSwitchOpen(true)}>
-              切换资源
+              <span className="sm:hidden">切源</span>
+              <span className="hidden sm:inline">切换资源</span>
             </button>
+            {/* 手机端更多菜单：收纳投屏 / 一起看 / 外部播放 / 下载，保证顶栏只留返回与片名 */}
+            <div className="relative sm:hidden">
+              <button
+                type="button"
+                className="btn-ghost btn-sm px-2.5"
+                aria-label="更多播放操作"
+                aria-expanded={mobileMoreOpen}
+                onClick={() => setMobileMoreOpen((v) => !v)}
+              >
+                <Icon name="menu" className="w-4 h-4" />
+              </button>
+              {mobileMoreOpen && (
+                <div className="absolute right-0 top-full mt-2 w-44 rounded-2xl bg-surface-raised border border-line shadow-xl p-1.5 z-50 space-y-0.5">
+                  <button
+                    type="button"
+                    className="w-full text-left px-3 py-1.5 rounded-xl text-xs text-content hover:bg-hover transition-colors"
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      setHandoffOpen(true);
+                    }}
+                  >
+                    接力 / 投屏
+                  </button>
+                  <button
+                    type="button"
+                    className="w-full text-left px-3 py-1.5 rounded-xl text-xs text-content hover:bg-hover transition-colors"
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      setPartyPanelOpen(true);
+                    }}
+                  >
+                    {roomParam ? '一起看中' : '一起看'}
+                  </button>
+                  <button
+                    type="button"
+                    className="w-full text-left px-3 py-1.5 rounded-xl text-xs text-content hover:bg-hover transition-colors"
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      setExternalMenuOpen(true);
+                    }}
+                  >
+                    外部播放
+                  </button>
+                  <button
+                    type="button"
+                    className="w-full text-left px-3 py-1.5 rounded-xl text-xs text-content hover:bg-hover transition-colors"
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      if (!currentUrl) return;
+                      enqueueDownload({
+                        url: currentUrl,
+                        title: `${videoTitle}${episodes.length > 1 ? ` 第${currentIndex + 1}集` : ''}`,
+                        format: 'MP4',
+                      });
+                    }}
+                  >
+                    下载本集
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -1275,6 +1295,8 @@ function WatchContent() {
                   toast(nextUrl ? '已绑定外部平台链接，正在同步弹幕' : '已恢复自动匹配弹幕', 'info');
                 }}
                 activeProviderLabel={danmakuSources[0] || 'danmu.zxz.ee'}
+                danmakuCount={danmakuComments.length}
+                danmakuLoading={danmakuLoading}
               />
             )}
 

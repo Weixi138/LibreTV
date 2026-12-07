@@ -39,6 +39,11 @@ export interface PlayerGesturesOptions {
   onSeek: (seconds: number) => void;
   getVolume: () => number;
   setVolume: (volume: number) => void;
+  /**
+   * 触摸亮度变化回调：由播放器外壳与 contrast / saturate / 暖色护眼滤镜合并成
+   * 单一 video.style.filter，避免直接覆写把用户自定义色彩滤镜冲掉。
+   */
+  onBrightnessChange?: (value: number) => void;
   /** 外壳在锁屏状态变化时可暂停长按倍速等逻辑 */
   onLockChange?: (locked: boolean) => void;
   enabled?: boolean;
@@ -58,13 +63,15 @@ export interface PlayerGesturesResult {
   gestureToast: string | null;
 }
 
-function applyBrightness(video: HTMLVideoElement | null, value: number) {
-  if (!video) return;
-  video.style.filter = value >= 1 ? '' : `brightness(${Math.max(0.35, value)})`;
+function notifyBrightness(
+  onChange: ((value: number) => void) | undefined,
+  value: number
+) {
+  onChange?.(value);
 }
 
 export function usePlayerGestures(options: PlayerGesturesOptions): PlayerGesturesResult {
-  const { rootRef, getCurrentTime, getDuration, onSeek, getVolume, setVolume, onLockChange } = options;
+  const { rootRef, getCurrentTime, getDuration, onSeek, getVolume, setVolume, onLockChange, onBrightnessChange } = options;
   const enabled = options.enabled ?? true;
 
   const [locked, setLocked] = useState(false);
@@ -171,7 +178,7 @@ export function usePlayerGestures(options: PlayerGesturesOptions): PlayerGesture
         if (state.mode === 'brightness') {
           const next = Math.max(0.35, Math.min(1, state.startBrightness + delta));
           setBrightness(next);
-          applyBrightness(state.video, next);
+          notifyBrightness(onBrightnessChange, next);
           flash(`亮度 ${Math.round(next * 100)}%`);
         } else {
           const next = Math.max(0, Math.min(1, state.startVolume + delta));
@@ -181,7 +188,7 @@ export function usePlayerGestures(options: PlayerGesturesOptions): PlayerGesture
         if (e.cancelable) e.preventDefault();
       }
     },
-    [enabled, locked, getDuration, setVolume, flash]
+    [enabled, locked, getDuration, setVolume, flash, onBrightnessChange]
   );
 
   const onTouchEnd = useCallback(
@@ -237,8 +244,8 @@ export function usePlayerGestures(options: PlayerGesturesOptions): PlayerGesture
   // 解锁时恢复亮度（避免锁屏前降低的亮度一直留着）
   useEffect(() => {
     if (locked) return;
-    applyBrightness(stateRef.current.video ?? findVideo(), brightness);
-  }, [locked, brightness, findVideo]);
+    notifyBrightness(onBrightnessChange, brightness);
+  }, [locked, brightness, onBrightnessChange]);
 
   useEffect(() => {
     return () => {

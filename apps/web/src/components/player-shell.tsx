@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Artplayer from 'artplayer';
 import Hls, { type HlsConfig } from 'hls.js';
 
@@ -252,6 +253,11 @@ export function PlayerShell({
   const [renderDuration, setRenderDuration] = useState(0);
   const [renderPaused, setRenderPaused] = useState(true);
   const [draggingSubtitle, setDraggingSubtitle] = useState(false);
+  // 弹幕/字幕/高能曲线优先 Portal 进 ArtPlayer 的 .art-video-player：
+  // 原生全屏只会渲染全屏元素子树，外部兄弟节点会消失。
+  const [overlayHost, setOverlayHost] = useState<HTMLElement | null>(null);
+  // 触摸亮度作为乘数与自定义色彩滤镜合并，避免覆写 video.style.filter
+  const [gestureBrightness, setGestureBrightness] = useState(1);
 
   // 始终持有最新 props/回调，避免重建播放器
   const propsRef = useRef({
@@ -672,6 +678,7 @@ export function PlayerShell({
       artRef.current.currentTime = seconds;
       propsRef.current.onSeek?.(seconds);
     },
+    onBrightnessChange: setGestureBrightness,
     onLockChange: setGestureLocked,
   });
 
@@ -772,6 +779,7 @@ export function PlayerShell({
       },
     });
     artRef.current = art;
+    setOverlayHost((art.template?.$player as HTMLElement | undefined) ?? null);
 
     // 音量放大：起播后（src 已就绪）才挂 Web Audio 增益图，避免空 src / CORS 误判。
     // 默认关闭（设置项 volumeBoost）：不接入时完全不碰音频链路。
@@ -1402,7 +1410,11 @@ export function PlayerShell({
       getVideoPrefetcher().stop();
       // 播放页可能仍持有读取接口：销毁前显式置空，避免「记录当前」读到已销毁实例
       propsRef.current.onPlayerApi?.(null);
-      art.destroy();
+      setOverlayHost(null);
+      // 不清理容器 DOM：弹幕/字幕/高能曲线是 React Portal 到 .art-video-player 的子树，
+      // 若先 innerHTML 清空，React 卸载时会因找不到子节点而抛 removeChild 异常。
+      // 外层容器本身由 React 移除，不会泄漏。
+      art.destroy(false);
       artRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1437,7 +1449,7 @@ export function PlayerShell({
 
     const f = customSettings.videoFilter;
     const parts = [
-      `brightness(${f.brightness})`,
+      `brightness(${Math.max(0.35, f.brightness * gestureBrightness).toFixed(3)})`,
       `contrast(${f.contrast})`,
       `saturate(${f.saturate})`,
     ];
@@ -1454,7 +1466,7 @@ export function PlayerShell({
       art.aspectRatio = 'default';
       video.style.objectFit = 'contain';
     }
-  }, [customSettings.aspectRatio, customSettings.videoFilter]);
+  }, [customSettings.aspectRatio, customSettings.videoFilter, gestureBrightness]);
 
   // —— 底栏弹幕开关按钮状态同步 ——
   useEffect(() => {
@@ -1552,26 +1564,34 @@ export function PlayerShell({
         }
       }}
     >
-      <div ref={containerRef} className="w-full h-full" style={{ WebkitTouchCallout: 'none' }} />
-      {!error && !audioOnlyMode && (
-        <PlayerDanmakuOverlay
-          comments={danmakuComments}
-          settings={danmakuSettings}
-          currentTime={renderTime}
-          paused={renderPaused}
-          playbackRate={playbackRate}
-        />
-      )}
-      {!error && !audioOnlyMode && danmakuComments.length > 0 && renderDuration > 0 && (
-        <DanmakuEnergyCurveBar comments={danmakuComments} duration={renderDuration} />
-      )}
-      {!error && !audioOnlyMode && subtitleCues.length > 0 && (
-        <PlayerSubtitleOverlay
-          cues={subtitleCues}
-          settings={subtitleSettings}
-          currentTime={renderTime}
-        />
-      )}
+      <div ref={containerRef} className="relative z-0 isolate w-full h-full" style={{ WebkitTouchCallout: 'none' }} />
+      {(() => {
+        const overlay = (
+          <>
+            {!error && !audioOnlyMode && (
+              <PlayerDanmakuOverlay
+                comments={danmakuComments}
+                settings={danmakuSettings}
+                currentTime={renderTime}
+                paused={renderPaused}
+                playbackRate={playbackRate}
+                episodeKey={episodeKey}
+              />
+            )}
+            {!error && !audioOnlyMode && danmakuComments.length > 0 && renderDuration > 0 && (
+              <DanmakuEnergyCurveBar comments={danmakuComments} duration={renderDuration} />
+            )}
+            {!error && !audioOnlyMode && subtitleCues.length > 0 && (
+              <PlayerSubtitleOverlay
+                cues={subtitleCues}
+                settings={subtitleSettings}
+                currentTime={renderTime}
+              />
+            )}
+          </>
+        );
+        return overlayHost ? createPortal(overlay, overlayHost) : overlay;
+      })()}
       {draggingSubtitle && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 backdrop-blur-sm border-2 border-dashed border-white/60 rounded-2xl pointer-events-none">
           <span className="text-sm font-medium text-white px-4 py-2 rounded-full bg-black/70">
@@ -1580,7 +1600,7 @@ export function PlayerShell({
         </div>
       )}
       {audioOnlyMode && !error && (
-        <div className="absolute inset-0 z-15 flex flex-col items-center justify-center gap-3 bg-[#141518] text-white px-6 text-center">
+        <div className="absolute inset-0 z-[35] flex flex-col items-center justify-center gap-3 bg-[#141518] text-white px-6 text-center">
           <div className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center animate-pulse">
             <Icon name="headphones" className="w-6 h-6" />
           </div>
@@ -1610,7 +1630,7 @@ export function PlayerShell({
       )}
       {showPoster && !error && !audioOnlyMode && (
         <div
-          className="absolute inset-0 bg-black pointer-events-none"
+          className="absolute inset-0 z-[40] bg-black pointer-events-none"
           style={{
             backgroundImage: 'url(/player-poster.png)',
             backgroundSize: 'contain',
@@ -1622,7 +1642,7 @@ export function PlayerShell({
       {!error && skipPrompt && (
         <button
           type="button"
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-10 rounded-full bg-black/70 px-4 py-2 text-sm text-white transition-colors hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[38] rounded-full bg-black/70 px-4 py-2 text-sm text-white transition-colors hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           onClick={() => {
             if (skipPrompt.type === 'ending') {
               finishBySkip(skipPrompt);
@@ -1645,7 +1665,7 @@ export function PlayerShell({
         </button>
       )}
       {error && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80">
+        <div className="absolute inset-0 z-[45] flex flex-col items-center justify-center gap-2 bg-black/80">
           <p className="text-danger text-sm">{error}</p>
           <button className="btn-ghost text-xs" onClick={() => location.reload()}>
             重新加载
@@ -1653,16 +1673,43 @@ export function PlayerShell({
         </div>
       )}
       {hint && !undoSkip && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 rounded-full bg-black/75 backdrop-blur-md border border-white/15 shadow-lg px-3.5 py-1.5 text-xs font-medium text-white animate-fade-in pointer-events-none">
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[38] flex items-center gap-2 rounded-full bg-black/75 backdrop-blur-md border border-white/15 shadow-lg px-3.5 py-1.5 text-xs font-medium text-white animate-fade-in pointer-events-none">
           <span>{hint}</span>
         </div>
       )}
       <style>{`
+        /* ArtPlayer 5.x 的 .art-bottom 是 inset:0 的全画布覆盖层，绝不是底部控制条。
+           只允许绘制有限高度的底部渐变，严禁整屏实色/backdrop-filter，否则播放器永久泛白。 */
+        .libretv-player-theme-glass-light .art-bottom,
+        .libretv-player-theme-cinema-dark .art-bottom,
+        .libretv-player-theme-minimal .art-bottom {
+          background-color: transparent !important;
+          border-top: 0 !important;
+          backdrop-filter: none !important;
+        }
+        .libretv-player-theme-cinema-dark .art-bottom {
+          background-image: linear-gradient(to top, rgba(10, 12, 15, 0.78), rgba(10, 12, 15, 0.28) 55%, transparent) !important;
+          background-size: 100% 96px !important;
+          background-repeat: no-repeat !important;
+          background-position: bottom !important;
+        }
+        .libretv-player-theme-cinema-dark .art-mini-progress-bar .art-bottom {
+          background-image: none !important;
+          background-color: transparent !important;
+        }
+        .libretv-player-theme-cinema-dark .art-progress-played {
+          background-color: #EAB308 !important;
+        }
         .libretv-player-theme-glass-light .art-bottom {
-          background: rgba(248, 249, 251, 0.82) !important;
-          backdrop-filter: blur(16px);
+          background-image: none !important;
           color: #111315 !important;
-          border-top: 1px solid rgba(17, 19, 21, 0.08);
+        }
+        .libretv-player-theme-glass-light .art-controls {
+          margin: 0 10px 8px;
+          border-radius: 12px;
+          background: rgba(248, 249, 251, 0.86);
+          backdrop-filter: blur(14px);
+          color: #111315;
         }
         .libretv-player-theme-glass-light .art-bottom .art-control,
         .libretv-player-theme-glass-light .art-bottom .art-control svg {
@@ -1671,20 +1718,18 @@ export function PlayerShell({
         .libretv-player-theme-glass-light .art-progress-played {
           background-color: #D97706 !important;
         }
-        .libretv-player-theme-cinema-dark .art-bottom {
-          background: rgba(17, 19, 21, 0.86) !important;
-          backdrop-filter: blur(14px);
-          border-top: 1px solid rgba(255, 255, 255, 0.08);
-        }
-        .libretv-player-theme-cinema-dark .art-progress-played {
-          background-color: #EAB308 !important;
-        }
         .libretv-player-theme-minimal .art-bottom {
-          background: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent) !important;
+          background-image: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent) !important;
+          background-size: 100% 72px !important;
+          background-repeat: no-repeat !important;
+          background-position: bottom !important;
+        }
+        .libretv-player-theme-minimal .art-mini-progress-bar .art-bottom {
+          background-image: none !important;
         }
       `}</style>
       {undoSkip && (
-        <div className="absolute bottom-16 left-4 z-10 flex items-center gap-2 rounded-full bg-black/75 backdrop-blur-md border border-white/10 px-3.5 py-1.5 text-xs text-white shadow-lg animate-fade-in">
+        <div className="absolute bottom-16 left-4 z-[38] flex items-center gap-2 rounded-full bg-black/75 backdrop-blur-md border border-white/10 px-3.5 py-1.5 text-xs text-white shadow-lg animate-fade-in">
           <span className="pointer-events-none">
             <Icon name="bolt" className="w-3.5 h-3.5 inline -mt-0.5" /> 已智能跳过{SEGMENT_LABELS[undoSkip.segment.type]} ({formatTime(undoSkip.segment.start)} - {formatTime(undoSkip.segment.end)})
           </span>
@@ -1698,7 +1743,7 @@ export function PlayerShell({
         </div>
       )}
       {autoplayNext && !error && (
-        <div className="absolute bottom-16 right-3 text-[10px] text-muted bg-black/50 px-2 py-0.5 rounded pointer-events-none">
+        <div className="absolute bottom-16 right-3 z-[40] text-[10px] text-muted bg-black/50 px-2 py-0.5 rounded pointer-events-none">
           自动连播已开启
         </div>
       )}
@@ -1715,12 +1760,12 @@ export function PlayerShell({
       {/* 防误触锁：锁定时全屏遮罩屏蔽一切手势与点按，仅留解锁按钮 */}
       {gestureLocked ? (
         <>
-          <div className="absolute inset-0 z-40 bg-transparent" aria-hidden onClick={(e) => e.stopPropagation()} />
+          <div className="absolute inset-0 z-[70] bg-transparent" aria-hidden onClick={(e) => e.stopPropagation()} />
           <button
             type="button"
             onClick={gestures.toggleLock}
             aria-label="解锁播放器"
-            className="absolute bottom-4 right-4 z-50 flex items-center gap-1.5 rounded-full bg-black/70 backdrop-blur-sm px-3.5 py-2 text-xs text-white"
+            className="absolute bottom-4 right-4 z-[75] flex items-center gap-1.5 rounded-full bg-black/70 backdrop-blur-sm px-3.5 py-2 text-xs text-white"
           >
             <Icon name="lock" className="w-3.5 h-3.5" /> 已锁定 · 点此解锁
           </button>
@@ -1732,7 +1777,7 @@ export function PlayerShell({
             onClick={gestures.toggleLock}
             aria-label="锁定播放器，防误触"
             title="锁定后屏蔽手势与点按（防误触）"
-            className="absolute bottom-4 right-4 z-30 flex items-center gap-1.5 rounded-full bg-black/40 backdrop-blur-sm px-2.5 py-1 text-[10px] text-white/70 md:hidden hover:bg-black/60 transition-colors"
+            className="absolute top-1/2 -translate-y-1/2 right-3 z-[35] flex items-center gap-1.5 rounded-full bg-black/40 backdrop-blur-sm px-2.5 py-1 text-[10px] text-white/70 md:hidden hover:bg-black/60 transition-colors"
           >
             <Icon name="unlock" className="w-3.5 h-3.5" /> 锁定
           </button>

@@ -19,6 +19,12 @@
 | **09** | [`09-hyperos4-super-island.png`](./09-hyperos4-super-island.png) | **小米澎湃 OS 4「超级岛」深度适配**（系统媒体/下载/追更展开岛 + 应用内灵动胶囊 + 跨屏接力） |
 | **10** | [`10-nav-weekly-anime.png`](./10-nav-weekly-anime.png) | **v3.1 导航栏扩容**（分类与短剧间新增「本周更新」与「动漫」）+ 独立 `/weekly` 周更日历 + `/anime` 动漫专场 |
 | **11** | [`11-admin-danmaku-site-register.png`](./11-admin-danmaku-site-register.png) | **v3.1 管理后台升级**（弹幕源增删改与测活、独立「网站管理」与防右键策略、成员「注册管理」多模式与邀请码/审批） |
+| **12** | [`12-v4-home-announcement-search-categories.png`](./12-v4-home-announcement-search-categories.png) | **v4.0 首页公告系统 2.0 + 搜索多维分类 + AI 聚合搜片** |
+| **13** | [`13-v4-custom-player-danmaku-studio.png`](./13-v4-custom-player-danmaku-studio.png) | **v4.0 自定义播放器 2.0 + 高级弹幕工作室 + `danmu.zxz.ee` 双向读写** |
+| **14** | [`14-v4-admin-ai-source-governance.png`](./14-v4-admin-ai-source-governance.png) | **v4.0 后台统一播放源治理 + AI 自动分类/定时巡检 + AI 提示词服务端锁定** |
+| **15** | [`15-v4.1-auth-register-and-mobile-nav.png`](./15-v4.1-auth-register-and-mobile-nav.png) | **v4.1 独立注册/登录页 + 移动端极简防重叠顶栏、超级岛避让与 5 项悬浮底 Dock** |
+| **16** | [`16-v4.1-cinema-player-and-danmaku-fix.png`](./16-v4.1-cinema-player-and-danmaku-fix.png) | **v4.1 播放器零泛白修复 + 弹幕/字幕视频上层渲染 + 独立发射条与弹幕工作室** |
+| **17** | [`17-v4.1-anime-bangumi-and-weekly-hub.png`](./17-v4.1-anime-bangumi-and-weekly-hub.png) | **v4.1 动漫中心（Bangumi 当季放送日历 vs 豆瓣全库动漫）+ 本周更新北京时间同步** |
 
 ---
 
@@ -108,3 +114,5 @@
 - 分阶段工程施工路线图（6 期）：[`docs/function/ROADMAP.md`](./ROADMAP.md)
 - 首页 v5 基础改版计划：[`docs/design/ui-redesign-plan.md`](../design/ui-redesign-plan.md)
 - v3.0 细节规划参考：[`docs/design/feature-roadmap-plan.md`](../design/feature-roadmap-plan.md)
+- v4.0 架构重构与体验升级总册：[`docs/function/v4.0-upgrade-plan-and-prompt.md`](./v4.0-upgrade-plan-and-prompt.md)
+- **v4.1 深度全仓审计报告与分阶段修复施工总册**：[`docs/function/v4.1-audit-fix-plan-and-prompt.md`](./v4.1-audit-fix-plan-and-prompt.md)

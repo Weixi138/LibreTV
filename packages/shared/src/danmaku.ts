@@ -431,7 +431,7 @@ export function pickEpisodeByTitle<T extends { episodeTitle: string }>(
   episodeNumber: number
 ): T | undefined {
   if (episodes.length === 0) return undefined;
-  const epRegex = new RegExp(`(?:^|\D)0*${episodeNumber}(?:\D|$)`);
+  const epRegex = new RegExp(`(?:^|\\D)0*${episodeNumber}(?:\\D|$)`);
   return episodes.find((ep) => epRegex.test(ep.episodeTitle)) ?? episodes[episodeNumber - 1] ?? episodes[0];
 }
 

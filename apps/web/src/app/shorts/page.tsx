@@ -378,6 +378,7 @@ export default function ShortsPage() {
                     <PlayerShell
                       url={currentUrl}
                       title={stageTitle}
+                      episodeKey={`${activeItem.sourceKey}:${activeItem.vodId}:${episodeIndex}`}
                       adFilter={adFilter}
                       autoplayNext={false}
                       autoSkipSegments={autoSkipSegments}
@@ -455,7 +456,7 @@ export default function ShortsPage() {
 
                 {/* 选集面板 */}
                 {episodePickerOpen && episodeUrls.length > 0 && (
-                  <div className="absolute inset-x-3 bottom-3 z-20 rounded-2xl bg-[#111315]/90 backdrop-blur-md border border-white/10 p-3 animate-fade-in">
+                  <div className="absolute inset-x-3 bottom-3 z-[30] rounded-2xl bg-[#111315]/90 backdrop-blur-md border border-white/10 p-3 animate-fade-in">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-xs font-semibold text-white">选集</span>
                       <button
@@ -747,7 +748,7 @@ function ShortsStageControls({
   return (
     <>
       {/* 顶部：剧目名 + 集数 */}
-      <div className="absolute inset-x-3 top-3 z-10 flex items-start gap-2 pointer-events-none">
+      <div className="absolute inset-x-3 top-3 z-20 flex items-start gap-2 pointer-events-none">
         <span className="flex-1 min-w-0 rounded-full bg-black/45 backdrop-blur-sm px-2.5 py-1 text-[11px] text-white/90 truncate">
           {title}
           {episodeCount > 0 && ` · ${formatEpisodeNumber(episodeIndex)}/${episodeCount}`}
@@ -755,7 +756,7 @@ function ShortsStageControls({
       </div>
 
       {/* 右侧竖排极简控制 */}
-      <div className="absolute right-2.5 bottom-14 z-10 flex flex-col items-center gap-2">
+      <div className="absolute right-2.5 bottom-14 z-20 flex flex-col items-center gap-2">
         <button
           type="button"
           onClick={onToggleFavorite}
@@ -807,7 +808,7 @@ function ShortsStageControls({
       </div>
 
       {/* 底部细进度条 + 上下滑提示 */}
-      <div className="absolute inset-x-0 bottom-0 z-10 pointer-events-none">
+      <div className="absolute inset-x-0 bottom-0 z-20 pointer-events-none">
         <div className="h-[3px] bg-white/15">
           <div
             className="h-full bg-white/80 transition-all"
