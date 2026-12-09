@@ -41,13 +41,21 @@ export function UserMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
 
   if (!verified) {
     return (
-      <Link
-        href="/login"
-        className="ml-1 inline-flex items-center gap-1.5 rounded-full bg-accent text-on-accent px-3 py-1.5 text-xs font-medium hover:bg-accent-hover transition-colors shrink-0"
-      >
-        <Icon name="user" className="w-3.5 h-3.5" />
-        登录
-      </Link>
+      <div className="ml-1 inline-flex items-center gap-1.5 shrink-0">
+        <Link
+          href="/register"
+          className="hidden md:inline-flex items-center rounded-full px-3 py-1.5 text-xs font-medium text-content border border-line bg-surface/70 hover:bg-hover transition-colors"
+        >
+          注册
+        </Link>
+        <Link
+          href="/login"
+          className="inline-flex items-center gap-1.5 rounded-full bg-accent text-on-accent px-3 py-1.5 text-xs font-medium hover:bg-accent-hover transition-colors shrink-0"
+        >
+          <Icon name="user" className="w-3.5 h-3.5" />
+          登录
+        </Link>
+      </div>
     );
   }
 

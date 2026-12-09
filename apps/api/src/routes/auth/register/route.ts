@@ -17,7 +17,7 @@ import {
 
 export const runtime = 'nodejs';
 
-const USERNAME_RE = /^[a-zA-Z0-9_-]{3,24}$/;
+const USERNAME_RE = /^[a-zA-Z0-9_-]{3,32}$/;
 const RESERVED_USERNAMES = new Set(['admin', 'administrator', 'root', 'system']);
 
 function resolveCookieSecure(req: Request): boolean {
@@ -64,7 +64,7 @@ export async function POST(req: Request) {
   const remember = body.remember !== false;
 
   if (!USERNAME_RE.test(username)) {
-    return NextResponse.json({ success: false, error: '账号名需为 3~24 位字母、数字、下划线或短横线' }, { status: 400 });
+    return NextResponse.json({ success: false, error: '账号名需为 3~32 位字母、数字、下划线或短横线' }, { status: 400 });
   }
   if (RESERVED_USERNAMES.has(username.toLowerCase())) {
     return NextResponse.json({ success: false, error: '该账号名为系统保留名' }, { status: 400 });

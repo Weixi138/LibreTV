@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SiteConfig } from '@/lib/admin-dto';
 import type { AnnouncementItem } from '@/lib/types';
+import { useAuth } from '@/components/auth';
 import { useToast } from '@/components/toast';
 import { Icon } from '@/components/icon';
 import { adminJson } from './admin-types';
@@ -60,6 +61,7 @@ function toDateTimeLocal(ts?: number): string {
  */
 export function SitePanel({ siteConfig, onReload }: { siteConfig: SiteConfig; onReload: () => void }) {
   const { toast } = useToast();
+  const { refreshStatus } = useAuth();
   const [draft, setDraft] = useState<SiteConfig>(siteConfig);
   const [saving, setSaving] = useState(false);
 
@@ -101,6 +103,8 @@ export function SitePanel({ siteConfig, onReload }: { siteConfig: SiteConfig; on
         body: JSON.stringify({ siteConfig: draft }),
       });
       toast('网站配置已保存，全站即时生效', 'success');
+      // 舒适品牌/公告/维护模式等字段来自 /api/status：立即刷新缓存
+      void refreshStatus();
       onReload();
     } catch (err) {
       toast(err instanceof Error ? err.message : '保存失败', 'error');
@@ -154,6 +158,8 @@ export function SitePanel({ siteConfig, onReload }: { siteConfig: SiteConfig; on
       setAnnouncements(res.items ?? []);
       setEditing(null);
       toast(editing.id ? '公告已更新' : '公告已发布', 'success');
+      // 公告随 /api/status 下发：立即刷新，前台横幅/弹窗无需等缓存过期
+      void refreshStatus();
       onReload();
     } catch (err) {
       toast(err instanceof Error ? err.message : '公告保存失败', 'error');
@@ -170,6 +176,7 @@ export function SitePanel({ siteConfig, onReload }: { siteConfig: SiteConfig; on
         body: JSON.stringify({ id: item.id, enabled: !item.enabled }),
       });
       setAnnouncements(res.items ?? []);
+      void refreshStatus();
       onReload();
     } catch (err) {
       toast(err instanceof Error ? err.message : '切换失败', 'error');
@@ -184,6 +191,7 @@ export function SitePanel({ siteConfig, onReload }: { siteConfig: SiteConfig; on
       );
       setAnnouncements(res.items ?? []);
       toast('公告已删除', 'info');
+      void refreshStatus();
       onReload();
     } catch (err) {
       toast(err instanceof Error ? err.message : '删除失败', 'error');

@@ -5,8 +5,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQueryClient } from '@tanstack/react-query';
 import { api, onUnauthorized, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { setActiveProfileId } from '@/lib/db';
+import { validateRegisterForm, validateUsername } from '@/lib/auth-client';
 import { scheduleIdleSync } from '@/lib/sync-client';
 import { applyEnvPresets } from '@/lib/subscription-sync';
+import { Icon } from './icon';
 import type {
   AnnouncementItem,
   AuthStatusResponse,
@@ -262,9 +264,12 @@ function LoginModal({
   const [mode, setMode] = useState<'single' | 'multi'>(defaultMode);
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [reason, setReason] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [pendingMessage, setPendingMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -283,13 +288,18 @@ function LoginModal({
   }, [onClose]);
 
   const submitRegister = async () => {
-    if (loading) return;
-    if (username.trim().length < 3) {
-      setError('账号名需为 3~24 位字母、数字、下划线或短横线');
-      return;
-    }
-    if (password.length < 6) {
-      setError('密码至少 6 位');
+    if (loading || registrationMode === 'closed') return;
+    const invalid = validateRegisterForm({
+      username,
+      password,
+      confirmPassword,
+      mode: registrationMode,
+      inviteCode,
+      reason,
+      requireReason,
+    });
+    if (invalid) {
+      setError(invalid);
       return;
     }
     setLoading(true);
@@ -297,6 +307,7 @@ function LoginModal({
     try {
       const res = await api.register({
         username: username.trim(),
+        displayName: displayName.trim() || undefined,
         password,
         inviteCode: registrationMode === 'invite' ? inviteCode.trim() : undefined,
         reason: registrationMode === 'approval' ? reason.trim() : undefined,
@@ -310,6 +321,7 @@ function LoginModal({
     } catch (err) {
       setError(err instanceof Error ? err.message : '注册失败');
       setPassword('');
+      setConfirmPassword('');
       inputRef.current?.focus();
     } finally {
       setLoading(false);
@@ -370,53 +382,74 @@ function LoginModal({
                 {authTab === 'register' ? '注册账号' : '访问验证'}
               </h2>
               <Link
-                href="/login"
+                href={authTab === 'register' ? '/register' : '/login'}
                 onClick={onClose}
                 className="text-xs text-muted hover:text-content transition-colors"
               >
-                前往独立登录页 →
+                {authTab === 'register' ? '前往独立注册页 →' : '前往独立登录页 →'}
               </Link>
             </div>
             <p className="text-sm text-muted mb-4">
               {authTab === 'register' ? '注册后自动登录，片库与进度独立保存' : '私人影院 · 登录后自动同步片库与进度'}
             </p>
 
-            {registrationMode !== 'closed' && (
-              <div className="grid grid-cols-2 p-1 rounded-full bg-chip mb-3">
+            <div className="grid grid-cols-2 p-1 rounded-full bg-chip mb-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab('login');
+                  setError('');
+                  setPendingMessage('');
+                }}
+                className={cn(
+                  'py-1.5 text-xs font-medium rounded-full transition-colors',
+                  authTab === 'login' ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
+                )}
+              >
+                登录
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab('register');
+                  setError('');
+                  setPendingMessage('');
+                }}
+                className={cn(
+                  'py-1.5 text-xs font-medium rounded-full transition-colors',
+                  authTab === 'register' ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
+                )}
+              >
+                注册账号
+              </button>
+            </div>
+
+            {authTab === 'register' && registrationMode === 'closed' ? (
+              <div className="rounded-xl bg-chip p-3.5 space-y-2.5">
+                <p className="text-sm font-medium text-content">当前站点暂未开放自助注册</p>
+                <p className="text-xs text-muted leading-relaxed">
+                  请联系管理员获取账号；管理员可在 <code className="text-content">/admin</code> → 用户与注册中开启。
+                </p>
                 <button
                   type="button"
                   onClick={() => {
                     setAuthTab('login');
                     setError('');
-                    setPendingMessage('');
                   }}
-                  className={cn(
-                    'py-1.5 text-xs font-medium rounded-full transition-colors',
-                    authTab === 'login' ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
-                  )}
+                  className="btn-primary w-full py-2 text-xs"
                 >
-                  登录
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthTab('register');
-                    setError('');
-                    setPendingMessage('');
-                  }}
-                  className={cn(
-                    'py-1.5 text-xs font-medium rounded-full transition-colors',
-                    authTab === 'register' ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
-                  )}
-                >
-                  注册账号
+                  返回登录
                 </button>
               </div>
-            )}
-
-            {authTab === 'register' && registrationMode !== 'closed' ? (
+            ) : authTab === 'register' ? (
               pendingMessage ? (
-                <div className="rounded-xl bg-chip p-3.5 text-sm text-muted leading-relaxed">{pendingMessage}</div>
+                <div className="rounded-xl bg-chip p-3.5 space-y-2">
+                  <div className="flex items-center gap-2 text-content">
+                    <Icon name="checkCircle" className="w-4 h-4 text-success" />
+                    <p className="text-sm font-medium">申请已提交</p>
+                  </div>
+                  <p className="text-xs text-muted leading-relaxed">{pendingMessage}</p>
+                </div>
               ) : (
               <form
                 onSubmit={(e) => {
@@ -425,30 +458,65 @@ function LoginModal({
                 }}
                 className="space-y-3"
               >
+                <div>
+                  <input
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    className="input w-full"
+                    placeholder="用户名（3~32 位字母数字下划线）"
+                    autoComplete="username"
+                  />
+                  {username.length > 0 && validateUsername(username) && (
+                    <p className="text-xs text-danger mt-1 px-1">{validateUsername(username)}</p>
+                  )}
+                </div>
                 <input
                   type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
                   className="input w-full"
-                  placeholder="账号名（3~24 位字母数字）"
-                  autoComplete="username"
+                  placeholder="显示昵称（可选）"
                 />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="input w-full pr-10"
+                    placeholder="设置密码（至少 6 位）"
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-faint hover:text-content p-1"
+                  >
+                    <Icon name={showPassword ? 'eyeOff' : 'eye'} className="w-4 h-4" />
+                  </button>
+                </div>
                 <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  type={showPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
                   className="input w-full"
-                  placeholder="设置密码（至少 6 位）"
+                  placeholder="确认密码"
                   autoComplete="new-password"
                 />
                 {registrationMode === 'invite' && (
-                  <input
-                    type="text"
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value)}
-                    className="input w-full font-mono"
-                    placeholder="邀请码（LTV-XXXX-XXXX）"
-                  />
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={inviteCode}
+                      onChange={(e) => setInviteCode(e.target.value)}
+                      className="input w-full pr-24 font-mono"
+                      placeholder="邀请码（LTV-XXXX-XXXX）"
+                    />
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] px-2 py-0.5 rounded-full bg-warning/15 text-warning font-medium">
+                      邀请制开放
+                    </span>
+                  </div>
                 )}
                 {registrationMode === 'approval' && (
                   <textarea
@@ -460,7 +528,7 @@ function LoginModal({
                 )}
                 {error && <p className="text-sm text-danger">{error}</p>}
                 <button type="submit" className="btn-primary w-full py-2.5" disabled={loading}>
-                  {loading ? '提交中...' : registrationMode === 'approval' ? '提交注册申请' : '注册并登录'}
+                  {loading ? '提交中...' : registrationMode === 'approval' ? '提交注册申请' : '创建账号并进入'}
                 </button>
               </form>
               )

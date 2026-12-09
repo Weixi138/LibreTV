@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { AuthMode } from '@/lib/admin-dto';
+import { useAuth } from '@/components/auth';
 import { Icon } from '@/components/icon';
 import { useToast } from '@/components/toast';
 import { adminJson } from './admin-types';
@@ -57,6 +58,7 @@ export function RegistrationPanel({
   onReload: () => void;
 }) {
   const { toast } = useToast();
+  const { refreshStatus } = useAuth();
   const [mode, setMode] = useState(config.mode);
   const [defaultTeenMode, setDefaultTeenMode] = useState(config.defaultTeenMode);
   const [maxUsers, setMaxUsers] = useState(config.maxUsers);
@@ -85,6 +87,8 @@ export function RegistrationPanel({
         body: JSON.stringify({ mode, defaultTeenMode, maxUsers, requireReason }),
       });
       toast('注册策略已保存', 'success');
+      // 前台 /api/status 缓存仍是旧注册模式：立即刷新，无需等 60 秒 staleTime
+      void refreshStatus();
       onReload();
     } catch (err) {
       toast(err instanceof Error ? err.message : '保存失败', 'error');
@@ -125,6 +129,8 @@ export function RegistrationPanel({
         body: JSON.stringify({ action: 'approve', pendingId }),
       });
       toast('已通过该注册申请', 'success');
+      // 审批通过会把站点切到多账号模式，前台登录页的 authMode 需即时刷新
+      void refreshStatus();
       onReload();
     } catch (err) {
       toast(err instanceof Error ? err.message : '操作失败', 'error');

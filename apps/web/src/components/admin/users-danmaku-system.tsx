@@ -11,6 +11,7 @@ import type {
   PublicUser,
 } from '@/lib/admin-dto';
 import type { DeviceSessionInfo } from '@/lib/types';
+import { useAuth } from '@/components/auth';
 import { Icon } from '@/components/icon';
 import { useToast } from '@/components/toast';
 import { adminJson } from './admin-types';
@@ -31,6 +32,7 @@ export function UsersPanel({
   onReload: () => void;
 }) {
   const { toast } = useToast();
+  const { refreshStatus } = useAuth();
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -46,6 +48,8 @@ export function UsersPanel({
         body: JSON.stringify({ authMode: nextMode }),
       });
       toast(`已切换为${nextMode === 'multi' ? '多账号模式' : '单密码模式'}`, 'success');
+      // authMode 会随 /api/status 下发，前台登录页需立即拿到新值
+      void refreshStatus();
       onReload();
     } catch (err) {
       toast(err instanceof Error ? err.message : '切换失败', 'error');
