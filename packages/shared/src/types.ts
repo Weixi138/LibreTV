@@ -67,6 +67,18 @@ export interface DoubanItem {
   cover: string;
   rating?: string;
   isTv?: boolean;
+  /** Bangumi 扩展字段：放送日期（YYYY-MM-DD） */
+  air_date?: string;
+  /** Bangumi 扩展字段：上游放送星期（1=周一 … 7=周日） */
+  air_weekday?: number;
+  /** Bangumi 扩展字段：按放送表归桶后的星期（1=周一 … 7=周日） */
+  weekday?: number;
+  /** Bangumi 扩展字段：简介 */
+  summary?: string;
+  /** Bangumi 扩展字段：原始日文名 */
+  name?: string;
+  /** Bangumi 扩展字段：中文名 */
+  name_cn?: string;
 }
 
 export interface SourceSearchOutcome {
@@ -143,7 +155,8 @@ export interface BangumiCalendarResponse {
 // —— 本周更新聚合 ——
 
 export type WeeklyChannel = 'all' | 'tv' | 'anime' | 'movie' | 'variety' | 'short';
-export type WeeklySort = 'latest' | 'rating' | 'sources';
+/** hot=综合（时效 + 评分 + 多源热度），latest=纯最新，rating=高分，sources=多源 */
+export type WeeklySort = 'hot' | 'latest' | 'rating' | 'sources';
 
 export interface WeeklyItem {
   key: string;
@@ -160,9 +173,15 @@ export interface WeeklyItem {
   origin: 'cms' | 'bangumi' | 'douban';
   sourceKey?: string;
   sourceName?: string;
-  sourceUrl?: string;
   sourceDetail?: string;
   vodId?: string;
+}
+
+export interface WeeklyDayCounts {
+  all: number;
+  today: number;
+  /** 1..7 */
+  days: Record<number, number>;
 }
 
 export interface WeeklyResponse {
@@ -171,6 +190,8 @@ export interface WeeklyResponse {
   page: number;
   pageSize: number;
   hasMore: boolean;
+  /** 各星期计数（在频道过滤之后、星期过滤之前统计） */
+  dayCounts?: WeeklyDayCounts;
 }
 
 export interface AuthUserInfo {

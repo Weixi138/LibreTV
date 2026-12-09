@@ -64,4 +64,11 @@ describe('buildImageCandidates', () => {
     expect(buildImageCandidates(DOUBAN, 'custom', 'https://p.example.com/?u=')).toHaveLength(1);
     expect(buildImageCandidates(undefined, 'direct', '')).toEqual([]);
   });
+
+  it('Bangumi lain.bgm.tv 封面始终保留内置代理兜底', () => {
+    const BANGUMI = 'https://lain.bgm.tv/pic/cover/l/bangumi.jpg';
+    const proxy = '/api/proxy?url=' + encodeURIComponent(BANGUMI);
+    expect(buildImageCandidates(BANGUMI, 'direct', '')).toContain(proxy);
+    expect(buildImageCandidates(BANGUMI, 'custom', 'https://p.example.com/?u=')).toContain(proxy);
+  });
 });

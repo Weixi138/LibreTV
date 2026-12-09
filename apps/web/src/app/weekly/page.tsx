@@ -11,6 +11,7 @@ import { Icon } from '@/components/icon';
 import { useToast } from '@/components/toast';
 import { api } from '@/lib/client-api';
 import { useAppStore } from '@/lib/store';
+import { weekdayOf } from '@/lib/weekly';
 import { buildWatchUrl, cn } from '@/lib/utils';
 import type { WeeklyChannel, WeeklyItem, WeeklyResponse, WeeklySort } from '@/lib/types';
 
@@ -29,24 +30,29 @@ const CHANNEL_OPTIONS: Array<{ id: WeeklyChannel; label: string }> = [
 ];
 
 const SORT_OPTIONS: Array<{ id: WeeklySort; label: string }> = [
+  { id: 'hot', label: '综合排序' },
   { id: 'latest', label: '最新更新' },
-  { id: 'rating', label: '评分最高' },
-  { id: 'sources', label: '多源热更' },
+  { id: 'rating', label: '高分优先' },
 ];
+
+const ORIGIN_LABELS: Record<WeeklyItem['origin'], string> = {
+  cms: 'CMS 实时更新',
+  bangumi: 'Bangumi 新番',
+  douban: '豆瓣热榜',
+};
 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 const WEEK_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-
-/** 当前星期：1=周一 … 7=周日 */
-function todayWeekday(): number {
-  const d = new Date().getDay();
-  return d === 0 ? 7 : d;
-}
 
 function parseDayParam(raw: string | null): DayFilter {
   if (raw === 'today') return 'today';
   const n = Number(raw);
   return Number.isInteger(n) && n >= 1 && n <= 7 ? n : 'all';
+}
+
+/** 追更标题统一大小写与空白，避免同一条目因全半角/大小写差异失效 */
+function normalizeFollowTitle(title: string): string {
+  return title.trim().toLowerCase();
 }
 
 export default function WeeklyPage() {
@@ -66,7 +72,7 @@ function WeeklyContent() {
 
   const [day, setDay] = useState<DayFilter>(() => parseDayParam(searchParams.get('day')));
   const [channel, setChannel] = useState<WeeklyChannel>('all');
-  const [sort, setSort] = useState<WeeklySort>('latest');
+  const [sort, setSort] = useState<WeeklySort>('hot');
   const [onlyFollowed, setOnlyFollowed] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [followed, setFollowed] = useState<string[]>([]);
@@ -97,26 +103,41 @@ function WeeklyContent() {
     retry: false,
   });
 
-  const allItems = useMemo(
-    () => (weeklyQuery.data?.pages ?? []).flatMap((p) => p.items),
-    [weeklyQuery.data]
+  // 跨页按 key 去重：合并/分页边界偶尔会返回同一条目
+  const allItems = useMemo(() => {
+    const seen = new Set<string>();
+    const out: WeeklyItem[] = [];
+    for (const page of weeklyQuery.data?.pages ?? []) {
+      for (const item of page.items) {
+        const key = item.key || `${item.origin}:${item.title}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(item);
+      }
+    }
+    return out;
+  }, [weeklyQuery.data]);
+
+  const followedSet = useMemo(
+    () => new Set(followed.map((title) => normalizeFollowTitle(title))),
+    [followed]
   );
 
   const visibleItems = useMemo(() => {
-    const followedSet = new Set(followed.map((t) => t.trim().toLowerCase()));
     const kw = keyword.trim().toLowerCase();
     return allItems.filter((item) => {
-      if (onlyFollowed && !followedSet.has(item.title.trim().toLowerCase())) return false;
+      if (onlyFollowed && !followedSet.has(normalizeFollowTitle(item.title))) return false;
       if (kw && !item.title.toLowerCase().includes(kw)) return false;
       return true;
     });
-  }, [allItems, followed, onlyFollowed, keyword]);
+  }, [allItems, followedSet, onlyFollowed, keyword]);
 
   const toggleFollow = useCallback(
     (title: string) => {
+      const norm = normalizeFollowTitle(title);
       setFollowed((prev) => {
-        const exists = prev.includes(title);
-        const next = exists ? prev.filter((t) => t !== title) : [...prev, title];
+        const exists = prev.some((t) => normalizeFollowTitle(t) === norm);
+        const next = exists ? prev.filter((t) => normalizeFollowTitle(t) !== norm) : [...prev, title];
         try {
           localStorage.setItem(FOLLOWED_KEY, JSON.stringify(next));
         } catch {
@@ -129,6 +150,18 @@ function WeeklyContent() {
     [toast]
   );
 
+  const changeDay = useCallback(
+    (next: DayFilter) => {
+      setDay(next);
+      const params = new URLSearchParams(searchParams.toString());
+      if (next === 'all') params.delete('day');
+      else params.set('day', String(next));
+      const qs = params.toString();
+      router.replace(qs ? `/weekly?${qs}` : '/weekly', { scroll: false });
+    },
+    [router, searchParams]
+  );
+
   const openItem = useCallback(
     (item: WeeklyItem) => {
       if (item.sourceKey && item.vodId) {
@@ -137,18 +170,22 @@ function WeeklyContent() {
             sourceKey: item.sourceKey,
             vodId: item.vodId,
             title: item.title,
-            sourceUrl: item.sourceUrl,
           })
         );
         return;
       }
-      router.push(`/?s=${encodeURIComponent(item.title)}`);
+      const params = new URLSearchParams({ s: item.title });
+      // 番剧/ Bangumi 条目进入站内搜索时优先动漫源
+      if (item.channel === 'anime' || item.origin === 'bangumi') params.set('scope', 'anime');
+      router.push(`/?${params.toString()}`);
     },
     [router]
   );
 
   const total = weeklyQuery.data?.pages[0]?.total ?? 0;
-  const currentDay = todayWeekday();
+  const dayCounts = weeklyQuery.data?.pages[0]?.dayCounts;
+  const currentDay = weekdayOf(new Date());
+  const activeDay = day === 'today' ? currentDay : day;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -163,25 +200,25 @@ function WeeklyContent() {
                 本周更新
               </h1>
               <p className="text-sm text-muted mt-1">
-                聚合采集站 7 日实时更新 · 番剧放送 · 热播周榜 · 共 {total} 部
+                北京时间同步 · 采集站 7 日实时更新 · 番剧放送 · 热播周榜 · 共 {total} 部
               </p>
             </div>
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              <DayPill active={day === 'all'} onClick={() => setDay('all')}>
-                本周全部
-              </DayPill>
-              <DayPill active={day === 'today'} onClick={() => setDay('today')}>
-                今天
-              </DayPill>
+              <DayPill
+                active={day === 'all'}
+                label="本周全部"
+                count={dayCounts?.all}
+                onClick={() => changeDay('all')}
+              />
               {WEEKDAYS.map((w, i) => (
                 <DayPill
                   key={w}
-                  active={day === w}
+                  active={activeDay === w}
                   highlight={currentDay === w}
-                  onClick={() => setDay(w)}
-                >
-                  {WEEK_LABELS[i]}
-                </DayPill>
+                  label={currentDay === w ? `今天 · ${WEEK_LABELS[i]}` : WEEK_LABELS[i]}
+                  count={currentDay === w ? dayCounts?.today : dayCounts?.days[w]}
+                  onClick={() => changeDay(currentDay === w ? 'today' : w)}
+                />
               ))}
             </div>
           </div>
@@ -289,29 +326,41 @@ function WeeklyContent() {
         ) : visibleItems.length === 0 ? (
           <div className="rounded-2xl bg-surface border border-line/80 p-12 text-center">
             <p className="text-sm font-medium text-content">当前筛选条件下暂无更新</p>
-            <p className="text-xs text-muted mt-1">试试切换星期或频道，或关闭「仅看我的追更」</p>
+            <p className="text-xs text-muted mt-1">
+              {onlyFollowed
+                ? '已加载结果中没有匹配的追更条目，可继续加载后续更新排查'
+                : '试试切换星期或频道，或关闭「仅看我的追更」'}
+            </p>
+            {weeklyQuery.hasNextPage && (
+              <button
+                type="button"
+                disabled={weeklyQuery.isFetchingNextPage}
+                onClick={() => void weeklyQuery.fetchNextPage()}
+                className="btn-ghost btn-sm mt-4"
+              >
+                <Icon name="chevronDown" className="w-4 h-4" />
+                {weeklyQuery.isFetchingNextPage ? '加载中...' : '加载更多排查后续更新'}
+              </button>
+            )}
           </div>
         ) : (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-7">
               {visibleItems.map((item) => {
-                const isFollowed = followed.includes(item.title);
+                const isFollowed = followedSet.has(normalizeFollowTitle(item.title));
                 return (
-                  <div key={`${item.key}-${item.vodId ?? item.title}`} className="group">
+                  <div key={item.key || `${item.origin}-${item.vodId ?? item.title}`} className="group">
                     <button
                       type="button"
                       onClick={() => openItem(item)}
                       className="block w-full text-left"
                     >
-                      <div className="aspect-[2/3] rounded-[12px] overflow-hidden bg-chip shadow-[0_6px_20px_rgba(17,19,21,0.08)] group-hover:shadow-[0_12px_28px_rgba(17,19,21,0.14)] group-hover:-translate-y-0.5 transition-all">
-                        <SmartImage
-                          url={item.cover}
-                          mode={imageProxyMode}
-                          customProxy={customImageProxy}
-                          alt={item.title}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
+                      <WeeklyPoster
+                        url={item.cover}
+                        alt={item.title}
+                        mode={imageProxyMode}
+                        customProxy={customImageProxy}
+                      />
                     </button>
                     <div className="mt-2 flex items-baseline justify-between gap-2">
                       <button
@@ -327,9 +376,9 @@ function WeeklyContent() {
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-faint truncate">
-                        {item.remarks || item.typeName || '本周更新'}
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-chip text-muted whitespace-nowrap">
+                        {ORIGIN_LABELS[item.origin]}
                       </span>
                       <button
                         type="button"
@@ -360,7 +409,7 @@ function WeeklyContent() {
                   <Icon name="chevronDown" className="w-4 h-4" />
                   {weeklyQuery.isFetchingNextPage
                     ? '加载中...'
-                    : `加载更多本周更新（已显示 ${visibleItems.length} / ${total} 部）`}
+                    : `加载更多（已加载 ${allItems.length} / ${total} 部，筛选后 ${visibleItems.length} 部）`}
                 </button>
               </div>
             )}
@@ -382,29 +431,68 @@ function WeeklyContent() {
 function DayPill({
   active,
   highlight,
+  label,
+  count,
   onClick,
-  children,
 }: {
   active: boolean;
   highlight?: boolean;
+  label: string;
+  count?: number;
   onClick: () => void;
-  children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
-        'px-3 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap',
+        'flex flex-col items-center px-3 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap leading-tight',
         active
           ? 'bg-accent text-on-accent'
-          : cn(
-              'bg-surface border border-line text-muted hover:text-content hover:bg-hover',
-              highlight && 'text-content'
-            )
+          : highlight
+            ? 'bg-rating/10 text-rating border border-rating/30'
+            : 'bg-surface border border-line text-muted hover:text-content hover:bg-hover'
       )}
     >
-      {children}
+      <span>{label}</span>
+      {typeof count === 'number' && count > 0 && (
+        <span className={cn('text-[10px] tabular-nums', active ? 'text-on-accent/70' : 'text-faint')}>
+          {count}
+        </span>
+      )}
     </button>
+  );
+}
+
+function WeeklyPoster({
+  url,
+  alt,
+  mode,
+  customProxy,
+}: {
+  url: string;
+  alt: string;
+  mode: 'direct' | 'proxy' | 'custom';
+  customProxy: string;
+}) {
+  const [exhausted, setExhausted] = useState(false);
+  return (
+    <div className="aspect-[2/3] rounded-[12px] overflow-hidden bg-chip shadow-[0_6px_20px_rgba(17,19,21,0.08)] group-hover:shadow-[0_12px_28px_rgba(17,19,21,0.14)] group-hover:-translate-y-0.5 transition-all">
+      {exhausted || !url ? (
+        <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-faint">
+          <Icon name="tv" className="w-7 h-7" />
+          <span className="text-[11px]">暂无海报</span>
+        </div>
+      ) : (
+        <SmartImage
+          url={url}
+          mode={mode}
+          customProxy={customProxy}
+          alt={alt}
+          className="w-full h-full object-cover"
+          onExhausted={() => setExhausted(true)}
+        />
+      )}
+    </div>
   );
 }

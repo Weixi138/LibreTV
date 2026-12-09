@@ -252,6 +252,13 @@ export function clearFetchCache(): void {
   inflight.clear();
 }
 
+/** 按 key 前缀失效缓存（如后台修改播放源后清理本周更新缓存） */
+export function clearCacheByPrefix(prefix: string): void {
+  for (const key of [...cache.keys()]) {
+    if (key.startsWith(prefix)) cache.delete(key);
+  }
+}
+
 /** 同一 key 的在途请求：并发请求合并为一次上游调用（singleflight） */
 const inflight = new Map<string, Promise<unknown>>();
 

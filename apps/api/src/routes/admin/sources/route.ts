@@ -20,6 +20,7 @@ import {
 } from '@/lib/server-store';
 import { normalizeVodSourceCategory } from '@libretv/shared';
 import { probePrivateSource } from '@/lib/alist-source';
+import { clearWeeklyCache } from '@/lib/weekly';
 
 export const runtime = 'nodejs';
 
@@ -261,6 +262,9 @@ export async function PUT(req: Request) {
     }
   });
 
+  // 播放源集合变化后立即失效本周更新缓存，避免后台改源后仍展示旧聚合结果
+  clearWeeklyCache();
+
   return NextResponse.json({
     success: true,
     sources: getAllAdminVodSources(),
@@ -437,6 +441,8 @@ export async function PATCH(req: Request) {
       }
     }
   });
+
+  if (importToGlobal) clearWeeklyCache();
 
   return NextResponse.json({
     success: true,

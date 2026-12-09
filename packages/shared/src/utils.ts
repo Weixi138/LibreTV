@@ -66,6 +66,9 @@ export function buildImageCandidates(
   const built = buildImageUrl(url, mode, customTemplate);
   if (!built || !url) return [];
   const isDoubanImage = /img\d*\.doubanio\.com/i.test(url);
+  // Bangumi 封面域名在国内 VPS / 弱网下直连常超时，内置代理作为最终兜底
+  const isBangumiImage = /(?:lain|api)\.bgm\.tv/i.test(url);
+  const proxyCandidate = `/api/proxy?url=${encodeURIComponent(url)}`;
   const mirrors = url.includes('doubanio.com')
     ? [
         url.replace(/img\d+\.doubanio\.com/g, 'img.doubanio.cmliussss.net'),
@@ -75,12 +78,18 @@ export function buildImageCandidates(
   if (mode === 'proxy') {
     return [...new Set([built, ...mirrors, url])];
   }
-  if (mode !== 'direct') return [built];
+  if (mode !== 'direct') {
+    // custom 模式仍为单一地址，但 Bangumi 封面额外保留内置代理兜底
+    return isBangumiImage ? [...new Set([built, proxyCandidate])] : [built];
+  }
   // 豆瓣图直连默认必失败（防盗链），直接以镜像 / 代理为首选候选
   if (isDoubanImage) {
-    return [...new Set([...mirrors, `/api/proxy?url=${encodeURIComponent(url)}`])];
+    return [...new Set([...mirrors, proxyCandidate])];
   }
-  return [...new Set([built, ...mirrors, `/api/proxy?url=${encodeURIComponent(url)}`])];
+  if (isBangumiImage) {
+    return [...new Set([built, proxyCandidate])];
+  }
+  return [...new Set([built, ...mirrors, proxyCandidate])];
 }
 
 export function validateSourceUrl(url: string): boolean {

@@ -24,6 +24,10 @@ ENV NODE_ENV=production
 ENV API_PORT=8081
 ENV API_HOST=0.0.0.0
 ENV LIBRETV_DATA_DIR=/app/data
+ENV TZ=Asia/Shanghai
+
+# Node 的 TZ 需要系统 tzdata，Alpine 默认不安装；共享算法仍按 UTC+8 显式计算，双保险
+RUN apk add --no-cache tzdata
 
 RUN addgroup -g 1001 -S libretv && adduser -u 1001 -S libretv -G libretv \
   && mkdir -p /app/data \
