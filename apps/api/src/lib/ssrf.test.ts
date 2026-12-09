@@ -1,11 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import http from 'node:http';
+import dns from 'node:dns/promises';
 import {
+  clearDnsCache,
   createUpstreamDispatcher,
+  getSSRFAgent,
   getUpstreamProxyUrl,
+  isBlockedByDNS,
   isNoProxyHost,
   isPrivateIP,
   isValidProxyUrl,
+  resetSSRFAgentPool,
   runWithSSRFProtection,
 } from './ssrf';
 
@@ -324,5 +329,83 @@ describe('出网代理支持（#P1）', () => {
         expect(bypassed.constructor.name).toBe('Agent');
       }
     );
+  });
+});
+
+describe('Agent 池复用与 DNS 缓存', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetSSRFAgentPool();
+    clearDnsCache();
+  });
+
+  it('同一安全口径复用同一个 Agent 实例（连接池生效）', () => {
+    const a = createUpstreamDispatcher({ url: 'https://example.com/a' });
+    const b = createUpstreamDispatcher({ url: 'https://example.com/b' });
+    expect(a).toBe(b);
+    expect(getSSRFAgent({ allowPrivate: false })).toBe(a);
+  });
+
+  it('严格与宽松作用域使用不同 Agent，不共享 keep-alive 连接', () => {
+    const strict = createUpstreamDispatcher({ url: 'https://example.com/a', allowPrivate: false });
+    const permissive = createUpstreamDispatcher({ url: 'https://example.com/a', allowPrivate: true });
+    expect(strict).not.toBe(permissive);
+    expect(strict.constructor.name).toBe('Agent');
+    expect(permissive.constructor.name).toBe('Agent');
+  });
+
+  it('复用 Agent 后，严格作用域仍拒绝解析到私网的域名（防 DNS Rebinding 回归）', async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200);
+      res.end('internal secret data');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address(); if (!addr || typeof addr === 'string') throw new Error('意外的地址');
+    const port = addr.port;
+
+    try {
+      // 先在宽松作用域建立到该端口的 keep-alive 连接
+      const ok = await runWithSSRFProtection({ allowPrivate: true }, async () => {
+        const res = await fetch(`http://127.0.0.1:${port}/first`);
+        return res.text();
+      });
+      expect(ok).toBe('internal secret data');
+
+      // 同一目标在严格作用域必须重新被拦：桶隔离保证不会复用宽松权威的连接
+      await expect(
+        runWithSSRFProtection({ allowPrivate: false }, async () => {
+          await fetch(`http://127.0.0.1:${port}/second`);
+        })
+      ).rejects.toThrow();
+    } finally {
+      server.close();
+    }
+  });
+
+  it('DNS 缓存 60 秒内命中，不再重复解析', async () => {
+    clearDnsCache();
+    const lookupSpy = vi
+      .spyOn(dns, 'lookup')
+      .mockImplementation((async () => [{ address: '93.184.216.34', family: 4 }]) as unknown as typeof dns.lookup);
+    // 首次查询写入缓存
+    await expect(isBlockedByDNS('https://ssrf-cache-test.example/a')).resolves.toBe(false);
+    expect(lookupSpy).toHaveBeenCalledTimes(1);
+    // TTL 内不再解析
+    await expect(isBlockedByDNS('https://ssrf-cache-test.example/b')).resolves.toBe(false);
+    expect(lookupSpy).toHaveBeenCalledTimes(1);
+    // 清缓存后重新解析
+    clearDnsCache();
+    await expect(isBlockedByDNS('https://ssrf-cache-test.example/c')).resolves.toBe(false);
+    expect(lookupSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('DNS 缓存命中不改变私网判定：缓存里的私网地址仍被拦截', async () => {
+    clearDnsCache();
+    vi.spyOn(dns, 'lookup').mockImplementation(
+      (async () => [{ address: '10.0.0.5', family: 4 }]) as unknown as typeof dns.lookup
+    );
+    await expect(isBlockedByDNS('https://ssrf-rebind-test.example/a')).resolves.toBe(true);
+    // 第二次命中缓存，但仍必须判定为拦截
+    await expect(isBlockedByDNS('https://ssrf-rebind-test.example/b')).resolves.toBe(true);
   });
 });

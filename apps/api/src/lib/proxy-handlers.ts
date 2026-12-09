@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardRequest, jsonError } from '@/lib/api-guard';
-import { checkLiveUrlAllowed, isBlockedByDNS, isValidProxyUrl } from '@/lib/ssrf';
+import { checkLiveUrlAllowed, isValidProxyUrl } from '@/lib/ssrf';
 import { fetchWithSafeRedirects } from '@/lib/fetch-utils';
 import { rewriteM3u8, LIVE_STREAM_BASE } from '@/lib/m3u8';
 
@@ -75,9 +75,8 @@ export async function handleProxyRequest(req: Request, targetUrl: string): Promi
   if (!isValidProxyUrl(targetUrl)) {
     return new NextResponse('无效的 URL', { status: 400 });
   }
-  if (await isBlockedByDNS(targetUrl)) {
-    return new NextResponse('不允许访问私有/保留网络地址', { status: 403 });
-  }
+  // DNS / 内网校验由 fetchWithSafeRedirects 的逐跳 checkUpstreamAllowed 完整执行，
+  // 这里不再重复解析（重复 DNS 查询纯属浪费，防护强度等价）。
 
   const headers: Record<string, string> = { 'User-Agent': UA, Accept: '*/*' };
   try {

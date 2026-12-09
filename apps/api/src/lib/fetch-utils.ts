@@ -199,7 +199,17 @@ export async function fetchUpstreamJson<T = unknown>(url: string, options: Fetch
 }
 
 /** 内存 TTL 缓存（豆瓣推荐等热点数据） */
-const cache = new Map<string, { value: unknown; expiresAt: number }>();
+interface CacheEntry {
+  value: unknown;
+  expiresAt: number;
+}
+
+const cache = new Map<string, CacheEntry>();
+/** 条目上限：超限时按 LRU 淘汰最旧 20%，避免一次性清空造成热点缓存雪崩 */
+const CACHE_MAX_ENTRIES = 500;
+const CACHE_EVICT_RATIO = 0.2;
+/** SWR 陈旧窗口上限：超过该时长仍未刷新时改为同步等待，避免长期返回过期数据 */
+const SWR_STALE_WINDOW_MS = 5 * 60_000;
 
 export function getCache<T>(key: string): T | undefined {
   const entry = cache.get(key);
@@ -208,17 +218,83 @@ export function getCache<T>(key: string): T | undefined {
     cache.delete(key);
     return undefined;
   }
+  // 命中后移到队尾（Map 插入序），淘汰时优先丢弃最久未使用的条目
+  cache.delete(key);
+  cache.set(key, entry);
   return entry.value as T;
 }
 
 export function setCache(key: string, value: unknown, ttlMs: number): void {
-  if (cache.size > 500) {
-    // 简单防膨胀：超限时清掉最早过期的条目
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= CACHE_MAX_ENTRIES) {
+    // 先回收已过期条目；仍超限则按 LRU 淘汰最旧 20%
     const now = Date.now();
     for (const [k, v] of cache) {
       if (now > v.expiresAt) cache.delete(k);
     }
-    if (cache.size > 500) cache.clear();
+    if (cache.size >= CACHE_MAX_ENTRIES) {
+      const evictCount = Math.max(1, Math.ceil(cache.size * CACHE_EVICT_RATIO));
+      let removed = 0;
+      for (const k of cache.keys()) {
+        if (removed >= evictCount) break;
+        cache.delete(k);
+        removed += 1;
+      }
+    }
   }
   cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
+/** 清空内存缓存与在途请求表（单测隔离用） */
+export function clearFetchCache(): void {
+  cache.clear();
+  inflight.clear();
+}
+
+/** 同一 key 的在途请求：并发请求合并为一次上游调用（singleflight） */
+const inflight = new Map<string, Promise<unknown>>();
+
+function runSingleflight<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
+  const existing = inflight.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const value = await loader();
+      setCache(key, value, ttlMs);
+      return value;
+    } finally {
+      inflight.delete(key);
+    }
+  })();
+  inflight.set(key, task);
+  return task;
+}
+
+/**
+ * 热点数据 singleflight + stale-while-revalidate：
+ * - 缓存有效期内直接返回；
+ * - 刚过期（staleTtlMs 窗口内）先返回旧值，同时后台单飞刷新，用户不再为刷新等待；
+ * - 并发未命中只发起一次上游请求。
+ */
+export function withSingleflightAndSWR<T>(
+  key: string,
+  ttlMs: number,
+  loader: () => Promise<T>,
+  options: { staleTtlMs?: number } = {}
+): Promise<T> {
+  const entry = cache.get(key);
+  if (entry) {
+    const now = Date.now();
+    if (now <= entry.expiresAt) return Promise.resolve(entry.value as T);
+    const staleTtl = options.staleTtlMs ?? Math.min(ttlMs, SWR_STALE_WINDOW_MS);
+    if (now <= entry.expiresAt + staleTtl) {
+      // 后台刷新失败时保留旧值，下一次请求会再次尝试
+      runSingleflight(key, ttlMs, loader).catch(() => {});
+      return Promise.resolve(entry.value as T);
+    }
+    cache.delete(key);
+  }
+  return runSingleflight(key, ttlMs, loader);
 }

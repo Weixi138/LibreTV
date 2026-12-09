@@ -41,6 +41,58 @@ export function isPrivateIP(ip: string): boolean {
 
 const BLOCKED_HOSTNAMES = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1']);
 
+/**
+ * DNS 结果短 TTL 缓存：高频热点域名（豆瓣、采集站）每次请求都解析一次 DNS 既慢又容易被上游
+ * 限速。60 秒 TTL + 1000 条上限，既压低解析开销，又把 DNS Rebinding 的可行窗口限制在 TTL 内；
+ * 命中缓存后依然会重新执行私网 IP 判定，缓存只省解析、不放宽校验。
+ *
+ * 应用层预检（dns/promises）与连接层（callback dns.lookup）是两道独立防线，
+ * 缓存按 resolver 分域，互不交叉污染：连接层用宽松口径（allowPrivate）解析出的私网结果
+ * 不会反过来改写应用层预检的判断（反之亦然）。
+ */
+const DNS_CACHE_TTL_MS = 60_000;
+const DNS_CACHE_MAX_ENTRIES = 1000;
+
+interface DnsCacheEntry {
+  addresses: LookupAddress[];
+  expiresAt: number;
+}
+
+const dnsCache = new Map<string, DnsCacheEntry>();
+
+/** 清空 DNS 缓存（单测隔离用；正常运行时条目到期自动失效） */
+export function clearDnsCache(): void {
+  dnsCache.clear();
+}
+
+function readDnsCache(scope: 'precheck' | 'connect', hostname: string): LookupAddress[] | undefined {
+  const key = `${scope}:${hostname.toLowerCase()}`;
+  const entry = dnsCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() > entry.expiresAt) {
+    dnsCache.delete(key);
+    return undefined;
+  }
+  return entry.addresses;
+}
+
+function writeDnsCache(scope: 'precheck' | 'connect', hostname: string, addresses: LookupAddress[]): void {
+  if (addresses.length === 0) return;
+  const key = `${scope}:${hostname.toLowerCase()}`;
+  if (!dnsCache.has(key) && dnsCache.size >= DNS_CACHE_MAX_ENTRIES) {
+    // 先回收已过期条目；仍超限再逐出最早写入的一条
+    const now = Date.now();
+    for (const [k, v] of dnsCache) {
+      if (now > v.expiresAt) dnsCache.delete(k);
+    }
+    if (dnsCache.size >= DNS_CACHE_MAX_ENTRIES) {
+      const oldest = dnsCache.keys().next().value;
+      if (oldest !== undefined) dnsCache.delete(oldest);
+    }
+  }
+  dnsCache.set(key, { addresses, expiresAt: Date.now() + DNS_CACHE_TTL_MS });
+}
+
 /** URL 字面量校验：协议白名单 + 主机名/字面量 IP 黑名单 */
 export function isValidProxyUrl(urlString: string): boolean {
   try {
@@ -64,7 +116,11 @@ export async function isBlockedByDNS(urlString: string): Promise<boolean> {
     if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':')) {
       return isPrivateIP(hostname);
     }
-    const result = await dns.lookup(hostname, { all: true });
+    let result = readDnsCache('precheck', hostname);
+    if (!result) {
+      result = await dns.lookup(hostname, { all: true });
+      writeDnsCache('precheck', hostname, result);
+    }
     return result.some((r) => isPrivateIP(r.address));
   } catch {
     return false; // 解析失败不阻断，交给后续请求处理
@@ -123,14 +179,16 @@ export interface SSRFProtectionContext {
 const ssrfStorage = new AsyncLocalStorage<SSRFProtectionContext>();
 
 /**
- * 创建受连接级 SSRF / DNS Rebinding 防护的专用 undici Agent。
+ * 创建受连接级 SSRF / DNS Rebinding 防护的专用 undici Agent（每次调用返回新实例，
+ * 生产路径请使用下方的 getSSRFAgent 复用连接池）。
  *
  * 核心机制（解决 #941）：
  * 1. 独立 Dispatcher：避免复用全局或其他作用域的连接池，杜绝通过已有的 keep-alive socket 绕过连接层校验；
  * 2. 连接前检查：拦截目标为字面量私网 IP 及黑名单主机名（如 127.0.0.1、localhost）；
  * 3. 连接时 DNS 校验：通过 safeLookup（使用标准 callback 签名的 node:dns 接口）解析域名，
  *    只要解析结果包含任何私网/保留 IP，立即抛出 ERR_SSRF_BLOCKED 中断连接，杜绝 DNS Rebinding TOCTOU 绕过；
- * 4. 禁用连接保活：使用完毕即释放连接，不留复用窗口。
+ * 4. 连接保活：keep-alive 复用仅限同一 Agent 内（即同一 allowPrivate 分桶），
+ *    不跨安全作用域共享 socket；每次建连（含复用前的重连）仍重新执行私网判定。
  */
 export function createSSRFAgent(options: { allowPrivate?: boolean } = {}): Agent {
   const { allowPrivate = false } = options;
@@ -148,12 +206,27 @@ export function createSSRFAgent(options: { allowPrivate?: boolean } = {}): Agent
       return cb(blockErr, '');
     }
 
+    const cached = readDnsCache('connect', cleanHost);
+    if (cached) {
+      const blocked = !allowPrivate && cached.some((item) => isPrivateIP(item.address));
+      if (blocked) {
+        const blockErr = Object.assign(new Error(`目标地址解析到私有/保留网络 (${cached[0].address})`), {
+          code: 'ERR_SSRF_BLOCKED',
+        });
+        return cb(blockErr, '');
+      }
+      const wantAll = opts && typeof opts === 'object' && (opts as { all?: boolean }).all;
+      if (wantAll) return cb(null, cached);
+      return cb(null, cached[0].address, cached[0].family);
+    }
+
     callbackLookup(cleanHost, { all: true }, (err, addresses) => {
       if (err) return cb(err, '');
       const list = Array.isArray(addresses) ? addresses : [];
       if (list.length === 0) {
         return cb(new Error(`未找到主机地址: ${hostname}`), '');
       }
+      writeDnsCache('connect', cleanHost, list);
       if (!allowPrivate) {
         for (const item of list) {
           if (isPrivateIP(item.address)) {
@@ -202,9 +275,35 @@ export function createSSRFAgent(options: { allowPrivate?: boolean } = {}): Agent
   return new Agent({
     connect: ssrfConnect,
     pipelining: 0,
-    keepAliveTimeout: 1,
-    keepAliveMaxTimeout: 1,
+    keepAliveTimeout: 15_000,
+    keepAliveMaxTimeout: 60_000,
+    connections: 32,
   });
+}
+
+/**
+ * 模块级安全 Agent 池：按 allowPrivate 分桶复用连接。
+ * 不同安全作用域绝不共用一个 Agent，因此不会出现「宽松作用域建立的 keep-alive 连接
+ * 被严格作用域复用」的绕过（对应 ssrf.test 的同域名复用用例）。
+ */
+const ssrfAgentPool = new Map<boolean, Agent>();
+
+export function getSSRFAgent(options: { allowPrivate?: boolean } = {}): Agent {
+  const allowPrivate = options.allowPrivate === true;
+  let agent = ssrfAgentPool.get(allowPrivate);
+  if (!agent) {
+    agent = createSSRFAgent({ allowPrivate });
+    ssrfAgentPool.set(allowPrivate, agent);
+  }
+  return agent;
+}
+
+/** 销毁并清空安全 Agent 池（单测隔离用） */
+export function resetSSRFAgentPool(): void {
+  for (const agent of ssrfAgentPool.values()) agent.destroy().catch(() => {});
+  ssrfAgentPool.clear();
+  for (const agent of proxyAgentPool.values()) agent.destroy().catch(() => {});
+  proxyAgentPool.clear();
 }
 
 /**
@@ -260,6 +359,8 @@ function requestTargetUrl(input: RequestInfo | URL): string {
  * 走代理时连接层 SSRF 校验（safeLookup / ssrfConnect）不再生效——TCP 连接由
  * 代理建立、目标域名也由代理解析。应用层校验（isValidProxyUrl + isBlockedByDNS）
  * 在每次请求前仍然执行，内网/保留地址目标依旧会被拦下。
+ *
+ * 直连与代理两种 dispatcher 都按配置分桶复用连接池，避免每次出站重建 TCP。
  */
 export function createUpstreamDispatcher(
   options: { allowPrivate?: boolean; url?: string } = {}
@@ -273,11 +374,18 @@ export function createUpstreamDispatcher(
       targetHost = '';
     }
     if (!targetHost || !isNoProxyHost(targetHost)) {
-      return new ProxyAgent({ uri: proxyUrl });
+      let agent = proxyAgentPool.get(proxyUrl);
+      if (!agent) {
+        agent = new ProxyAgent({ uri: proxyUrl });
+        proxyAgentPool.set(proxyUrl, agent);
+      }
+      return agent;
     }
   }
-  return createSSRFAgent({ allowPrivate: options.allowPrivate });
+  return getSSRFAgent({ allowPrivate: options.allowPrivate });
 }
+
+const proxyAgentPool = new Map<string, ProxyAgent>();
 
 const GLOBAL_FETCH_WRAPPED = Symbol.for('libretv.ssrf.fetch.wrapped');
 
@@ -313,25 +421,19 @@ export function installFetchSSRFProtection(): void {
       return originalFetch(input, init);
     }
 
-    // 在受保护作用域内，如果未提供专属 dispatcher，自动注入安全专用的 Agent
+    // 在受保护作用域内，如果未提供专属 dispatcher，自动注入安全专用的 Agent（池化复用）
     const agent = createUpstreamDispatcher({
       allowPrivate: ctx.allowPrivate,
       url: requestTargetUrl(input),
     });
-    try {
-      // input/init 走 undici 自己的重载签名：DOM 的 Request 类型与 undici 的
-      // Request 类型在 duplex 上要求不同，直接传会报类型不兼容，这里只是同族对象互转
-      const res = await undiciFetch(input as Parameters<typeof undiciFetch>[0], {
-        ...(init as object),
-        dispatcher: agent,
-      });
-      // 收到响应后优雅计划关闭 Agent，避免连接池跨请求保留
-      agent.close().catch(() => {});
-      return res as unknown as Response;
-    } catch (err) {
-      agent.destroy().catch(() => {});
-      throw err;
-    }
+    // input/init 走 undici 自己的重载签名：DOM 的 Request 类型与 undici 的
+    // Request 类型在 duplex 上要求不同，直接传会报类型不兼容，这里只是同族对象互转
+    // 注意：agent 是模块级池化实例，绝不能在这里 close/destroy，
+    // 否则后续同类请求会在已关闭的池上失败。
+    return await undiciFetch(input as Parameters<typeof undiciFetch>[0], {
+      ...(init as object),
+      dispatcher: agent,
+    }) as unknown as Response;
   };
 }
 

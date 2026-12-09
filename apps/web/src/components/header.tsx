@@ -131,7 +131,7 @@ export function Header({
             ) : (
               <Icon name="playSolid" className="w-[18px] h-[18px] shrink-0" />
             )}
-            <span className="hidden md:inline font-bold tracking-tight text-[15px]">
+            <span className="hidden md:inline font-brand font-bold tracking-tight text-[15px]">
               {siteConfig?.siteName || 'LibreTV'}
             </span>
           </Link>

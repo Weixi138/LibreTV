@@ -18,15 +18,22 @@ const config: Config = {
           '"STSong"',
           'serif',
         ],
+        // 正文使用轻量系统无衬线栈，避免 5.6MB 本地字体阻塞首屏
         sans: [
-          'var(--font-guaijiao)',
+          '"PingFang SC"',
+          '"HarmonyOS Sans SC"',
+          '"Microsoft YaHei"',
+          'system-ui',
           '-apple-system',
           'BlinkMacSystemFont',
-          '"SF Pro Text"',
+          'sans-serif',
+        ],
+        // 品牌字标专用：只引用拐角黑，不拖累正文渲染
+        brand: [
+          'var(--font-guaijiao)',
           '"PingFang SC"',
-          '"Noto Sans SC"',
-          '"Hiragino Sans GB"',
           '"Microsoft YaHei"',
+          'system-ui',
           'sans-serif',
         ],
       },

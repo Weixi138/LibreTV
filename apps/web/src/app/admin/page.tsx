@@ -178,7 +178,7 @@ export default function AdminPage() {
           <div className="flex items-center justify-between px-2 py-1.5 mb-3">
             <Link href="/" className="flex items-center gap-2 text-content hover:opacity-80 transition-opacity">
               <Icon name="playSolid" className="w-[18px] h-[18px]" />
-              <span className="font-bold tracking-tight text-[15px]">LibreTV</span>
+              <span className="font-brand font-bold tracking-tight text-[15px]">LibreTV</span>
             </Link>
             <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-accent text-on-accent">
               后台

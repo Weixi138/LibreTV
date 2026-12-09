@@ -43,11 +43,11 @@ function searchCacheKey(
 /**
  * 每个源最多抓取的页数。
  * 第一页响应会带回 pagecount（源站真实总页数），实际抓取页数 = min(pagecount, 该值)。
- * 默认 5；页与页之间并行请求，单页失败只丢弃该页。
+ * 默认 3；页与页之间并行请求，单页失败只丢弃该页。
  */
 const SEARCH_MAX_PAGES = (() => {
-  const n = parseInt(process.env.SEARCH_MAX_PAGES || '5', 10);
-  if (!Number.isFinite(n)) return 5;
+  const n = parseInt(process.env.SEARCH_MAX_PAGES || '3', 10);
+  if (!Number.isFinite(n)) return 3;
   return Math.min(50, Math.max(1, n));
 })();
 
@@ -309,13 +309,14 @@ export async function POST(req: Request) {
     ...outcome,
     list: outcome.list.map((item) => ({ ...item, matchRank: rank })),
   });
-  const runAiOutcomes = async (): Promise<SourceSearchOutcome[]> =>
-    Promise.all([
-      ...privateSources.map(async (priv) => withRank(await searchPrivateSource(priv, wd), 0)),
-      ...terms.flatMap((term, rank) =>
-        sources.map(async (source) => withRank(await searchSource(source, term, 'search'), rank))
-      ),
-    ]);
+  /** AI 模式下的所有检索任务（私有源 + 各别名×各公网源），每个任务结算时带上别名排名 */
+  const aiTasks = (): Array<Promise<SourceSearchOutcome>> => [
+    ...privateSources.map(async (priv) => withRank(await searchPrivateSource(priv, wd), 0)),
+    ...terms.flatMap((term, rank) =>
+      sources.map(async (source) => withRank(await searchSource(source, term, 'search'), rank))
+    ),
+  ];
+  const runAiOutcomes = async (): Promise<SourceSearchOutcome[]> => Promise.all(aiTasks());
 
   const cacheKey = searchCacheKey(
     terms.join('|'),
@@ -363,13 +364,18 @@ export async function POST(req: Request) {
         }
       };
 
-      // AI 多别名模式一次性并发检索所有别名，完成后逐源推送与最终聚合
+      // AI 多别名模式：边搜边推，任一源（含任一等价别名）完成即推送，不等待全部别名×全部源结算
       if (mode === 'ai') {
-        const outcomes = await runAiOutcomes();
-        for (const outcome of outcomes) {
-          const { list } = aggregateOutcomes([outcome], wd, filterAdult, sourceMode, terms);
-          send({ type: 'source', ...outcome, list });
-        }
+        const tasks = aiTasks();
+        const outcomes = new Array<SourceSearchOutcome>(tasks.length);
+        await Promise.all(
+          tasks.map(async (task, index) => {
+            const outcome = await task;
+            outcomes[index] = outcome;
+            const { list } = aggregateOutcomes([outcome], wd, filterAdult, sourceMode, terms);
+            send({ type: 'source', ...outcome, list });
+          })
+        );
         const payload = aggregateOutcomes(outcomes, wd, filterAdult, sourceMode, terms);
         setCache(cacheKey, payload, SEARCH_CACHE_TTL);
         send({ type: 'done', list: payload.list, failures: payload.failures });

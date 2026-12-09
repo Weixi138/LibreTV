@@ -7,7 +7,8 @@ const guaijiao = localFont({
   src: './fonts/YeZiGongChangGuaiJiaoHei-2.ttf',
   variable: '--font-guaijiao',
   display: 'swap',
-  preload: true,
+  // 字体文件约 5.6MB，preload 会在首屏抢占带宽；改为按需加载（仅 font-display / 品牌字标引用）
+  preload: false,
 });
 
 export const metadata: Metadata = {

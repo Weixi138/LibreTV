@@ -242,13 +242,18 @@ export async function runMonitorCycle(options: MonitorCycleOptions = {}): Promis
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let lastRunAt = 0;
+/** 首轮巡检最早触发时间：避开容器冷启动与首屏请求高峰 */
+let firstRunAt = 0;
 
 /** 应用启动后挂载轻量定时器；策略每次触发时从后台配置实时读取 */
 export function startSourceMonitor(): void {
   if (timer) return;
+  firstRunAt = Date.now() + 180_000;
   timer = setInterval(() => {
     const config = readServerStore().sourceMonitorConfig;
     if (!config.enabled) return;
+    if (Date.now() < firstRunAt) return;
+    firstRunAt = 0;
     const elapsed = Date.now() - lastRunAt;
     if (elapsed < config.intervalMinutes * 60_000) return;
     lastRunAt = Date.now();
@@ -263,4 +268,5 @@ export function stopSourceMonitor(): void {
   if (timer) clearInterval(timer);
   timer = null;
   lastRunAt = 0;
+  firstRunAt = 0;
 }

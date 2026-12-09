@@ -52,9 +52,8 @@ export function buildImageUrl(
 
 /**
  * 封面图降级候选链，各模式首选地址失败后由 SmartImage 按序回退（onError 逐级尝试）：
- * - direct 模式：原站直连 → cmliussss 公共镜像（腾讯 / 阿里，仅豆瓣图）→ 内置代理。
- *   doubanio 反爬对外域与空 Referer 分别返回 403 / 418，纯前端无法绕过；
- *   公共镜像实测直连可用，置于自家代理之前以节省服务器流量。
+ * - direct 模式：非豆瓣图直连 → 内置代理。豆瓣图（img*.doubanio.com）直连必回 403/418，
+ *   默认直接跳过直连，走公共镜像 → 内置代理，避免白白发出一次失败请求。
  * - proxy 模式：内置代理 → 公共镜像（仅豆瓣图）→ 原站直连。
  *   代理是全站封面的公共依赖，不能单点——代理故障时自动落到直连/镜像。
  * - custom 模式为单一地址：模板错误应显式暴露，不被静默回退掩盖。
@@ -66,6 +65,7 @@ export function buildImageCandidates(
 ): string[] {
   const built = buildImageUrl(url, mode, customTemplate);
   if (!built || !url) return [];
+  const isDoubanImage = /img\d*\.doubanio\.com/i.test(url);
   const mirrors = url.includes('doubanio.com')
     ? [
         url.replace(/img\d+\.doubanio\.com/g, 'img.doubanio.cmliussss.net'),
@@ -76,6 +76,10 @@ export function buildImageCandidates(
     return [...new Set([built, ...mirrors, url])];
   }
   if (mode !== 'direct') return [built];
+  // 豆瓣图直连默认必失败（防盗链），直接以镜像 / 代理为首选候选
+  if (isDoubanImage) {
+    return [...new Set([...mirrors, `/api/proxy?url=${encodeURIComponent(url)}`])];
+  }
   return [...new Set([built, ...mirrors, `/api/proxy?url=${encodeURIComponent(url)}`])];
 }
 

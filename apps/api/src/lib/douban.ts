@@ -1,5 +1,5 @@
 import type { DoubanItem } from './types';
-import { fetchUpstream, getCache, setCache } from './fetch-utils';
+import { fetchUpstream, withSingleflightAndSWR } from './fetch-utils';
 import { fetchHotList, type HotListId } from './douban-weekly';
 
 /**
@@ -248,37 +248,34 @@ export async function fetchDoubanRecommend(
   sort?: DoubanSortCode
 ): Promise<DoubanItem[]> {
   const cacheKey = `douban:${type}:${tag}:${sort ?? ''}:${pageStart}:${pageSize}`;
-  const cached = getCache<DoubanItem[]>(cacheKey);
-  if (cached) return cached;
+  return withSingleflightAndSWR(cacheKey, CACHE_TTL, async () => {
+    let items: DoubanItem[] | undefined;
 
-  let items: DoubanItem[] | undefined;
-
-  // 1) 主路线：豆瓣移动端 Rexxar 接口
-  try {
-    const rexxarItems = await fetchViaRexxar(type, tag, pageStart, pageSize, sort);
-    if (rexxarItems && (rexxarItems.length > 0 || pageStart > 0)) {
-      items = rexxarItems;
-    }
-  } catch {
-    // 走降级链
-  }
-
-  // 2) 降级 1：旧版 PC 接口 + 可选 CORS 代理
-  if (!items) {
-    items = await fetchViaLegacy(type, tag, pageStart, pageSize);
-  }
-
-  // 3) 降级 2：60s 豆瓣周榜兜底（首屏不白屏）
-  if (!items && pageStart === 0) {
+    // 1) 主路线：豆瓣移动端 Rexxar 接口
     try {
-      items = (await fetchHotList(pickFallbackHotListId(type, tag))).slice(0, pageSize);
+      const rexxarItems = await fetchViaRexxar(type, tag, pageStart, pageSize, sort);
+      if (rexxarItems && (rexxarItems.length > 0 || pageStart > 0)) {
+        items = rexxarItems;
+      }
     } catch {
-      // 全部源均失败
+      // 走降级链
     }
-  }
 
-  if (!items) throw new Error('豆瓣推荐获取失败');
+    // 2) 降级 1：旧版 PC 接口 + 可选 CORS 代理
+    if (!items) {
+      items = await fetchViaLegacy(type, tag, pageStart, pageSize);
+    }
 
-  setCache(cacheKey, items, CACHE_TTL);
-  return items;
+    // 3) 降级 2：60s 豆瓣周榜兜底（首屏不白屏）
+    if (!items && pageStart === 0) {
+      try {
+        items = (await fetchHotList(pickFallbackHotListId(type, tag))).slice(0, pageSize);
+      } catch {
+        // 全部源均失败
+      }
+    }
+
+    if (!items) throw new Error('豆瓣推荐获取失败');
+    return items;
+  });
 }

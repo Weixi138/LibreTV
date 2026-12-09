@@ -23,6 +23,9 @@ export async function GET(req: Request) {
   const verified = passwordRequired && parsed.valid;
   const store = readServerStore();
   const registration = getPublicRegistrationConfig();
+  // 一次请求内只计算一次有效源列表，避免各字段重复拼装
+  const vodSources = getEffectiveVodSources();
+  const liveSources = getEffectiveLiveSources();
 
   return NextResponse.json({
     passwordRequired,
@@ -47,8 +50,8 @@ export async function GET(req: Request) {
     registrationMode: registration.mode,
     requireReason: registration.requireReason,
     // v4.0：后台为播放源唯一真相源，下发的只读视图不含源 URL 或私有密钥
-    vodSources: getEffectiveVodSources().map(toPublicVodSource),
-    liveSources: getEffectiveLiveSources().map((s) => ({
+    vodSources: vodSources.map(toPublicVodSource),
+    liveSources: liveSources.map((s) => ({
       key: s.key,
       name: s.name,
       latencyMs: s.latencyMs,
@@ -63,14 +66,14 @@ export async function GET(req: Request) {
     })),
     announcements: getPublicAnnouncements(),
     // 兼容旧客户端字段；仍下发 URL，但新前端只使用 vodSources / sourceKeys
-    defaultSources: getEffectiveVodSources().map((s) => ({
+    defaultSources: vodSources.map((s) => ({
       key: s.key,
       name: s.name,
       url: s.url,
       detail: s.detail,
       isAdult: s.isAdult,
     })),
-    defaultLiveSources: getEffectiveLiveSources().map((s) => ({
+    defaultLiveSources: liveSources.map((s) => ({
       key: s.key,
       name: s.name,
       url: s.url,
