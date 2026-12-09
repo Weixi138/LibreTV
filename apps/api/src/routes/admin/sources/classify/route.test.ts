@@ -88,6 +88,11 @@ describe('POST /api/admin/sources/classify', () => {
   it('apply 为 true 时一次性写入建议与 AI 元数据', async () => {
     const res = await POST(request({ apply: true }));
     expect(res.status).toBe(200);
+    const data = (await res.json()) as { applied: boolean; sources?: Array<{ category: string }> };
+    expect(data.applied).toBe(true);
+    // 响应内回传最新脱敏源数组，前端据此刷新列表
+    expect(Array.isArray(data.sources)).toBe(true);
+    expect(data.sources?.[0]?.category).toBe('anime');
     const saved = readServerStore().sources[0];
     expect(saved.category).toBe('anime');
     expect(saved.aiClassified).toBe(true);

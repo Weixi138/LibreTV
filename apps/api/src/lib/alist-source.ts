@@ -1,4 +1,4 @@
-import { decryptApiKey, type PrivateMediaSource } from './server-store';
+import { decryptApiKey, readServerStore, type PrivateMediaSource } from './server-store';
 import { checkLiveUrlAllowed, runWithSSRFProtection } from './ssrf';
 import { inferQualityTierFromText, normalizeMediaTitle } from './title-normalize';
 import type { SearchResultItem, SourceSearchOutcome } from './types';
@@ -38,7 +38,7 @@ function buildAlistHeaders(src: PrivateMediaSource): Record<string, string> {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   };
-  const secret = src.secretEncrypted ? decryptApiKey(src.secretEncrypted) : '';
+  const secret = src.secretEncrypted ? decryptApiKey(src.secretEncrypted, readServerStore()) : '';
   if (secret) {
     headers.Authorization = secret;
   }
@@ -50,7 +50,7 @@ function buildWebdavHeaders(src: PrivateMediaSource): Record<string, string> {
     Depth: '1',
     Accept: 'application/xml, text/xml',
   };
-  const secret = src.secretEncrypted ? decryptApiKey(src.secretEncrypted) : '';
+  const secret = src.secretEncrypted ? decryptApiKey(src.secretEncrypted, readServerStore()) : '';
   if (src.username || secret) {
     const token = Buffer.from(`${src.username ?? ''}:${secret}`, 'utf8').toString('base64');
     headers.Authorization = `Basic ${token}`;

@@ -1,6 +1,7 @@
 'use client';
 
 import type { AiSearchIntent, SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, AuthUserInfo, DeviceSessionInfo, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, WeeklyChannel, WeeklySort, WeeklyResponse } from './types';
+import type { MediaCategory } from '@libretv/shared';
 
 /**
  * 客户端 API 封装。401 时触发全局事件打开登录框，
@@ -25,7 +26,8 @@ export function apiPath(path: string): string {
 }
 
 function apiFetch(url: string, init?: RequestInit): Promise<Response> {
-  return fetch(url.startsWith('/api/') ? apiPath(url) : url, init);
+  // 跨域拆分部署（NEXT_PUBLIC_API_BASE）时必须携带 cookie 会话
+  return fetch(url.startsWith('/api/') ? apiPath(url) : url, { credentials: 'include', ...init });
 }
 
 /** 单条测活结果（/api/live/probe，JSON 与 NDJSON 流共用同一结构） */
@@ -193,7 +195,7 @@ export const api = {
       onSource?: (outcome: SourceSearchOutcome) => void;
       mode?: 'search' | 'short' | 'ai';
       aliases?: string[];
-      categories?: string[];
+      categories?: MediaCategory[];
     }
   ): Promise<SearchResponse> => {
     const signal = opts?.signal;
@@ -216,7 +218,7 @@ export const api = {
         signal,
       });
     }
-    return searchStream(wd, sources, filterAdult, onSource, signal, mode, opts?.aliases);
+    return searchStream(wd, sources, filterAdult, onSource, signal, mode, opts?.aliases, opts?.categories);
   },
 
   /**
@@ -475,7 +477,8 @@ async function searchStream(
   onSource: (outcome: SourceSearchOutcome) => void,
   signal?: AbortSignal,
   mode?: 'search' | 'short' | 'ai',
-  aliases?: string[]
+  aliases?: string[],
+  categories?: MediaCategory[]
 ): Promise<SearchResponse> {
   const res = await apiFetch('/api/search?stream=1', {
     method: 'POST',
@@ -487,6 +490,7 @@ async function searchStream(
       filterAdult,
       ...(mode ? { mode } : {}),
       ...(aliases?.length ? { aliases } : {}),
+      ...(categories?.length ? { categories } : {}),
     }),
     signal,
   });

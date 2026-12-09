@@ -94,37 +94,27 @@ docker compose up -d --build
 
 ### Docker Compose
 
-```yaml
-services:
-  libretv:
-    image: ghcr.io/librespark/libretv:latest
-    container_name: libretv
-    restart: unless-stopped
-    ports:
-      - "8080:8080"
-    environment:
-      - PASSWORD=change-me   # 必填：访问密码，务必修改
-      # - PROXY_SECRET=your-secret          # 会话/代理签名密钥，多实例部署建议设置
-      # - DEFAULT_SOURCES=[{"name":"示例源","url":"https://example.com/api.php/provide/vod"}]
-      # - DEFAULT_LIVE_SOURCES=[{"name":"示例直播源","url":"https://example.com/list.m3u"}]
-      # - DEFAULT_SUBSCRIPTIONS=["https://example.com/sources.json"]  # 预置订阅，自动导入点播源+直播源
-      # - DEFAULT_RECOMMEND_SOURCE=douban  # 首页推荐数据源默认值（douban/bangumi/hot-list），仅对未主动选择过的用户生效
-      # - LIVE_ALLOW_PRIVATE=1              # 自建内网 IPTV 源时开启
-```
-
-> 其余可选变量见下方[环境变量](#环境变量)表；仓库内的 `docker-compose.yml` 含完整注释版本（含 `build: .` 源码构建分支）。
+v4 起前后端分离为 `web`（Next.js）与 `api`（Hono）两个镜像，统一由仓库根目录的
+`docker-compose.yml` 编排（`nginx` 入口 + web + api，同域反代 `/api`）。仓库内该文件
+即完整可用的编排定义，直接执行：
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
+> 其余可选变量见下方[环境变量](#环境变量)表；`docker-compose.yml` 内的 `build:`
+> 分支指向 `deploy/Dockerfile.web` 与 `deploy/Dockerfile.api`，源码构建用
+> `docker compose up -d --build`。
+
 > **对外提供服务建议套上 HTTPS**：登录密码在 POST body 中以明文传输，公网 HTTP 会被中间人看到，推荐用反向代理（Nginx / Caddy / Traefik）或 Cloudflare 终结 TLS。
 > 登录本身**不依赖 HTTPS**：会话 cookie 的 `Secure` 标记按请求协议（`x-forwarded-proto`）自动推导，`http://服务器IP:端口` 也能正常登录，不会再出现「密码正确却无法登录」。需要强制指定时用 `COOKIE_SECURE`。
 
-镜像发布在 GHCR 与 Docker Hub：`ghcr.io/librespark/libretv` 与 `docker.io/bestzwei/libretv`
+镜像发布在 GHCR 与 Docker Hub：`ghcr.io/librespark/libretv-web`、`ghcr.io/librespark/libretv-api`
+与 `docker.io/bestzwei/libretv-web`、`docker.io/bestzwei/libretv-api`
 （`latest` / `主.次` / 完整版本号三个 tag，`linux/amd64` 与 `linux/arm64` 双架构，
 两个 registry 的镜像 digest 一致）。需要固定版本时在 `.env` 中设置
-`LIBRETV_IMAGE=ghcr.io/librespark/libretv:<版本>`。
+`LIBRETV_WEB_IMAGE=ghcr.io/librespark/libretv-web:<版本>` 与
+`LIBRETV_API_IMAGE=ghcr.io/librespark/libretv-api:<版本>`。
 
 > 版本号以 `package.json` 为单一来源，部署后可用 `/api/status` 返回的 `version` 字段核对。详见[部署文档](https://libretv.is-an.org/wiki/Deployment.html)。
 
@@ -309,7 +299,7 @@ npm version patch       # 或 minor / major；会更新 package.json 并打 git 
 git push && git push --tags
 ```
 
-CI 校验通过后自动构建并推送 `ghcr.io/librespark/libretv:<版本>`（详见[部署文档](https://libretv.is-an.org/wiki/Deployment.html)）。
+CI 校验通过后自动构建并推送 `libretv-web` 与 `libretv-api` 两个镜像（版本号 / 主.次 / latest 三标签，详见[部署文档](https://libretv.is-an.org/wiki/Deployment.html)）。
 
 ## 安全说明
 

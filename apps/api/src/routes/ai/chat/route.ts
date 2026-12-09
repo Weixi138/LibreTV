@@ -56,12 +56,29 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: '最后一条消息必须是用户消息' }, { status: 400 });
   }
 
+  const stream = body.stream !== false;
+
   const jailbreak = detectJailbreakInMessages(messages);
   if (jailbreak.blocked) {
     updateServerStore((draft) => {
       draft.aiPolicy.blockedAttempts = (draft.aiPolicy.blockedAttempts || 0) + 1;
     });
-    // 短路返回固定拒绝语，不调用上游中转站，不消耗额度
+    // 短路返回固定拒绝语，不调用上游中转站，不消耗额度；
+    // 流式请求也必须返回标准 SSE，否则前端流式面板会因格式不匹配而吞掉拒绝提示
+    if (stream) {
+      const chunk = {
+        choices: [{ delta: { role: 'assistant', content: JAILBREAK_REFUSAL } }],
+        blocked: true,
+      };
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+        },
+      });
+    }
     return NextResponse.json({
       choices: [{ message: { role: 'assistant', content: JAILBREAK_REFUSAL } }],
       blocked: true,
@@ -76,7 +93,6 @@ export async function POST(req: Request) {
     ...messages,
   ];
 
-  const stream = body.stream !== false;
   const result = await proxyAiChat({
     userId: auth.session.userId,
     role: auth.session.role,

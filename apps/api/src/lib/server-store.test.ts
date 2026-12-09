@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -138,6 +139,55 @@ describe('server-store', () => {
     recordAiUsage('u1', 120);
     expect(checkMemberAiQuota('u1', 'member')).toEqual({ allowed: false, used: 2, limit: 2 });
     expect(checkMemberAiQuota('u1', 'admin').allowed).toBe(true);
+  });
+
+  it('脱敏导出绝不包含弹幕源密钥密文与敏感请求头', () => {
+    const store = readServerStore();
+    const plainSecret = '{{SECRET_danmaku_mask}}';
+    const encrypted = encryptApiKey(plainSecret, store);
+    const headerSecret = 'Bearer {{SECRET_danmaku_header}}';
+
+    updateServerStore((draft) => {
+      draft.danmakuConfig.providers = [
+        {
+          id: 'dm-test',
+          name: '测试弹幕源',
+          type: 'dandan-compat',
+          url: 'https://danmaku.example.com',
+          appId: 'danmaku-app-id',
+          appSecretEncrypted: encrypted,
+          appSecretMasked: maskApiKey(plainSecret),
+          headers: { Authorization: headerSecret, 'X-Custom-Token': '{{SECRET_danmaku_custom}}' },
+          priority: 1,
+          enabled: true,
+          lastOk: true,
+          lastCount: 42,
+        },
+      ];
+    });
+
+    const exported = exportSanitizedConfig();
+    const json = JSON.stringify(exported);
+    expect(json).not.toContain('appSecretEncrypted');
+    expect(json).not.toContain(encrypted);
+    expect(json).not.toContain(plainSecret);
+    expect(json).not.toContain('Authorization');
+    expect(json).not.toContain('Bearer');
+    expect(json).not.toContain('appSecretMasked');
+
+    const provider = exported.danmakuConfig.providers[0] as Record<string, unknown>;
+    expect(provider.hasAppSecret).toBe(true);
+    expect(provider.lastCount).toBe(42);
+    expect(provider.appId).toBe('danmaku-app-id');
+  });
+
+  it('旧静态 fallback key 加密的密文仍可平滑解密', () => {
+    const legacyKey = crypto.createHash('sha256').update('libretv-local-store-key::aes-key-v1').digest();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', legacyKey, iv);
+    const payload = Buffer.concat([cipher.update('legacy-secret', 'utf8'), cipher.final()]);
+    const encoded = `v1:${iv.toString('hex')}:${cipher.getAuthTag().toString('hex')}:${payload.toString('hex')}`;
+    expect(decryptApiKey(encoded)).toBe('legacy-secret');
   });
 
   it('求片待办入库与一键脱敏导出剥离敏感凭证', () => {

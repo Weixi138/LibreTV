@@ -123,10 +123,9 @@ export async function POST(req: Request) {
     updatedAt: now,
   };
 
-  updateServerStore((store) => ({
-    ...store,
-    announcements: [item, ...store.announcements],
-  }));
+  updateServerStore((draft) => {
+    draft.announcements = [item, ...draft.announcements];
+  });
 
   return NextResponse.json({ item, items: getAllAdminAnnouncements() }, { status: 201 });
 }
@@ -154,10 +153,10 @@ export async function PUT(req: Request) {
   }
 
   let updated: AnnouncementItem | null = null;
-  updateServerStore((store) => {
-    const idx = store.announcements.findIndex((a) => a.id === id);
-    if (idx < 0) return store;
-    const prev = store.announcements[idx];
+  updateServerStore((draft) => {
+    const idx = draft.announcements.findIndex((a) => a.id === id);
+    if (idx < 0) return;
+    const prev = draft.announcements[idx];
     const next: AnnouncementItem = {
       ...prev,
       ...parsed.data,
@@ -166,12 +165,10 @@ export async function PUT(req: Request) {
       updatedAt: Date.now(),
     };
     if (next.startsAt !== undefined && next.endsAt !== undefined && next.endsAt < next.startsAt) {
-      return store;
+      return;
     }
     updated = next;
-    const copy = [...store.announcements];
-    copy[idx] = next;
-    return { ...store, announcements: copy };
+    draft.announcements[idx] = next;
   });
 
   if (!updated) {
@@ -201,10 +198,10 @@ export async function DELETE(req: Request) {
   }
 
   let removed = false;
-  updateServerStore((store) => {
-    const filtered = store.announcements.filter((a) => a.id !== id);
-    removed = filtered.length !== store.announcements.length;
-    return removed ? { ...store, announcements: filtered } : store;
+  updateServerStore((draft) => {
+    const before = draft.announcements.length;
+    draft.announcements = draft.announcements.filter((a) => a.id !== id);
+    removed = draft.announcements.length !== before;
   });
 
   if (!removed) {

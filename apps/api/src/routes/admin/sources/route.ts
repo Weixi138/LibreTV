@@ -250,7 +250,7 @@ export async function PUT(req: Request) {
             baseUrl: p.baseUrl.trim().replace(/\/+$/, ''),
             rootPath: (p.rootPath || '/').trim() || '/',
             username: p.username?.trim() || undefined,
-            secretEncrypted: plainSecret ? encryptApiKey(plainSecret) : prev?.secretEncrypted,
+            secretEncrypted: plainSecret ? encryptApiKey(plainSecret, draft) : prev?.secretEncrypted,
             secretMasked: plainSecret ? maskApiKey(plainSecret) : prev?.secretMasked,
             enabled: p.enabled !== false,
             latencyMs: prev?.latencyMs,

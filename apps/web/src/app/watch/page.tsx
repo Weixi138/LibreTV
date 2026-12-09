@@ -886,10 +886,10 @@ function WatchContent() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        type: 'broken',
+        type: 'repair',
         title: `${videoTitle}（广告片段上报）`,
         sourceKey,
-        note: `第 ${currentIndex + 1} 集约 ${formatTime(cur)} 处存在插播广告，源地址：${currentUrl.slice(0, 200)}`,
+        detail: `第 ${currentIndex + 1} 集约 ${formatTime(cur)} 处存在插播广告，源地址：${currentUrl.slice(0, 200)}`,
       }),
     }).catch(() => {});
     toast('已跳过 30s 广告并记录跳过片段，线索已上报管理员核查', 'success');

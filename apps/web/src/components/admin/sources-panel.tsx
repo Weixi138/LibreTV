@@ -140,7 +140,7 @@ export function SourcesPanel({
     }
     setClassifying(true);
     try {
-      const data = await adminJson<{ sources: AdminVodSource[] }>(
+      const data = await adminJson<{ sources?: AdminVodSource[] }>(
         '/api/admin/sources/classify',
         {
           method: 'POST',
@@ -148,7 +148,7 @@ export function SourcesPanel({
           body: JSON.stringify({ sourceKeys: keys, apply: true }),
         }
       );
-      onChange(data.sources, liveSources);
+      if (Array.isArray(data.sources)) onChange(data.sources, liveSources);
       setClassifyPreview(null);
       toast(`已写入 ${keys.length} 条分类建议`, 'success');
     } catch (err) {

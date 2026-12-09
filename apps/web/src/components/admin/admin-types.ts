@@ -16,6 +16,7 @@ import type {
   SiteConfig,
 } from '@/lib/admin-dto';
 import type { DeviceSessionInfo } from '@/lib/types';
+import { apiPath } from '@/lib/client-api';
 
 export type AdminTab = 'overview' | 'sources' | 'ai' | 'danmaku' | 'site' | 'users' | 'system';
 
@@ -99,7 +100,7 @@ export interface SystemData {
 export type { FeedbackItem };
 
 export async function adminJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(apiPath(url), { credentials: 'include', ...init });
   if (!res.ok) {
     let msg = `请求失败 (${res.status})`;
     try {

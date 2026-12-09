@@ -11,6 +11,7 @@ import {
   MAX_HISTORY,
 } from './db';
 import { mergeSyncPayloads, type UserSyncPayload } from './sync';
+import { apiPath } from './client-api';
 
 let syncInFlight: Promise<UserSyncPayload | null> | null = null;
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -114,8 +115,9 @@ export async function syncNow(profileId = getActiveProfileId()): Promise<UserSyn
   syncInFlight = (async () => {
     try {
       const local = await collectLocalSyncPayload(profileId);
-      const res = await fetch('/api/sync', {
+      const res = await fetch(apiPath('/api/sync'), {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(local),
       });

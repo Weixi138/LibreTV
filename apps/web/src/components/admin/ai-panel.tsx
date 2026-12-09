@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AiPolicy, AiUsageState, PublicAiRelay } from '@/lib/admin-dto';
 import { Icon } from '@/components/icon';
 import { useToast } from '@/components/toast';
@@ -11,14 +11,17 @@ export function AiPoolPanel({
   relays,
   policy,
   usage,
+  focusSignal = 0,
   onReload,
 }: {
   relays: PublicAiRelay[];
   policy: AiPolicy;
   usage: AiUsageState;
+  focusSignal?: number;
   onReload: () => void;
 }) {
   const { toast } = useToast();
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
@@ -30,6 +33,14 @@ export function AiPoolPanel({
 
   const [limitInput, setLimitInput] = useState(String(policy.memberDailyLimit));
   const [extraPromptInput, setExtraPromptInput] = useState(policy.extraCinemaPrompt || '');
+
+  // 顶部「新增接口 / 中转站」按钮在 AI Tab 下触发：滚动并聚焦新增表单
+  useEffect(() => {
+    if (focusSignal > 0 && nameInputRef.current) {
+      nameInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      nameInputRef.current.focus();
+    }
+  }, [focusSignal]);
 
   const fetchModelsForDraft = async () => {
     if (!baseUrl.trim() || !apiKey.trim()) {
@@ -190,6 +201,7 @@ export function AiPoolPanel({
 
         <form onSubmit={addRelay} className="grid grid-cols-1 sm:grid-cols-12 gap-3">
           <input
+            ref={nameInputRef}
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}

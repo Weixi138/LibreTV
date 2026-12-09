@@ -10,6 +10,7 @@ import {
   type DanmakuConfig,
   type DanmakuProvider,
   type DanmakuProviderType,
+  type ServerStoreData,
 } from '@/lib/server-store';
 import { bumpDanmakuCacheEpoch, danmakuProviderTypeLabel } from '@/lib/danmaku';
 
@@ -20,7 +21,8 @@ const VALID_TYPES = new Set<DanmakuProviderType>(['zxz-danmuku', 'dandan-compat'
 function sanitizeProvider(
   raw: Partial<DanmakuProvider>,
   index: number,
-  existing?: DanmakuProvider
+  existing: DanmakuProvider | undefined,
+  store: ServerStoreData
 ): DanmakuProvider | null {
   if (!raw || typeof raw.name !== 'string' || !raw.name.trim()) return null;
   const type = VALID_TYPES.has(raw.type as DanmakuProviderType)
@@ -39,7 +41,7 @@ function sanitizeProvider(
     appId: raw.appId?.trim() || undefined,
     // 明文密钥落库前加密；未提供明文时沿用服务端既有密文，绝不信任客户端回传
     appSecretEncrypted: appSecretPlain
-      ? encryptApiKey(appSecretPlain)
+      ? encryptApiKey(appSecretPlain, store)
       : existing?.appSecretEncrypted,
     appSecretMasked: appSecretPlain ? maskApiKey(appSecretPlain) : existing?.appSecretMasked,
     headers: raw.headers && typeof raw.headers === 'object' ? raw.headers : undefined,
@@ -90,7 +92,7 @@ export async function PUT(req: Request) {
       if (Array.isArray(body.danmakuConfig.providers)) {
         const existingById = new Map(draft.danmakuConfig.providers.map((p) => [p.id, p]));
         draft.danmakuConfig.providers = body.danmakuConfig.providers
-          .map((p, i) => sanitizeProvider(p, i, p.id ? existingById.get(p.id) : undefined))
+          .map((p, i) => sanitizeProvider(p, i, p.id ? existingById.get(p.id) : undefined, draft))
           .filter((p): p is DanmakuProvider => p !== null);
       }
       if (Array.isArray(body.danmakuConfig.blockedWords)) {

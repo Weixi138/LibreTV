@@ -434,8 +434,8 @@ function LiveContent() {
                   <p className="text-white/60 text-sm">
                     {sources.length === 0
                       ? liveEnvSources.length + liveSubscriptions.length > 0
-                        ? '所有直播源均已停用，请在设置中勾选启用'
-                        : '请先在设置中添加直播源（M3U 订阅）'
+                        ? '所有直播源均已停用，请联系管理员在后台启用'
+                        : '暂无直播源，请联系管理员在后台 /admin?tab=sources 添加 M3U 订阅'
                       : anyLoading && channels.length === 0
                         ? '频道列表加载中...'
                         : '从右侧选择一个频道开始观看'}
@@ -713,8 +713,8 @@ function LiveContent() {
                 <p className="text-[10px] text-faint px-3 py-1.5 border-t border-line shrink-0">
                   {sources.length === 0
                     ? liveEnvSources.length + liveSubscriptions.length > 0
-                      ? '所有直播源均已停用，请在设置中勾选启用'
-                      : '暂无直播源，请在设置 → 直播源中添加'
+                      ? '所有直播源均已停用，请联系管理员在后台启用'
+                      : '暂无直播源，请联系管理员在后台 /admin?tab=sources 添加 M3U 订阅'
                     : `${pendingCount > 0 ? `正在拉取其余 ${pendingCount} 个源 · ` : ''}${failedCount > 0 ? `${failedCount} 个订阅拉取失败 · ` : ''}共 ${sources.length} 个已启用源`}
                 </p>
               )}

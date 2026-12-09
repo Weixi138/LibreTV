@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/components/auth';
@@ -45,14 +46,55 @@ const NAV_ITEMS: { id: AdminTab; label: string; icon: IconName; title: string }[
   { id: 'system', label: '待办与运维', icon: 'gear', title: '求片待办与系统运维' },
 ];
 
+function normalizeTab(value: string | null): AdminTab {
+  return NAV_ITEMS.some((item) => item.id === value) ? (value as AdminTab) : 'overview';
+}
+
 export default function AdminPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center text-sm text-muted">
+          正在加载后台...
+        </div>
+      }
+    >
+      <AdminPageContent />
+    </Suspense>
+  );
+}
+
+function AdminPageContent() {
   const { checked, verified, user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const [tab, setTab] = useState<AdminTab>(() => normalizeTab(searchParams.get('tab')));
   const [focusSignal, setFocusSignal] = useState(0);
+  const [aiFocusSignal, setAiFocusSignal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [probing, setProbing] = useState(false);
+
+  /** 切换 Tab 时同步 URL，保证 /admin?tab=sources、?tab=danmaku 深链可分享、可刷新 */
+  const switchTab = useCallback(
+    (next: AdminTab) => {
+      setTab(next);
+      const params = new URLSearchParams(window.location.search);
+      if (next === 'overview') params.delete('tab');
+      else params.set('tab', next);
+      const qs = params.toString();
+      router.replace(qs ? `/admin?${qs}` : '/admin', { scroll: false });
+    },
+    [router]
+  );
+
+  // 浏览器前进/后退或外部修改 URL 时回同步当前 Tab
+  const tabParam = searchParams.get('tab');
+  useEffect(() => {
+    const next = normalizeTab(tabParam);
+    setTab((prev) => (prev === next ? prev : next));
+  }, [tabParam]);
 
   const syncFrontendPresets = useCallback(async () => {
     try {
@@ -192,7 +234,7 @@ export default function AdminPage() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setTab(item.id)}
+                  onClick={() => switchTab(item.id)}
                   className={cn(
                     'relative flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 text-left',
                     active
@@ -249,10 +291,12 @@ export default function AdminPage() {
               <button
                 type="button"
                 onClick={() => {
-                  if (tab !== 'ai') {
-                    setTab('sources');
-                    setFocusSignal((n) => n + 1);
+                  if (tab === 'ai') {
+                    setAiFocusSignal((n) => n + 1);
+                    return;
                   }
+                  switchTab('sources');
+                  setFocusSignal((n) => n + 1);
                 }}
                 className="btn-primary h-9 text-xs sm:text-sm"
               >
@@ -321,7 +365,7 @@ export default function AdminPage() {
                         <h2 className="text-base font-semibold text-content">影视与短剧接口下发 (全局生效)</h2>
                         <button
                           type="button"
-                          onClick={() => setTab('sources')}
+                          onClick={() => switchTab('sources')}
                           className="text-xs text-muted hover:text-content"
                         >
                           管理全部 →
@@ -384,7 +428,7 @@ export default function AdminPage() {
                         <h2 className="text-base font-semibold text-content">AI 中转站与安全配额 (Key 仅存服务端)</h2>
                         <button
                           type="button"
-                          onClick={() => setTab('ai')}
+                          onClick={() => switchTab('ai')}
                           className="text-xs text-muted hover:text-content"
                         >
                           配置池 →
@@ -486,6 +530,7 @@ export default function AdminPage() {
                   relays={aiData.relays}
                   policy={aiData.policy}
                   usage={aiData.usage}
+                  focusSignal={aiFocusSignal}
                   onReload={loadAll}
                 />
               )}

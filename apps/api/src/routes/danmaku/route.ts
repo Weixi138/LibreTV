@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
 import { fetchUpstream, fetchUpstreamJson, getCache, setCache } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
-import { decryptApiKey, readServerStore, type DanmakuProvider } from '@/lib/server-store';
+import { decryptApiKey, readServerStore, type DanmakuProvider, type ServerStoreData } from '@/lib/server-store';
 import { normalizeTitle } from '@/lib/cms-parser';
 import {
   cleanDanmakuSearchTitle,
@@ -54,13 +54,14 @@ export interface DanmakuCommentsResult {
 async function fetchDandanJson(
   url: string,
   provider: DanmakuProvider,
+  store: ServerStoreData,
   signal?: AbortSignal
 ): Promise<unknown> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'User-Agent': 'LibreTV/3.1',
     ...(provider.headers ?? {}),
-    ...buildDandanAuthHeaders(provider.appId, decryptApiKey(provider.appSecretEncrypted ?? ''), url, Date.now()),
+    ...buildDandanAuthHeaders(provider.appId, decryptApiKey(provider.appSecretEncrypted ?? '', store), url, Date.now()),
   };
   return fetchUpstreamJson<unknown>(url, { timeoutMs: 7000, signal, headers });
 }
@@ -73,7 +74,8 @@ async function fetchDandanJson(
  */
 async function fetchFromProvider(
   provider: DanmakuProvider,
-  params: { title: string; episode: number; episodeId?: number; zxzVideoId: string }
+  params: { title: string; episode: number; episodeId?: number; zxzVideoId: string },
+  store: ServerStoreData
 ): Promise<{ items: DanmakuItem[]; diagnostic: DanmakuDiagnostic; matchedAnimeTitle?: string; matchedEpisodeTitle?: string; episodeId?: number }> {
   const start = Date.now();
   const baseDiagnostic = { providerName: provider.name, ok: false, count: 0 };
@@ -156,7 +158,7 @@ async function fetchFromProvider(
 
     if (!episodeId) {
       const searchUrl = `${base}/api/v2/search/episodes?anime=${encodeURIComponent(searchTitle)}`;
-      const raw = await fetchDandanJson(searchUrl, provider);
+      const raw = await fetchDandanJson(searchUrl, provider, store);
       const animes: DandanSearchAnimeRaw[] = normalizeDandanSearchResponse(raw);
       const norm = normalizeTitle(params.title);
       const sorted = [...animes].sort((a, b) => {
@@ -187,7 +189,7 @@ async function fetchFromProvider(
     }
 
     const commentUrl = `${base}/api/v2/comment/${episodeId}?withRelated=true&chConvert=1`;
-    const commentRaw = await fetchDandanJson(commentUrl, provider);
+    const commentRaw = await fetchDandanJson(commentUrl, provider, store);
     const items = parseDandanplayComments(commentRaw, provider.name);
     return {
       items,
@@ -263,7 +265,7 @@ export async function GET(req: Request) {
           const url = `${base}/api/v2/search/episodes?anime=${encodeURIComponent(cleanDanmakuSearchTitle(title) || title)}`;
           const verdict = await checkUpstreamAllowed(url);
           if (!verdict.ok) return [];
-          const raw = await fetchDandanJson(url, provider, req.signal);
+          const raw = await fetchDandanJson(url, provider, store, req.signal);
           return normalizeDandanSearchResponse(raw).map((a) => ({
             ...a,
             providerId: provider.id,
@@ -317,7 +319,7 @@ export async function GET(req: Request) {
 
   const outcomes = await Promise.all(
     providers.map((provider) =>
-      fetchFromProvider(provider, { title, episode, episodeId: resolvedEpisodeId, zxzVideoId }).then((outcome) => ({
+      fetchFromProvider(provider, { title, episode, episodeId: resolvedEpisodeId, zxzVideoId }, store).then((outcome) => ({
         provider,
         outcome,
       }))

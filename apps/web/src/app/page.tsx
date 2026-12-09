@@ -743,9 +743,11 @@ function NoSourceGuide({ hasSources = false }: { hasSources?: boolean }) {
           <>点击右上角「设置」，勾选要参与搜索的点播源后重新搜索。</>
         ) : (
           <>
-            LibreTV 不内置任何采集站。点击右上角「设置 → 添加 API」，填入一个
-            Apple CMS 采集站地址（如 <code className="text-content text-xs font-mono">https://example.com/api.php/provide/vod</code>），
-            勾选后即可开始搜索。
+            LibreTV 不内置任何采集站。请联系管理员在管理后台（
+            <code className="text-content text-xs font-mono">/admin?tab=sources</code>
+            ）添加 Apple CMS 采集站接口（如{' '}
+            <code className="text-content text-xs font-mono">https://example.com/api.php/provide/vod</code>
+            ），添加完成后即可开始搜索。
           </>
         )}
       </p>

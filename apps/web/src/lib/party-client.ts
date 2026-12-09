@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { apiPath } from './client-api';
 import type { PartyEvent, PartyMessage, PartyRoomSnapshot, PartyStateInput } from './party-dto';
 
 /**
@@ -9,7 +10,7 @@ import type { PartyEvent, PartyMessage, PartyRoomSnapshot, PartyStateInput } fro
  */
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(apiPath(url), { credentials: 'include', ...init });
   if (!res.ok) {
     let message = `请求失败 (${res.status})`;
     try {
@@ -96,7 +97,8 @@ export function useWatchParty(roomId: string | null, name: string): WatchPartyCo
       return;
     }
     const url = `/api/party/${encodeURIComponent(roomId)}/events?name=${encodeURIComponent(name)}`;
-    const source = new EventSource(url);
+    // 跨域拆分部署时 EventSource 必须显式允许携带 cookie
+    const source = new EventSource(apiPath(url), { withCredentials: true });
     const onOpen = () => {
       setConnected(true);
       setError('');

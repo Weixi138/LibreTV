@@ -52,7 +52,6 @@ jobs:
 
       - name: 以版本 digest 为源补齐标签
         run: |
-          ghcr_image="${REGISTRY}/${GITHUB_REPOSITORY,,}"
           version="${{ inputs.tag }}"
           version="${version#v}"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -60,53 +59,61 @@ jobs:
             exit 1
           fi
           minor="${version%.*}"
-          digest=$(docker buildx imagetools inspect "${ghcr_image}:${version}" --format '{{.Manifest.Digest}}')
-          if [ -z "$digest" ]; then
-            echo "::error::GHCR 上不存在 ${ghcr_image}:${version}"
-            exit 1
-          fi
-          echo "源：${ghcr_image}:${version} @ ${digest}"
-          echo "GHCR：补齐 ${minor} latest"
-          docker buildx imagetools create \
-            -t "${ghcr_image}:${minor}" \
-            -t "${ghcr_image}:latest" \
-            "${ghcr_image}@${digest}"
-          if [ "$HAS_DOCKERHUB_CREDS" = "true" ]; then
-            echo "Docker Hub：补齐 ${version} ${minor} latest"
+          for component in web api; do
+            ghcr_image="${REGISTRY}/${GITHUB_REPOSITORY,,}-${component}"
+            digest=$(docker buildx imagetools inspect "${ghcr_image}:${version}" --format '{{.Manifest.Digest}}')
+            if [ -z "$digest" ]; then
+              echo "::error::GHCR 上不存在 ${ghcr_image}:${version}"
+              exit 1
+            fi
+            echo "源：${ghcr_image}:${version} @ ${digest}"
+            echo "GHCR：${component} 补齐 ${minor} latest"
             docker buildx imagetools create \
-              -t "${DOCKERHUB_IMAGE}:${version}" \
-              -t "${DOCKERHUB_IMAGE}:${minor}" \
-              -t "${DOCKERHUB_IMAGE}:latest" \
+              -t "${ghcr_image}:${minor}" \
+              -t "${ghcr_image}:latest" \
               "${ghcr_image}@${digest}"
-          else
+            if [ "$HAS_DOCKERHUB_CREDS" = "true" ]; then
+              hub_image="${DOCKERHUB_IMAGE}-${component}"
+              echo "Docker Hub：${component} 补齐 ${version} ${minor} latest"
+              docker buildx imagetools create \
+                -t "${hub_image}:${version}" \
+                -t "${hub_image}:${minor}" \
+                -t "${hub_image}:latest" \
+                "${ghcr_image}@${digest}"
+            fi
+          done
+          if [ "$HAS_DOCKERHUB_CREDS" != "true" ]; then
             echo "未配置 Docker Hub 凭据，跳过 DH 侧"
           fi
 
       - name: 校验全部标签 digest 一致
         run: |
-          ghcr_image="${REGISTRY}/${GITHUB_REPOSITORY,,}"
           version="${{ inputs.tag }}"
           version="${version#v}"
           minor="${version%.*}"
-          src=$(docker buildx imagetools inspect "${ghcr_image}:${version}" --format '{{.Manifest.Digest}}')
           fail=0
           check() {
-            local image=$1 tag=$2
+            local image=$1 tag=$2 want=$3
             local got
             got=$(docker buildx imagetools inspect "${image}:${tag}" --format '{{.Manifest.Digest}}')
-            if [ "$got" = "$src" ]; then
+            if [ "$got" = "$want" ]; then
               echo "OK  ${image}:${tag} @ ${got}"
             else
-              echo "FAIL ${image}:${tag} @ ${got}（期望 ${src}）"
+              echo "FAIL ${image}:${tag} @ ${got}（期望 ${want}）"
               fail=1
             fi
           }
-          check "$ghcr_image" "$version"
-          check "$ghcr_image" "$minor"
-          check "$ghcr_image" latest
-          if [ "$HAS_DOCKERHUB_CREDS" = "true" ]; then
-            check "$DOCKERHUB_IMAGE" "$version"
-            check "$DOCKERHUB_IMAGE" "$minor"
-            check "$DOCKERHUB_IMAGE" latest
-          fi
+          for component in web api; do
+            ghcr_image="${REGISTRY}/${GITHUB_REPOSITORY,,}-${component}"
+            src=$(docker buildx imagetools inspect "${ghcr_image}:${version}" --format '{{.Manifest.Digest}}')
+            check "$ghcr_image" "$version" "$src"
+            check "$ghcr_image" "$minor" "$src"
+            check "$ghcr_image" latest "$src"
+            if [ "$HAS_DOCKERHUB_CREDS" = "true" ]; then
+              hub_image="${DOCKERHUB_IMAGE}-${component}"
+              check "$hub_image" "$version" "$src"
+              check "$hub_image" "$minor" "$src"
+              check "$hub_image" latest "$src"
+            fi
+          done
           exit $fail

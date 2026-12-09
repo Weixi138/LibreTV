@@ -1,5 +1,6 @@
 services:
   api:
+    image: ${LIBRETV_API_IMAGE:-ghcr.io/librespark/libretv-api:latest}
     build:
       context: .
       dockerfile: deploy/Dockerfile.api
@@ -27,6 +28,7 @@ services:
       start_period: 10s
 
   web:
+    image: ${LIBRETV_WEB_IMAGE:-ghcr.io/librespark/libretv-web:latest}
     build:
       context: .
       dockerfile: deploy/Dockerfile.web

@@ -7,6 +7,7 @@ import {
   readServerStore,
   updateServerStore,
   type DanmakuProvider,
+  type ServerStoreData,
 } from '@/lib/server-store';
 import {
   cleanDanmakuSearchTitle,
@@ -33,7 +34,8 @@ interface TestBody {
 async function probeProvider(
   provider: DanmakuProvider & { appSecret?: string },
   title: string,
-  episode: number
+  episode: number,
+  store: ServerStoreData
 ): Promise<{ count: number; latencyMs: number; error?: string }> {
   const start = Date.now();
   const verdict = await checkUpstreamAllowed(provider.url);
@@ -68,7 +70,7 @@ async function probeProvider(
 
     // dandan-compat
     const base = provider.url.replace(/\/+$/, '');
-    const secret = provider.appSecret || decryptApiKey(provider.appSecretEncrypted ?? '');
+    const secret = provider.appSecret || decryptApiKey(provider.appSecretEncrypted ?? '', store);
     const searchUrl = `${base}/api/v2/search/episodes?anime=${encodeURIComponent(
       cleanDanmakuSearchTitle(title) || title
     )}`;
@@ -140,7 +142,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, count: 0, error: '弹幕源不存在或接口地址无效' }, { status: 400 });
   }
 
-  const result = await probeProvider(candidate, title, episode);
+  const result = await probeProvider(candidate, title, episode, store);
 
   // 仅对已保存源回写健康状态
   if (stored) {

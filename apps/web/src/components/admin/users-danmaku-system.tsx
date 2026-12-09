@@ -16,6 +16,7 @@ import { Icon } from '@/components/icon';
 import { useToast } from '@/components/toast';
 import { adminJson } from './admin-types';
 import { cn } from '@/lib/utils';
+import { apiPath } from '@/lib/client-api';
 
 /** 提交弹幕源时可携带一次性的明文 AppSecret，服务端收到后立即加密落库 */
 type ProviderDraft = DanmakuProvider & { appSecret?: string };
@@ -895,7 +896,7 @@ export function SystemAndFeedbackPanel({
             自动剥离所有 AI API Key、账号密码哈希与代理凭证，仅导出安全结构供迁移或分享
           </p>
           <a
-            href="/api/admin/system?export=sanitized"
+            href={apiPath('/api/admin/system?export=sanitized')}
             className="btn-ghost w-full justify-center"
           >
             <Icon name="download" className="w-4 h-4" />

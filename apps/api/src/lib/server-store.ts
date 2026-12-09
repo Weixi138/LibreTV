@@ -709,6 +709,8 @@ export function writeServerStore(next: ServerStoreData): void {
 
 /**
  * 读取→修改→原子落盘。
+ * - 注意：updater 必须原地修改 draft；返回值仅作为 result 透传，
+ *   绝不会覆盖 store，切勿以不可变风格返回新对象；
  * - 深拷贝改用 structuredClone：旧实现 JSON.parse(JSON.stringify()) 在 store
  *   变大（888 条源 + 会话 + 同步数据）时是纯 CPU 的整树序列化，明显拖慢接口响应；
  * - 修改后若数据与修改前完全相同（纯读取型 updater），跳过同步写盘，
@@ -728,19 +730,31 @@ export function updateServerStore<T = ServerStoreData>(
 
 // —— 加密与脱敏工具 ——
 
-function deriveAesKey(store?: ServerStoreData): Buffer {
-  const base =
-    process.env.PROXY_SECRET ||
-    process.env.PASSWORD ||
-    store?.instanceSecret ||
-    'libretv-local-store-key';
-  return crypto.createHash('sha256').update(`${base}::aes-key-v1`).digest();
+/**
+ * AES 候选密钥（按优先级）：
+ * 1. PROXY_SECRET / PASSWORD 环境变量；
+ * 2. 当前 store 的随机实例密钥（未配置 .env 密钥时绝不再退回静态字符串）；
+ * 3. 历史版本在未传 store 时使用的静态 fallback key，仅用于平滑解密旧密文。
+ */
+function deriveAesKeys(store?: ServerStoreData): Buffer[] {
+  const current = store ?? readServerStore();
+  const bases = Array.from(
+    new Set(
+      [
+        process.env.PROXY_SECRET,
+        process.env.PASSWORD,
+        current.instanceSecret,
+        'libretv-local-store-key',
+      ].filter((value): value is string => Boolean(value))
+    )
+  );
+  return bases.map((base) => crypto.createHash('sha256').update(`${base}::aes-key-v1`).digest());
 }
 
 export function encryptApiKey(plain: string, store?: ServerStoreData): string {
   const trimmed = plain.trim();
   if (!trimmed) return '';
-  const key = deriveAesKey(store);
+  const key = deriveAesKeys(store)[0];
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([cipher.update(trimmed, 'utf8'), cipher.final()]);
@@ -753,17 +767,20 @@ export function decryptApiKey(encoded: string, store?: ServerStoreData): string 
   if (!encoded.startsWith('v1:')) return encoded;
   const parts = encoded.split(':');
   if (parts.length !== 4) return '';
-  try {
-    const key = deriveAesKey(store);
-    const iv = Buffer.from(parts[1], 'hex');
-    const tag = Buffer.from(parts[2], 'hex');
-    const data = Buffer.from(parts[3], 'hex');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
-  } catch {
-    return '';
+  const iv = Buffer.from(parts[1], 'hex');
+  const tag = Buffer.from(parts[2], 'hex');
+  const data = Buffer.from(parts[3], 'hex');
+  // 逐个候选密钥尝试：当前密钥解不开时回落到历史静态 key / 实例密钥密文
+  for (const key of deriveAesKeys(store)) {
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(tag);
+      return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+    } catch {
+      // 继续尝试下一个候选密钥
+    }
   }
+  return '';
 }
 
 export function maskApiKey(plain: string): string {
@@ -1156,7 +1173,26 @@ export function exportSanitizedConfig() {
       priority: r.priority,
     })),
     aiPolicy: store.aiPolicy,
-    danmakuConfig: store.danmakuConfig,
+    danmakuConfig: {
+      providers: store.danmakuConfig.providers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        type: p.type,
+        url: p.url,
+        appId: p.appId,
+        // 仅保留「是否已配置密钥」的布尔状态，密文、掩码与自定义请求头一律不导出
+        hasAppSecret: Boolean(p.appSecretEncrypted),
+        priority: p.priority,
+        enabled: p.enabled,
+        lastCheckedAt: p.lastCheckedAt,
+        lastOk: p.lastOk,
+        lastCount: p.lastCount,
+        latencyMs: p.latencyMs,
+        lastError: p.lastError,
+      })),
+      blockedWords: store.danmakuConfig.blockedWords,
+      subtitleSources: store.danmakuConfig.subtitleSources,
+    },
     adBlacklist: store.adBlacklist,
     proxyConfig: {
       ...store.proxyConfig,
