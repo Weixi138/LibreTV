@@ -14,6 +14,8 @@ import { mergeSyncPayloads, type UserSyncPayload } from './sync';
 
 let syncInFlight: Promise<UserSyncPayload | null> | null = null;
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
+/** 已调度过自动同步的 profile：切换账号后的新 profile 需要单独调度 */
+const idleSyncScheduled = new Set<string>();
 
 export async function collectLocalSyncPayload(profileId = getActiveProfileId()): Promise<UserSyncPayload> {
   const [history, progress, library, collections, bookmarks, tombstones] = await Promise.all([
@@ -35,6 +37,26 @@ export async function collectLocalSyncPayload(profileId = getActiveProfileId()):
     bookmarks,
     tombstones,
   };
+}
+
+/** 单表稳定序列化：按主键排序后逐一序列化，避免数组顺序差异造成「伪变更」 */
+function tableSignature<T>(rows: T[], keyOf: (row: T) => string): string {
+  return JSON.stringify([...rows].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0)));
+}
+
+/**
+ * 合并结果与本地快照内容是否一致（忽略 updatedAt）。
+ * 进页自动同步时服务端往往没有任何新变化，此时逐表 bulkPut 等于白白重写 6 张表。
+ */
+export function syncPayloadsEqual(a: UserSyncPayload, b: UserSyncPayload): boolean {
+  return (
+    tableSignature(a.history, (x) => x.id) === tableSignature(b.history, (x) => x.id) &&
+    tableSignature(a.progress, (x) => x.key) === tableSignature(b.progress, (x) => x.key) &&
+    tableSignature(a.library, (x) => x.id) === tableSignature(b.library, (x) => x.id) &&
+    tableSignature(a.collections, (x) => x.id) === tableSignature(b.collections, (x) => x.id) &&
+    tableSignature(a.bookmarks, (x) => x.id) === tableSignature(b.bookmarks, (x) => x.id) &&
+    tableSignature(a.tombstones, (x) => x.id) === tableSignature(b.tombstones, (x) => x.id)
+  );
 }
 
 export async function applyMergedSyncPayload(merged: UserSyncPayload): Promise<void> {
@@ -101,7 +123,10 @@ export async function syncNow(profileId = getActiveProfileId()): Promise<UserSyn
       const json = (await res.json()) as { success?: boolean; data?: UserSyncPayload };
       if (!json.success || !json.data) return null;
       const merged = mergeSyncPayloads(local, json.data);
-      await applyMergedSyncPayload(merged);
+      // 服务端没有任何新变化时，合并结果与本地快照一致：跳过 6 张表的全量 bulkPut
+      if (!syncPayloadsEqual(local, merged)) {
+        await applyMergedSyncPayload(merged);
+      }
       return merged;
     } catch {
       return null;
@@ -119,4 +144,32 @@ export function scheduleSync(profileId = getActiveProfileId()): void {
     syncTimer = null;
     void syncNow(profileId);
   }, 2500);
+}
+
+/**
+ * 进页自动同步：延后到浏览器空闲（或 1.5s 兜底）再发起，
+ * 避免与首屏数据、字体、封面图加载抢网络与主线程；
+ * 同一 profile 每个页面生命周期最多调度一次（切换账号时为新 profile 再调度），重复调用直接忽略。
+ */
+export function scheduleIdleSync(profileId = getActiveProfileId(), delayMs = 1500): void {
+  if (typeof window === 'undefined') return;
+  if (idleSyncScheduled.has(profileId)) return;
+  idleSyncScheduled.add(profileId);
+  const run = () => {
+    void syncNow(profileId);
+  };
+  const ric = window.requestIdleCallback;
+  if (typeof ric === 'function') {
+    // 空闲回调不保证在 delayMs 内触发（页面繁忙时可拖很久），再挂一个兜底定时器，谁先到谁执行
+    let done = false;
+    const fire = () => {
+      if (done) return;
+      done = true;
+      run();
+    };
+    ric(fire, { timeout: delayMs });
+    window.setTimeout(fire, delayMs);
+    return;
+  }
+  window.setTimeout(run, delayMs);
 }

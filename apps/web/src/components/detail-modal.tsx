@@ -41,9 +41,22 @@ const STATUS_OPTIONS: { key: LibraryStatus; label: string }[] = [
 
 /**
  * 详情弹窗：导演/主演直搜、收藏与加入片单、剧透防火墙、同系列串联、剧集列表与复制链接。
+ * 未选中影片时直接不挂载内部组件：4 个 useLiveQuery 与 store/详情请求
+ * 不应在没有弹窗时后台常驻。
  */
 export function DetailModal({ item, onClose }: { item: SearchResultItem | null; onClose: () => void }) {
-  const store = useAppStore();
+  if (!item) return null;
+  return <DetailModalInner item={item} onClose={onClose} />;
+}
+
+function DetailModalInner({ item, onClose }: { item: SearchResultItem; onClose: () => void }) {
+  // 精准 selector：整份 useAppStore() 会让弹窗在搜索健康度、测活写回等
+  // 任意 store 变化时重渲染（弹窗打开期间尤其明显）
+  const imageProxyMode = useAppStore((s) => s.imageProxyMode);
+  const customImageProxy = useAppStore((s) => s.customImageProxy);
+  const incognitoMode = useAppStore((s) => s.incognitoMode);
+  const customAPIs = useAppStore((s) => s.customAPIs);
+  const envSources = useAppStore((s) => s.envSources);
   const router = useRouter();
   const { toast } = useToast();
   const { user } = useAuth();
@@ -60,11 +73,11 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   const abortRef = useRef<AbortController | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
-  useFocusTrap(Boolean(item), panelRef);
+  useFocusTrap(true, panelRef);
 
   const libraryEntry = useLiveQuery(
-    () => (item ? getLibraryEntry(item.sourceKey, item.vodId, profileId) : Promise.resolve(undefined)),
-    [item?.sourceKey, item?.vodId, profileId]
+    () => getLibraryEntry(item.sourceKey, item.vodId, profileId),
+    [item.sourceKey, item.vodId, profileId]
   );
   const collections = useLiveQuery(() => getProfileCollections(profileId), [profileId], []);
   const allLibrary = useLiveQuery(() => getProfileLibrary(profileId), [profileId], []);
@@ -74,23 +87,17 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
     setPosterFailed(false);
     setColMenuOpen(false);
     setSpoilerRevealed(false);
-  }, [item?.pic, item?.vodId, store.imageProxyMode, store.customImageProxy]);
+  }, [item.pic, item.vodId, imageProxyMode, customImageProxy]);
 
   useEffect(() => {
-    if (!item) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [item]);
+  }, []);
 
   useEffect(() => {
-    if (!item) {
-      setDetail(null);
-      setError('');
-      return;
-    }
     if (item.isPrivate && item.directPlayUrl) {
       setLoading(false);
       setError('');
@@ -108,7 +115,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
       });
       return;
     }
-    const source = resolveSource(store, item.sourceKey, {
+    const source = resolveSource({ customAPIs, envSources }, item.sourceKey, {
       url: item.sourceUrl,
       name: item.sourceName,
     });
@@ -134,16 +141,14 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   }, [item]);
 
   useEffect(() => {
-    if (!item) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [item, onClose]);
+  }, [onClose]);
 
   const seriesNeighbors = useMemo(() => {
-    if (!item) return { all: [] };
     const candidates = [
       ...allLibrary.map((l) => ({
         sourceKey: l.sourceKey,
@@ -164,8 +169,6 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
     return findSeriesNeighbors(item.name, candidates, item.vodId);
   }, [item, allLibrary, allHistory]);
 
-  if (!item) return null;
-
   const episodes = detail ? (reversed ? [...detail.episodes].reverse() : detail.episodes) : [];
   const info = detail?.videoInfo;
   const directors = parsePeopleTags(info?.director);
@@ -175,7 +178,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
 
   const play = (index: number) => {
     if (!detail || !detail.episodes[index]) return;
-    if (!store.incognitoMode) addSearchHistory(item.name).catch(() => {});
+    if (!incognitoMode) addSearchHistory(item.name).catch(() => {});
     router.push(
       buildWatchUrl({
         sourceKey: item.sourceKey,
@@ -298,8 +301,8 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                 {(info?.cover || item.pic) && !posterFailed && (
                   <SmartImage
                     url={info?.cover || item.pic || ''}
-                    mode={store.imageProxyMode}
-                    customProxy={store.customImageProxy}
+                    mode={imageProxyMode}
+                    customProxy={customImageProxy}
                     alt={item.name}
                     className="w-24 sm:w-32 aspect-[2/3] object-cover rounded-[12px] bg-chip shrink-0 self-start shadow-[0_6px_20px_rgba(17,19,21,0.08)]"
                     loading="eager"

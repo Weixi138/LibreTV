@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import type { SearchResultItem, SourceConfig } from '@/lib/types';
 import { useAppStore } from '@/lib/store';
 import { qualityKey } from '@/lib/quality';
@@ -86,8 +86,11 @@ export function aggregateResults(list: SearchResultItem[]): AggregatedGroup[] {
  * 聚合影片卡片：
  * - 单源：点击直接打开该源详情（与旧体验一致）；
  * - 多源：显示「N 个来源」徽章，点击展开各源列表，选择具体源后打开详情。
+ *
+ * React.memo：搜索页每次探测/流式更新都会重建分组对象，但卡片内容
+ * 只依赖 group 字段与源配置；不 memo 会让整墙卡片跟着重渲染。
  */
-export function AggregatedCard({
+export const AggregatedCard = memo(function AggregatedCard({
   group,
   onOpen,
   onSmartPlay,
@@ -383,7 +386,7 @@ export function AggregatedCard({
       )}
     </div>
   );
-}
+});
 
 /** 影片卡片：封面加载失败时逐级降级到占位图（未聚合的单一结果使用） */
 export function VideoCard({ item, onClick }: { item: SearchResultItem; onClick: () => void }) {
@@ -448,7 +451,7 @@ export function VideoCard({ item, onClick }: { item: SearchResultItem; onClick: 
 }
 
 /** 豆瓣推荐卡片（v5 画廊风格：无外框、无星标贴纸、图下左片名右琥珀金评分） */
-export function DoubanCard({ item, onClick }: { item: { title: string; cover: string; rating?: string }; onClick: () => void }) {
+export const DoubanCard = memo(function DoubanCard({ item, onClick }: { item: { title: string; cover: string; rating?: string }; onClick: () => void }) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
   const [imgFailed, setImgFailed] = useState(false);
@@ -496,4 +499,4 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
       </div>
     </div>
   );
-}
+});

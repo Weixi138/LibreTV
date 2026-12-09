@@ -34,16 +34,25 @@ export function HeroShowcase({
   const slides = items.slice(0, 4);
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  // 页面切到后台（切标签页 / 锁屏）时暂停自动轮播：看不见的轮播只是白烧 GPU
+  const [pageHidden, setPageHidden] = useState(false);
   const firstId = slides[0]?.id;
+
+  useEffect(() => {
+    const onVisibility = () => setPageHidden(document.hidden);
+    onVisibility();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   // 数据源或首条变化时回到第一张
   useEffect(() => {
     setActiveIndex(0);
   }, [firstId, sourceLabel]);
 
-  // 尊重 prefers-reduced-motion，仅在未悬停且多于 1 张时每 8 秒轮播
+  // 尊重 prefers-reduced-motion，仅在未悬停、页面可见且多于 1 张时每 8 秒轮播
   useEffect(() => {
-    if (slides.length <= 1 || paused) return;
+    if (slides.length <= 1 || paused || pageHidden) return;
     if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       return;
     }
@@ -51,7 +60,7 @@ export function HeroShowcase({
       setActiveIndex((prev) => (prev + 1) % slides.length);
     }, 8000);
     return () => window.clearInterval(timer);
-  }, [slides.length, paused]);
+  }, [slides.length, paused, pageHidden]);
 
   if (loading && slides.length === 0) {
     return <HeroSkeleton />;
@@ -130,7 +139,9 @@ export function HeroShowcase({
       {/* 右栏：16:9 剧照舞台 + 纯光学漫反射背光 */}
       <div className="lg:col-span-7">
         <div className="relative">
-          {/* 仅限剧照四周的光学漫反射背光，径向遮罩衰减为 0 */}
+          {/* 仅限剧照四周的光学漫反射背光，径向遮罩衰减为 0。
+              blur 半径降到 36px 并启用 transform-gpu：64px 的模糊层在移动端
+              会整块重绘，滚动时明显掉帧。绘制区域由 -inset 与 overflow-hidden 限定。 */}
           <AnimatePresence initial={false}>
             {current.cover && (
               <motion.div
@@ -146,13 +157,15 @@ export function HeroShowcase({
                   WebkitMaskImage: 'radial-gradient(closest-side, black 45%, transparent 100%)',
                 }}
               >
+                {/* 移动端：纯径向渐变（零图片解码、零模糊滤镜），观感相近但几乎不占 GPU */}
+                <div className="sm:hidden w-full h-full bg-[radial-gradient(closest-side,rgba(217,119,6,0.16),rgba(120,140,170,0.10)_55%,transparent_100%)] dark:bg-[radial-gradient(closest-side,rgba(234,179,8,0.14),rgba(90,110,150,0.10)_55%,transparent_100%)]" />
                 <SmartImage
                   url={current.cover}
                   mode={imageProxyMode}
                   customProxy={customImageProxy}
                   alt=""
-                  loading="eager"
-                  className="w-full h-full object-cover scale-110 blur-[64px] saturate-125 opacity-35 dark:opacity-25"
+                  priority
+                  className="hidden sm:block w-full h-full object-cover scale-110 blur-[36px] saturate-125 opacity-35 dark:opacity-25 transform-gpu"
                 />
               </motion.div>
             )}
@@ -191,7 +204,7 @@ export function HeroShowcase({
                     mode={imageProxyMode}
                     customProxy={customImageProxy}
                     alt={current.title}
-                    loading="eager"
+                    priority
                     className="w-full h-full object-cover object-[50%_22%] transition-transform duration-700 group-hover:scale-[1.03]"
                   />
                 ) : (

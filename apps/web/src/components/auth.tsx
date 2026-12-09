@@ -1,11 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, onUnauthorized, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { setActiveProfileId } from '@/lib/db';
-import { syncNow } from '@/lib/sync-client';
+import { scheduleIdleSync } from '@/lib/sync-client';
 import { applyEnvPresets } from '@/lib/subscription-sync';
 import type {
   AnnouncementItem,
@@ -95,7 +95,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(s.user ?? null);
     setActiveProfileId(s.user?.id);
     if (s.verified) {
-      void syncNow(s.user?.id || 'single-admin');
+      // 进页自动同步延后到空闲：不抢首屏数据 / 字体 / 封面图加载的带宽与主线程
+      scheduleIdleSync(s.user?.id || 'single-admin');
     }
     setAiConfigured(Boolean(s.aiConfigured));
     setAllowMemberOwnKey(s.allowMemberOwnKey !== false);
@@ -185,25 +186,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [toast, queryClient, applyStatus]
   );
 
+  // 稳定 value：AuthProvider 因登录框开关等自身状态重渲染时，
+  // 不应带着全站 useAuth() 消费者一起重渲染
+  const contextValue = useMemo<AuthContextValue>(
+    () => ({
+      checked,
+      verified,
+      setupRequired,
+      version,
+      authMode,
+      user,
+      aiConfigured,
+      allowMemberOwnKey,
+      siteConfig,
+      announcements,
+      registrationMode,
+      requireReason,
+      openLogin,
+      logout,
+      refreshStatus,
+    }),
+    [
+      checked,
+      verified,
+      setupRequired,
+      version,
+      authMode,
+      user,
+      aiConfigured,
+      allowMemberOwnKey,
+      siteConfig,
+      announcements,
+      registrationMode,
+      requireReason,
+      openLogin,
+      logout,
+      refreshStatus,
+    ]
+  );
+
   return (
     <AuthContext.Provider
-      value={{
-        checked,
-        verified,
-        setupRequired,
-        version,
-        authMode,
-        user,
-        aiConfigured,
-        allowMemberOwnKey,
-        siteConfig,
-        announcements,
-        registrationMode,
-        requireReason,
-        openLogin,
-        logout,
-        refreshStatus,
-      }}
+      value={contextValue}
     >
       {children}
       {modalOpen && (

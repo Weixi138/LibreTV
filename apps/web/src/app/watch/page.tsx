@@ -35,6 +35,7 @@ import { enqueueDownload } from '@/components/download-manager';
 import { Icon } from '@/components/icon';
 import { useAuth } from '@/components/auth';
 import { resolveSource, useAppStore } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import { qualityKey } from '@/lib/quality';
 import { copyToClipboard } from '@/lib/clipboard';
 import { alignEpisodeIndex } from '@/lib/episode-align';
@@ -93,7 +94,29 @@ export default function WatchPage() {
 function WatchContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const store = useAppStore();
+  // 按需订阅：整份 useAppStore() 会在任意 store 变化（测活写回、健康度更新等）时
+  // 重渲染整个播放页；useShallow 让字段值不变时跳过更新
+  const store = useAppStore(
+    useShallow((s) => ({
+      customAPIs: s.customAPIs,
+      envSources: s.envSources,
+      selectedKeys: s.selectedKeys,
+      yellowFilter: s.yellowFilter,
+      sourceHealth: s.sourceHealth,
+      skipMarks: s.skipMarks,
+      incognitoMode: s.incognitoMode,
+      autoplayNext: s.autoplayNext,
+      adFilter: s.adFilter,
+      autoSkipSegments: s.autoSkipSegments,
+      volumeBoost: s.volumeBoost,
+      miniProgressBar: s.miniProgressBar,
+      danmakuSettings: s.danmakuSettings,
+      subtitleSettings: s.subtitleSettings,
+      playbackRate: s.playbackRate,
+      playerCustomSettings: s.playerCustomSettings,
+      updateSettings: s.updateSettings,
+    }))
+  );
   const { verified, user } = useAuth();
   const { toast } = useToast();
   const profileId = user?.id || 'single-admin';

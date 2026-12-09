@@ -8,7 +8,8 @@ vi.mock('./db', () => ({
   saveLiveProbeResults: vi.fn(async () => {}),
 }));
 
-import { DEFAULT_PLAYER_CUSTOM_SETTINGS, isInDisabledSubscription, isSourceDisabled, keyBelongsToSubscription, SOURCE_DISABLE_LADDER, subKeyPrefix, useAppStore } from './store';
+import { DEFAULT_PLAYER_CUSTOM_SETTINGS, hydrateLiveProbeResults, isInDisabledSubscription, isSourceDisabled, keyBelongsToSubscription, LIVE_PROBE_TTL_MS, SOURCE_DISABLE_LADDER, subKeyPrefix, useAppStore, type LiveProbeEntry } from './store';
+import { clearLiveProbeResultsDb, loadLiveProbeResults, saveLiveProbeResults } from './db';
 import type { SourceConfig } from './types';
 
 const store = () => useAppStore.getState();
@@ -584,5 +585,129 @@ describe('底部细进度条设置项', () => {
 describe('DEFAULT_PLAYER_CUSTOM_SETTINGS', () => {
   it('默认影院暗场主题：控制栏隐藏后画布不泛白', () => {
     expect(DEFAULT_PLAYER_CUSTOM_SETTINGS.theme).toBe('cinema-dark');
+  });
+});
+
+describe('预置直播源：liveEnvKeysSeen 去重与无变化不重设', () => {
+  const list = [
+    { key: 'live_0', name: 'A', url: 'https://live.example.com/a.m3u' },
+    { key: 'live_1', name: 'B', url: 'https://live.example.com/b.m3u' },
+  ];
+
+  beforeEach(() => {
+    useAppStore.setState({
+      liveEnvSources: [],
+      liveEnvKeysSeen: [],
+      liveSelectedUrls: [],
+    });
+  });
+
+  it('重复下发同一份预置源不会让 liveEnvKeysSeen 无限膨胀', () => {
+    for (let i = 0; i < 5; i++) {
+      store().setLiveEnvSources(list.map((s) => ({ ...s })));
+    }
+    expect(store().liveEnvKeysSeen).toEqual(['live_0', 'live_1']);
+    expect(store().liveSelectedUrls).toEqual(list.map((s) => s.url));
+  });
+
+  it('内容与状态都未变化时不触发 set（不产生新的数组引用与持久化写盘）', () => {
+    store().setLiveEnvSources(list);
+    const before = store().liveEnvSources;
+    let calls = 0;
+    const unsub = useAppStore.subscribe(() => {
+      calls += 1;
+    });
+    store().setLiveEnvSources(list.map((s) => ({ ...s })));
+    unsub();
+    // 引用不变说明 set 被跳过：订阅者一次都没被通知
+    expect(calls).toBe(0);
+    expect(store().liveEnvSources).toBe(before);
+  });
+
+  it('用户停用预置源后再次下发同名源不会被反复勾回', () => {
+    store().setLiveEnvSources(list);
+    store().toggleLiveSelected('https://live.example.com/a.m3u');
+    store().setLiveEnvSources(list.map((s) => ({ ...s })));
+    expect(store().liveSelectedUrls).not.toContain('https://live.example.com/a.m3u');
+  });
+
+  it('新增预置源时只追加新 key，已见 key 不重复', () => {
+    store().setLiveEnvSources(list);
+    store().setLiveEnvSources([
+      ...list,
+      { key: 'live_2', name: 'C', url: 'https://live.example.com/c.m3u' },
+    ]);
+    expect(store().liveEnvKeysSeen).toEqual(['live_0', 'live_1', 'live_2']);
+  });
+});
+
+describe('预置点播源：内容未变化时不重设', () => {
+  const sources: SourceConfig[] = [
+    { key: 'env_0', name: 'A', url: 'https://a.example.com/api.php/provide/vod' },
+  ];
+
+  beforeEach(() => {
+    useAppStore.setState({ envSources: [], envKeysSeen: [], selectedKeys: [] });
+  });
+
+  it('同一份列表重复下发：envKeysSeen 不膨胀，也不触发 set', () => {
+    store().setEnvSources(sources);
+    const before = store().envSources;
+    let calls = 0;
+    const unsub = useAppStore.subscribe(() => {
+      calls += 1;
+    });
+    store().setEnvSources(sources.map((s) => ({ ...s })));
+    unsub();
+    expect(calls).toBe(0);
+    expect(store().envSources).toBe(before);
+    expect(store().envKeysSeen).toEqual(['env_0']);
+  });
+});
+
+describe('hydrateLiveProbeResults：仅在需要时写回 IndexedDB', () => {
+  const now = Date.now();
+  const freshEntry: LiveProbeEntry = { ok: true, ms: 120, timestamp: now };
+  const expiredEntry: LiveProbeEntry = { ok: false, error: 'timeout', timestamp: now - LIVE_PROBE_TTL_MS - 1 };
+
+  beforeEach(() => {
+    useAppStore.setState({ liveProbeResults: {} });
+    vi.mocked(clearLiveProbeResultsDb).mockClear();
+    vi.mocked(loadLiveProbeResults).mockReset();
+    vi.mocked(saveLiveProbeResults).mockClear();
+  });
+
+  it('表内全部有效且无新迁移项：不清表、不重写', async () => {
+    vi.mocked(loadLiveProbeResults).mockResolvedValue({ 'https://a.m3u': freshEntry });
+    useAppStore.setState({ liveProbeResults: { 'https://a.m3u': freshEntry } });
+
+    await hydrateLiveProbeResults();
+
+    expect(clearLiveProbeResultsDb).not.toHaveBeenCalled();
+    expect(saveLiveProbeResults).not.toHaveBeenCalled();
+    expect(store().liveProbeResults).toEqual({ 'https://a.m3u': freshEntry });
+  });
+
+  it('表内出现过期项时：清表后只写回有效条目', async () => {
+    vi.mocked(loadLiveProbeResults).mockResolvedValue({
+      'https://a.m3u': freshEntry,
+      'https://b.m3u': expiredEntry,
+    });
+
+    await hydrateLiveProbeResults();
+
+    expect(clearLiveProbeResultsDb).toHaveBeenCalledTimes(1);
+    expect(saveLiveProbeResults).toHaveBeenCalledWith({ 'https://a.m3u': freshEntry });
+    expect(store().liveProbeResults).toEqual({ 'https://a.m3u': freshEntry });
+  });
+
+  it('内存态里有表中不存在的条目（旧 localStorage 快照搬迁）：只补写新增', async () => {
+    vi.mocked(loadLiveProbeResults).mockResolvedValue({});
+    useAppStore.setState({ liveProbeResults: { 'https://mem.m3u': freshEntry } });
+
+    await hydrateLiveProbeResults();
+
+    expect(clearLiveProbeResultsDb).not.toHaveBeenCalled();
+    expect(saveLiveProbeResults).toHaveBeenCalledWith({ 'https://mem.m3u': freshEntry });
   });
 });

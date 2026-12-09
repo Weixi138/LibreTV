@@ -30,13 +30,37 @@ import { resolveSource, useAppStore } from '@/lib/store';
 /** 未搜索时列表默认展示的条数（DB 实存 MAX_HISTORY 条，其余靠搜索查阅） */
 const VISIBLE_LIMIT = 50;
 
+/** 与 Drawer 的退出过渡时长保持一致：关闭后仍保留内容到滑出动画结束 */
+const EXIT_MS = 220;
+
+/**
+ * 观看历史面板入口：
+ * useLiveQuery 与整棵面板只在打开时挂载（见 HistoryPanelInner），
+ * 关闭后不再后台订阅 IndexedDB；保留一小段退出窗口让滑出动画内容不闪空。
+ */
 export function HistoryPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [mounted, setMounted] = useState(open);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      return;
+    }
+    const timer = setTimeout(() => setMounted(false), EXIT_MS);
+    return () => clearTimeout(timer);
+  }, [open]);
+
+  if (!mounted) return null;
+  return <HistoryPanelInner open={open} onClose={onClose} />;
+}
+
+function HistoryPanelInner({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { user } = useAuth();
   const profileId = user?.id || 'single-admin';
   // 全量读取（上限即 DB 淘汰上限）：默认只渲染最近若干条，搜索时覆盖更早的记录
   const history = useLiveQuery(
     () => getProfileHistory(MAX_HISTORY, profileId),
-    [open, profileId]
+    [profileId]
   );
   const { toast } = useToast();
   const [confirmClear, setConfirmClear] = useState(false);

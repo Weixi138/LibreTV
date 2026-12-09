@@ -707,13 +707,22 @@ export function writeServerStore(next: ServerStoreData): void {
   cachedStore = next;
 }
 
+/**
+ * 读取→修改→原子落盘。
+ * - 深拷贝改用 structuredClone：旧实现 JSON.parse(JSON.stringify()) 在 store
+ *   变大（888 条源 + 会话 + 同步数据）时是纯 CPU 的整树序列化，明显拖慢接口响应；
+ * - 修改后若数据与修改前完全相同（纯读取型 updater），跳过同步写盘，
+ *   避免每次请求都重写整个 libretv-store.json。
+ */
 export function updateServerStore<T = ServerStoreData>(
   updater: (draft: ServerStoreData) => T
 ): { store: ServerStoreData; result: T } {
   const current = readServerStore();
-  const cloned = JSON.parse(JSON.stringify(current)) as ServerStoreData;
+  const cloned = structuredClone(current);
   const result = updater(cloned);
-  writeServerStore(cloned);
+  if (JSON.stringify(cloned) !== JSON.stringify(current)) {
+    writeServerStore(cloned);
+  }
   return { store: cloned, result };
 }
 

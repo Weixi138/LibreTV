@@ -10,7 +10,7 @@ import { DetailModal } from '@/components/detail-modal';
 import { AggregatedCard, aggregateResults, type AggregatedGroup } from '@/components/video-card';
 import { useAppStore, resolveSource, isInDisabledSubscription, isSourceDisabled } from '@/lib/store';
 import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
-import type { AiSearchIntent, SearchResultItem, SourceSearchOutcome } from '@/lib/types';
+import type { AiSearchIntent, QualityEntry, SearchResultItem, SourceSearchOutcome } from '@/lib/types';
 import {
   MEDIA_CATEGORIES,
   MEDIA_CATEGORY_LABELS,
@@ -38,6 +38,9 @@ import { SkeletonShimmer, SlidingTabs } from '@/components/motion';
 /** 搜索结果分批渲染的批大小：一次挂载上千张卡片会明显掉帧 */
 const RESULT_PAGE_SIZE = 60;
 
+/** 普通浏览态的稳定空引用：selector 每次返回同一对象，画质写入不触发首页重渲染 */
+const EMPTY_QUALITY_MAP: Record<string, QualityEntry> = {};
+
 export default function HomePage() {
   return (
     <Suspense>
@@ -64,7 +67,6 @@ function HomeContent() {
   const sourceHealth = useAppStore((s) => s.sourceHealth);
   const subscriptions = useAppStore((s) => s.subscriptions);
   const doubanEnabled = useAppStore((s) => s.doubanEnabled);
-  const qualityMap = useAppStore((s) => s.qualityMap);
 
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
   const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
@@ -78,6 +80,14 @@ function HomeContent() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiExpanded, setAiExpanded] = useState(true);
   const [smartPlaying, setSmartPlaying] = useState(false);
+
+  /**
+   * 只有用户主动选择「画质筛选」或「画质优先」排序时才订阅整份 qualityMap；
+   * 普通浏览态返回稳定空对象，单张卡片各自订阅自身 qualityMap[key]，
+   * 探测结果到达时只重渲染那张卡片，绝不触发整个结果列表重排。
+   */
+  const qualitySortingActive = qualityTier !== 'all' || sortMode === 'quality';
+  const qualityMap = useAppStore((s) => (qualitySortingActive ? s.qualityMap : EMPTY_QUALITY_MAP));
 
   const sourceName = (key: string) =>
     customAPIs.find((a) => a.key === key)?.name ??
@@ -334,7 +344,10 @@ function HomeContent() {
     () => filteredAndSortedGroups.slice(0, visibleCount),
     [filteredAndSortedGroups, visibleCount]
   );
-  useEffect(() => setVisibleCount(RESULT_PAGE_SIZE), [filteredAndSortedGroups]);
+  // 只在搜索词或筛选条件变化时重置分页：过滤/排序结果的引用变化（如画质探测
+  // 写入、流式搜索源陆续返回）不应把用户已「加载更多」展开的结果重置回 60。
+  const filterSignature = `${effectiveQuery}|${mediaFilter}|${vodCategoryFilter}|${yearFilter}|${qualityTier}`;
+  useEffect(() => setVisibleCount(RESULT_PAGE_SIZE), [filterSignature]);
 
   const handleSmartPlay = async (group: AggregatedGroup) => {
     if (smartPlaying) return;

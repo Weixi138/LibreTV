@@ -407,6 +407,11 @@ function nextCustomKey(apiList: SourceConfig[]): string {
   return `custom_${i}`;
 }
 
+/** 预置源列表的小体积深比较：服务端每次进页都下发同一份数据，引用永远不同 */
+function jsonEqual(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 /**
  * 节流写入的 localStorage 包装已抽至 persist-storage.ts（db.ts 的 importConfig
  * 需要在直接写盘前 flush 缓冲，而运行时依赖方向是 store → db，不能反向引用）。
@@ -536,6 +541,9 @@ export const useAppStore = create<AppState>()(
           const src = list.find((s) => s.key === k);
           return !src?.isAdult || !get().yellowFilter;
         });
+        // 服务端每次进页都会重发同一份预置源：内容与勾选都没有变化时直接跳过，
+        // 避免产生新的数组引用并触发一次无谓的持久化写盘。
+        if (freshKeys.length === 0 && jsonEqual(get().envSources, list)) return;
         set({
           envSources: list,
           envKeysSeen: [...get().envKeysSeen, ...freshKeys],
@@ -709,13 +717,18 @@ export const useAppStore = create<AppState>()(
       },
 
       setLiveEnvSources: (list) => {
-        // 预置直播源首次出现时自动启用；用户此后停用不会被反复勾回
+        // 预置直播源首次出现时自动启用；用户此后停用不会被反复勾回。
+        // 去重后再存：旧实现直接拼整份 list，同名预置源每次进页都会把 key 再追加一遍，
+        // liveEnvKeysSeen 随使用时长无限膨胀。
         const seen = new Set(get().liveEnvKeysSeen);
-        const freshUrls = list.filter((s) => !seen.has(s.key)).map((s) => s.url);
+        const fresh = list.filter((s) => !seen.has(s.key));
+        const freshUrls = fresh.map((s) => s.url);
+        // 内容与启用状态都没有变化时跳过：避免无谓的 set 与持久化写盘
+        if (fresh.length === 0 && jsonEqual(get().liveEnvSources, list)) return;
         set({
           liveEnvSources: list,
-          liveEnvKeysSeen: [...get().liveEnvKeysSeen, ...list.map((s) => s.key)],
-          liveSelectedUrls: [...get().liveSelectedUrls, ...freshUrls],
+          liveEnvKeysSeen: Array.from(new Set([...get().liveEnvKeysSeen, ...list.map((s) => s.key)])),
+          liveSelectedUrls: Array.from(new Set([...get().liveSelectedUrls, ...freshUrls])),
         });
       },
 
@@ -1117,15 +1130,33 @@ export async function hydrateLiveProbeResults(): Promise<void> {
   try {
     const now = Date.now();
     const stored = await loadLiveProbeResults();
-    const merged: Record<string, LiveProbeEntry> = { ...useAppStore.getState().liveProbeResults, ...stored };
+    const inMemory = useAppStore.getState().liveProbeResults;
+    const merged: Record<string, LiveProbeEntry> = { ...inMemory, ...stored };
     const fresh: Record<string, LiveProbeEntry> = {};
+    let expiredStored = 0;
     for (const [url, e] of Object.entries(merged)) {
-      if (now - e.timestamp < LIVE_PROBE_TTL_MS) fresh[url] = e;
+      if (now - e.timestamp < LIVE_PROBE_TTL_MS) {
+        fresh[url] = e;
+      } else if (url in stored) {
+        expiredStored += 1;
+      }
     }
-    // 全量比对后整体覆写，同时覆盖「旧快照搬迁」与「表内过期行清理」两种情况
-    await clearLiveProbeResultsDb();
-    await saveLiveProbeResults(fresh);
-    useAppStore.setState({ liveProbeResults: fresh });
+    // 旧版本存在 localStorage 快照里、尚未搬迁进 IndexedDB 的条目：补写新增即可
+    const addedToDb: Record<string, LiveProbeEntry> = {};
+    for (const [url, e] of Object.entries(fresh)) {
+      if (!(url in stored)) addedToDb[url] = e;
+    }
+    // 只在实际需要时碰 IndexedDB：表内有过期行才清表重写，否则仅补写迁移项。
+    // 每次进页全表 clear + bulkPut 会在低端设备上造成明显的启动卡顿。
+    if (expiredStored > 0) {
+      await clearLiveProbeResultsDb();
+      await saveLiveProbeResults(fresh);
+    } else if (Object.keys(addedToDb).length > 0) {
+      await saveLiveProbeResults(addedToDb);
+    }
+    if (!jsonEqual(fresh, inMemory)) {
+      useAppStore.setState({ liveProbeResults: fresh });
+    }
   } catch {
     // 隐私模式 / IndexedDB 被禁用：放弃持久化，不影响内存态
   }

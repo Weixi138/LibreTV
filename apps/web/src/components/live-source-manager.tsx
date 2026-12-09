@@ -35,7 +35,10 @@ interface LiveRow {
 }
 
 export function LiveSourceManager() {
-  const store = useAppStore();
+  // 按需订阅：整份 useAppStore() 会在测活写回等高频 set 时重渲染整个管理面板
+  const liveEnvSources = useAppStore((s) => s.liveEnvSources);
+  const liveSubscriptions = useAppStore((s) => s.liveSubscriptions);
+  const liveSelectedUrls = useAppStore((s) => s.liveSelectedUrls);
   const { toast } = useToast();
   const [adding, setAdding] = useState(false);
   /** 正在编辑的手动源 URL（与「添加」共用同一表单） */
@@ -45,14 +48,14 @@ export function LiveSourceManager() {
   const { tests, runTest } = useSourceTests();
 
   const rows = useMemo<LiveRow[]>(() => {
-    const preset: LiveRow[] = store.liveEnvSources.map((s) => ({
+    const preset: LiveRow[] = liveEnvSources.map((s) => ({
       url: s.url,
       label: s.name || hostnameOf(s.url),
       epgUrl: s.epg,
       preset: true,
       fromSubscriptions: [],
     }));
-    const subs: LiveRow[] = store.liveSubscriptions.map((s) => ({
+    const subs: LiveRow[] = liveSubscriptions.map((s) => ({
       url: s.url,
       label: s.name || hostnameOf(s.url),
       epgUrl: s.epg,
@@ -63,27 +66,27 @@ export function LiveSourceManager() {
     const all = [...preset, ...subs];
     const q = query.trim().toLowerCase();
     return all.filter((r) => {
-      if (filter === 'enabled' && !store.liveSelectedUrls.includes(r.url)) return false;
-      if (filter === 'disabled' && store.liveSelectedUrls.includes(r.url)) return false;
+      if (filter === 'enabled' && !liveSelectedUrls.includes(r.url)) return false;
+      if (filter === 'disabled' && liveSelectedUrls.includes(r.url)) return false;
       if (filter === 'sub' && r.fromSubscriptions.length === 0) return false;
       if (filter === 'manual' && !(r.fromSubscriptions.length === 0 && !r.preset)) return false;
       if (!q) return true;
       return r.label.toLowerCase().includes(q) || r.url.toLowerCase().includes(q);
     });
-  }, [store.liveEnvSources, store.liveSubscriptions, store.liveSelectedUrls, query, filter]);
+  }, [liveEnvSources, liveSubscriptions, liveSelectedUrls, query, filter]);
 
   // 编辑中的手动源（与「添加」共用同一表单）
-  const editingSource = editing ? store.liveSubscriptions.find((s) => s.url === editing) : undefined;
+  const editingSource = editing ? liveSubscriptions.find((s) => s.url === editing) : undefined;
 
   const exportM3u = (url: string) => {
     window.open(api.liveExportUrl(url), '_blank', 'noopener');
   };
 
-  const allEnabled = rows.length > 0 && rows.every((r) => store.liveSelectedUrls.includes(r.url));
+  const allEnabled = rows.length > 0 && rows.every((r) => liveSelectedUrls.includes(r.url));
   const toggleAll = () => {
     // 只翻转状态与目标不一致的源，一次批量 set 完成（逐条 toggle 会触发 O(n) 次持久化）
     const targets = rows
-      .filter((r) => store.liveSelectedUrls.includes(r.url) === allEnabled)
+      .filter((r) => liveSelectedUrls.includes(r.url) === allEnabled)
       .map((r) => r.url);
     if (targets.length > 0) useAppStore.getState().toggleLiveSelectedMany(targets);
   };
@@ -104,13 +107,13 @@ export function LiveSourceManager() {
     });
   };
 
-  const empty = store.liveEnvSources.length === 0 && store.liveSubscriptions.length === 0;
+  const empty = liveEnvSources.length === 0 && liveSubscriptions.length === 0;
 
   return (
     <section>
       <SectionTitle
         title="直播源"
-        hint={empty ? 'M3U 订阅 · /live 页面播放' : `共 ${store.liveEnvSources.length + store.liveSubscriptions.length} 个 · 已启用 ${store.liveSelectedUrls.length}`}
+        hint={empty ? 'M3U 订阅 · /live 页面播放' : `共 ${liveEnvSources.length + liveSubscriptions.length} 个 · 已启用 ${liveSelectedUrls.length}`}
         extra={
           <button className="btn-primary btn-sm" onClick={() => setAdding(true)}>
             <Icon name="plus" className="w-3.5 h-3.5" />
@@ -130,9 +133,9 @@ export function LiveSourceManager() {
         onSubmit={(data) => {
           if (editing) {
             // 编辑模式：只更新名称与 EPG（地址不可改）
-            store.updateLiveSubscription(editing, { name: data.name, epg: data.epg });
+            useAppStore.getState().updateLiveSubscription(editing, { name: data.name, epg: data.epg });
           } else {
-            store.addLiveSubscription(data.url, data.name, data.epg);
+            useAppStore.getState().addLiveSubscription(data.url, data.name, data.epg);
             void runTest(data.url, () => api.liveTest(data.url));
           }
           setAdding(false);
@@ -181,7 +184,7 @@ export function LiveSourceManager() {
           ) : (
             <ul className="space-y-2">
               {rows.map((row) => {
-                const enabled = store.liveSelectedUrls.includes(row.url);
+                const enabled = liveSelectedUrls.includes(row.url);
                 const fromSubscription = row.fromSubscriptions.length > 0;
                 return (
                   <li

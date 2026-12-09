@@ -74,7 +74,17 @@ export function SwitchSourceModal({
   getCurrentTime?: () => number;
   onClose: () => void;
 }) {
-  const store = useAppStore();
+  // 按需订阅：整份 useAppStore() 会让弹窗在任意 store 变化（测活写回、健康度更新等）时重渲染
+  const selectedKeys = useAppStore((s) => s.selectedKeys);
+  const customAPIs = useAppStore((s) => s.customAPIs);
+  const envSources = useAppStore((s) => s.envSources);
+  const yellowFilter = useAppStore((s) => s.yellowFilter);
+  const imageProxyMode = useAppStore((s) => s.imageProxyMode);
+  const customImageProxy = useAppStore((s) => s.customImageProxy);
+  const store = useMemo(
+    () => ({ selectedKeys, customAPIs, envSources, yellowFilter }),
+    [selectedKeys, customAPIs, envSources, yellowFilter]
+  );
   const router = useRouter();
   const { toast } = useToast();
   const [candidates, setCandidates] = useState<Candidate[]>([]);
@@ -496,8 +506,8 @@ export function SwitchSourceModal({
                     {c.result.pic && !coverFailed ? (
                       <SmartImage
                         url={c.result.pic}
-                        mode={store.imageProxyMode}
-                        customProxy={store.customImageProxy}
+                        mode={imageProxyMode}
+                        customProxy={customImageProxy}
                         alt={c.result.name}
                         className="w-full h-full object-cover"
                         onExhausted={() => setImgFailed((prev) => ({ ...prev, [key]: true }))}

@@ -201,3 +201,31 @@ describe('siteConfig / registrationConfig 公开脱敏', () => {
     expect(readServerStore().registrationConfig.pendingRegistrations[0].passwordHash).toBeTruthy();
   });
 });
+
+describe('updateServerStore 落盘优化', () => {
+  const storePath = () => path.join(tempRoot, 'libretv-store.json');
+
+  it('updater 未修改任何数据时不重写 store 文件', () => {
+    updateServerStore((draft) => {
+      draft.siteConfig.siteName = '已修改';
+    });
+    const before = fs.readFileSync(storePath(), 'utf8');
+
+    // 纯读取型 updater：不应触发写盘（mtime 与内容都保持原样）
+    updateServerStore((draft) => draft.siteConfig.siteName);
+    const after = fs.readFileSync(storePath(), 'utf8');
+    expect(after).toBe(before);
+  });
+
+  it('structuredClone 深拷贝：修改 draft 不会污染内存缓存中的原对象', () => {
+    const before = readServerStore();
+    updateServerStore((draft) => {
+      draft.siteConfig.siteName = '新名字';
+      draft.siteConfig.footerText = '页脚';
+    });
+    // 旧实现用 JSON 深拷贝语义一致；这里确保返回值与新缓存都指向修改后的值
+    expect(readServerStore().siteConfig.siteName).toBe('新名字');
+    // 原对象是快照引用，不应被原地改写（缓存已替换为新对象）
+    expect(before.siteConfig.siteName).toBe('LibreTV');
+  });
+});

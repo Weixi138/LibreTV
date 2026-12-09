@@ -37,6 +37,10 @@ interface PaletteRow {
   onSelect: () => void;
 }
 
+/**
+ * 全局命令板外壳：常驻监听快捷键，但面板主体（及其 useLiveQuery）
+ * 只在打开时挂载——关闭状态下不再后台订阅 IndexedDB。
+ */
 export function CommandPalette({
   onOpenSettings,
   onOpenHistory,
@@ -44,33 +48,11 @@ export function CommandPalette({
   onOpenSettings?: () => void;
   onOpenHistory?: () => void;
 }) {
-  const router = useRouter();
-  const { user, aiConfigured } = useAuth();
-  const { theme, setTheme } = useTheme();
-  const { toast } = useToast();
-  const liveRecent = useAppStore((s) => s.liveRecent);
-
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [aiMode, setAiMode] = useState(false);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiRawText, setAiRawText] = useState('');
-  const [aiError, setAiError] = useState('');
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [initialQuery, setInitialQuery] = useState('');
 
-  const inputRef = useRef<HTMLInputElement>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const close = useCallback(() => setOpen(false), []);
 
-  const historyList = useLiveQuery(() => db.history.orderBy('timestamp').reverse().limit(30).toArray(), [], []);
-  const searchHist = useLiveQuery(() => db.searchHistory.orderBy('timestamp').reverse().limit(10).toArray(), [], []);
-
-  const close = useCallback(() => {
-    abortRef.current?.abort();
-    setOpen(false);
-    setAiLoading(false);
-  }, []);
-
-  // 全局 ⌘K / Ctrl+K 与外部唤醒事件
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -83,7 +65,7 @@ export function CommandPalette({
     const onOpenEvent = (e: Event) => {
       const detail = (e as CustomEvent<{ query?: string }>).detail;
       if (detail?.query !== undefined) {
-        setQuery(detail.query);
+        setInitialQuery(detail.query);
       }
       setOpen(true);
     };
@@ -95,15 +77,61 @@ export function CommandPalette({
     };
   }, []);
 
+  if (!open) return null;
+  return (
+    <CommandPaletteBody
+      initialQuery={initialQuery}
+      onClose={close}
+      onOpenSettings={onOpenSettings}
+      onOpenHistory={onOpenHistory}
+    />
+  );
+}
+
+function CommandPaletteBody({
+  initialQuery,
+  onClose,
+  onOpenSettings,
+  onOpenHistory,
+}: {
+  initialQuery: string;
+  onClose: () => void;
+  onOpenSettings?: () => void;
+  onOpenHistory?: () => void;
+}) {
+  const router = useRouter();
+  const { user, aiConfigured } = useAuth();
+  const { theme, setTheme } = useTheme();
+  const { toast } = useToast();
+  const liveRecent = useAppStore((s) => s.liveRecent);
+
+  const [query, setQuery] = useState(initialQuery);
+  const [aiMode, setAiMode] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiRawText, setAiRawText] = useState('');
+  const [aiError, setAiError] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const inputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // 面板打开期间才存在的订阅：关闭即随组件卸载，不在后台常驻
+  const historyList = useLiveQuery(() => db.history.orderBy('timestamp').reverse().limit(30).toArray(), [], []);
+  const searchHist = useLiveQuery(() => db.searchHistory.orderBy('timestamp').reverse().limit(10).toArray(), [], []);
+
+  const close = useCallback(() => {
+    abortRef.current?.abort();
+    onClose();
+  }, [onClose]);
+
   useEffect(() => {
-    if (!open) return;
     setActiveIndex(0);
     const t = setTimeout(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
     }, 20);
     return () => clearTimeout(t);
-  }, [open]);
+  }, []);
 
   const goSearch = useCallback(
     (keyword: string) => {
@@ -341,8 +369,6 @@ export function CommandPalette({
   useEffect(() => {
     setActiveIndex(0);
   }, [query, aiMode]);
-
-  if (!open) return null;
 
   const suggestAi = looksLikeNaturalLanguageQuery(query);
 

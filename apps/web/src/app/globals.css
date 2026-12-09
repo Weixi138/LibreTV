@@ -109,10 +109,10 @@ body {
     @apply btn bg-chip text-muted hover:bg-hover hover:text-content border border-line;
   }
   .floating-nav-glass {
-    @apply bg-white/80 backdrop-blur-xl border border-black/[0.06] shadow-[0_8px_30px_rgba(17,19,21,0.06),0_1px_2px_rgba(17,19,21,0.04),inset_0_1px_0_rgba(255,255,255,0.9)];
+    @apply bg-white/80 backdrop-blur-md border border-black/[0.06] shadow-[0_8px_30px_rgba(17,19,21,0.06),0_1px_2px_rgba(17,19,21,0.04),inset_0_1px_0_rgba(255,255,255,0.9)];
   }
   .dark .floating-nav-glass {
-    @apply bg-[#1C1E23]/80 backdrop-blur-xl border border-white/[0.08] shadow-[0_12px_36px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)];
+    @apply bg-[#1C1E23]/80 backdrop-blur-md border border-white/[0.08] shadow-[0_12px_36px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)];
   }
   .input {
     @apply bg-chip border border-line rounded-xl px-3 py-2 text-sm text-content placeholder:text-faint;

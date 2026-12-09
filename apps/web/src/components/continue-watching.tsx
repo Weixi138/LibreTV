@@ -81,11 +81,11 @@ export function ContinueWatching() {
                   </div>
                 )}
 
-                {/* 居中磨砂圆形播放标 */}
+                {/* 居中磨砂圆形播放标：卡片内小角标改半透明纯色底，避免每张卡片各开一层 backdrop-blur */}
                 <span
                   aria-hidden
                   className={cn(
-                    'absolute inset-0 m-auto w-10 h-10 rounded-full bg-white/80 dark:bg-black/60 backdrop-blur-md text-[#111315] dark:text-white flex items-center justify-center shadow-sm transition-opacity duration-200',
+                    'absolute inset-0 m-auto w-10 h-10 rounded-full bg-white/85 dark:bg-black/70 text-[#111315] dark:text-white flex items-center justify-center shadow-sm transition-opacity duration-200',
                     idx === 0 ? 'opacity-90' : 'opacity-0 group-hover:opacity-100'
                   )}
                 >
@@ -94,7 +94,7 @@ export function ContinueWatching() {
 
                 {/* 底边内嵌细进度条 */}
                 {pct > 0 && (
-                  <div className="absolute bottom-2.5 inset-x-3 h-1 rounded-full bg-white/45 backdrop-blur-sm overflow-hidden">
+                  <div className="absolute bottom-2.5 inset-x-3 h-1 rounded-full bg-black/35 overflow-hidden">
                     <div
                       className="h-full bg-[#111315]/90 dark:bg-white/90 rounded-full"
                       style={{ width: `${pct}%` }}

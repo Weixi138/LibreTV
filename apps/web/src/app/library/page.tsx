@@ -35,6 +35,7 @@ import { probeWatchingUpdates } from '@/lib/library-updates';
 import { showLiveActivity } from '@/lib/live-activity';
 import { scheduleSync, syncNow } from '@/lib/sync-client';
 import { resolveSource, useAppStore } from '@/lib/store';
+import { useShallow } from 'zustand/react/shallow';
 import { copyToClipboard } from '@/lib/clipboard';
 import { buildWatchUrl, cn, formatRelativeTime, formatTime } from '@/lib/utils';
 
@@ -49,7 +50,15 @@ const STATUS_LABELS: Record<LibraryStatus, string> = {
 export default function LibraryPage() {
   const { user, verified } = useAuth();
   const { toast } = useToast();
-  const store = useAppStore();
+  // 按需订阅：整份 useAppStore() 会在任意 store 变化时重渲染整个片库页
+  const store = useAppStore(
+    useShallow((s) => ({
+      customAPIs: s.customAPIs,
+      envSources: s.envSources,
+      imageProxyMode: s.imageProxyMode,
+      customImageProxy: s.customImageProxy,
+    }))
+  );
   const profileId = user?.id || 'single-admin';
 
   const [tab, setTab] = useState<LibraryTab>('watching');
