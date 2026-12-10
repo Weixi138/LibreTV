@@ -74,7 +74,7 @@ describe('/api/sync/webdav', () => {
   });
 
   it('upload 正常返回 targetUrl 并带上 Basic Auth', async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('', { status: 201 }));
+    const fetchMock = vi.fn(async () => new Response('', { status: 201 }));
     vi.stubGlobal('fetch', fetchMock);
 
     const res = await POST(
