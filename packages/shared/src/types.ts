@@ -194,6 +194,51 @@ export interface WeeklyResponse {
   dayCounts?: WeeklyDayCounts;
 }
 
+// —— 动漫中心直连目录（/api/anime） ——
+
+/** 动漫子分类：全部 / 国漫 / 日漫 / 欧美 / 剧场版 / 连载 */
+export type AnimeSub = 'all' | 'cn' | 'jp' | 'west' | 'movie' | 'ongoing';
+/** 排序：latest=最新更新，hot=热门（多源 + 时效） */
+export type AnimeSort = 'latest' | 'hot';
+
+/** 动漫中心单条可播条目（跨源同名聚合后） */
+export interface AnimeItem {
+  key: string;
+  title: string;
+  cover: string;
+  remarks?: string;
+  year?: string;
+  area?: string;
+  typeName?: string;
+  updatedAt?: string;
+  /** 命中的播放源数量（同名跨源聚合计数） */
+  sourceCount: number;
+  sourceKey?: string;
+  sourceName?: string;
+  vodId?: string;
+}
+
+/** 动漫目录的源头统计，用于前端区分「未配置动漫源」与「暂无内容」 */
+export interface AnimeSourceStats {
+  /** 已启用且非成人的点播源总数 */
+  configured: number;
+  /** 其中分类为动漫源的专用源数量 */
+  anime: number;
+  /** 实际返回过动漫条目的源数量 */
+  matched: number;
+}
+
+export interface AnimeResponse {
+  items: AnimeItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  sub: AnimeSub;
+  sort: AnimeSort;
+  sourceStats: AnimeSourceStats;
+}
+
 export interface AuthUserInfo {
   id: string;
   username: string;

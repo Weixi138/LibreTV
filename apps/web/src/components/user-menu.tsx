@@ -4,18 +4,32 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/client-api';
 import type { DeviceSessionInfo } from '@/lib/types';
+import { useAppStore } from '@/lib/store';
 import { useAuth } from './auth';
 import { Icon } from './icon';
 import { useToast } from './toast';
+import { Switch } from './settings-shared';
 import { cn } from '@/lib/utils';
 
 /**
  * 悬浮导航栏右侧「个人头像下拉菜单」：
- * - 展示当前成员身份与青少年模式状态
- * - 快捷直达：管理后台（仅 admin）、已登录设备管理（支持踢下线）、求片/报修反馈、设置与退出登录
+ * - 展示当前成员身份与青少年模式状态；
+ * - 收纳顶栏不再单独摆放的低频入口：无痕观影、观看历史、下载管理、
+ *   个人中心与源设置、管理后台（仅 admin）、设备管理、求片/报修与退出登录；
+ * - 无痕观影开启时在头像角落常驻一枚极轻状态圆点。
  */
-export function UserMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
+export function UserMenu({
+  onOpenSettings,
+  onOpenHistory,
+  onOpenDownloads,
+}: {
+  onOpenSettings: () => void;
+  onOpenHistory: () => void;
+  onOpenDownloads: () => void;
+}) {
   const { verified, user, logout } = useAuth();
+  const incognitoMode = useAppStore((s) => s.incognitoMode);
+  const updateSettings = useAppStore((s) => s.updateSettings);
   const [open, setOpen] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -67,16 +81,22 @@ export function UserMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          aria-label="个人菜单"
+          aria-label={incognitoMode ? '个人菜单（无痕观影中）' : '个人菜单'}
           aria-expanded={open}
           className={cn(
-            'w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold transition-all border',
+            'relative w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold transition-all border',
             open
               ? 'bg-accent text-on-accent border-accent'
               : 'bg-chip text-content border-line hover:bg-hover'
           )}
         >
           {initial}
+          {incognitoMode && (
+            <span
+              aria-hidden
+              className="absolute -bottom-0.5 -right-0.5 w-[7px] h-[7px] rounded-full bg-rating ring-2 ring-surface"
+            />
+          )}
         </button>
 
         {open && (
@@ -117,6 +137,44 @@ export function UserMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
                 管理后台
               </Link>
             )}
+
+            <div className="my-1 border-t border-line/70" />
+
+            {/* 无痕观影：开关式入口，顶栏不再单放按钮 */}
+            <div className="flex items-center gap-2.5 rounded-xl px-3 py-1.5">
+              <Icon name={incognitoMode ? 'eyeOff' : 'eye'} className="w-4 h-4 shrink-0 text-muted" />
+              <span className="flex-1 min-w-0 text-sm text-muted">无痕观影</span>
+              <Switch
+                checked={incognitoMode}
+                onChange={(value) => updateSettings({ incognitoMode: value })}
+                label="无痕观影"
+                title="开启后不写入观看历史与搜索记录"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onOpenHistory();
+              }}
+              className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-muted hover:text-content hover:bg-hover transition-colors text-left"
+            >
+              <Icon name="clock" className="w-4 h-4" />
+              观看历史
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onOpenDownloads();
+              }}
+              className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-muted hover:text-content hover:bg-hover transition-colors text-left"
+            >
+              <Icon name="download" className="w-4 h-4" />
+              下载管理
+            </button>
 
             <button
               type="button"

@@ -436,6 +436,26 @@ function HomeContent() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-pressed={aiMode}
+                  onClick={() => {
+                    const params = new URLSearchParams(searchParams.toString());
+                    if (aiMode) params.delete('ai');
+                    else params.set('ai', '1');
+                    router.replace(`/?${params.toString()}`, { scroll: false });
+                  }}
+                  title="AI 聚合搜：按语义解析片名与别名并路由多源"
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                    aiMode
+                      ? 'bg-accent text-on-accent'
+                      : 'border border-line text-muted hover:text-content hover:bg-hover'
+                  )}
+                >
+                  <Icon name="sparkles" className="w-3.5 h-3.5" />
+                  AI 聚合搜
+                </button>
                 {filteredAndSortedGroups.length > 0 && (
                   <button
                     type="button"

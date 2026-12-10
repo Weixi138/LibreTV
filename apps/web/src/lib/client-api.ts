@@ -1,6 +1,6 @@
 'use client';
 
-import type { AiSearchIntent, SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, AuthUserInfo, DeviceSessionInfo, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, WeeklyChannel, WeeklySort, WeeklyResponse } from './types';
+import type { AiSearchIntent, SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, AuthStatusResponse, AuthUserInfo, DeviceSessionInfo, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, WeeklyChannel, WeeklySort, WeeklyResponse, AnimeSub, AnimeSort, AnimeResponse } from './types';
 import type { MediaCategory } from '@libretv/shared';
 
 /**
@@ -332,9 +332,6 @@ export const api = {
     return request<DoubanResponse>(`/api/douban?${sp.toString()}`, { signal });
   },
 
-  /** Bangumi 每日放送（免 key），首页推荐的另一数据源 */
-  bangumiCalendar: (signal?: AbortSignal) => request<BangumiCalendarResponse>('/api/bangumi/calendar', { signal }),
-
   /** 本周更新聚合（采集站近 7 天 + Bangumi 全量放送 + 豆瓣/百度热榜） */
   weekly: (params: {
     day?: 'all' | 'today' | number;
@@ -351,6 +348,22 @@ export const api = {
     if (params.page) sp.set('page', String(params.page));
     if (params.pageSize) sp.set('pageSize', String(params.pageSize));
     return request<WeeklyResponse>(`/api/weekly?${sp.toString()}`, { signal: params.signal });
+  },
+
+  /** 动漫中心直连目录：专用动漫源优先，缺省时回退综合源的动漫分类 */
+  anime: (params: {
+    sub?: AnimeSub;
+    sort?: AnimeSort;
+    page?: number;
+    pageSize?: number;
+    signal?: AbortSignal;
+  } = {}) => {
+    const sp = new URLSearchParams();
+    if (params.sub) sp.set('sub', params.sub);
+    if (params.sort) sp.set('sort', params.sort);
+    if (params.page) sp.set('page', String(params.page));
+    if (params.pageSize) sp.set('pageSize', String(params.pageSize));
+    return request<AnimeResponse>(`/api/anime?${sp.toString()}`, { signal: params.signal });
   },
 
   /** 影视热榜（60s API 免 key）：豆瓣周榜五个类目 + 百度热播剧 */

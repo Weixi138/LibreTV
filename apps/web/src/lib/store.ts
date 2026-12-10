@@ -79,7 +79,11 @@ export interface AppSettings {
   yellowFilter: boolean;
   adFilter: boolean;
   doubanEnabled: boolean;
-  /** 首页推荐数据源：豆瓣热门 / Bangumi 每日放送（免 key）/ 影视热榜（60s API） */
+  /**
+   * 首页推荐数据源：豆瓣热门 / 影视热榜（60s API）。
+   * 'bangumi' 仅作为旧本地快照的兼容取值保留：前端已下线该数据源，
+   * 读到残留值时自动回落 'hot-list'。
+   */
   recommendSource: 'douban' | 'bangumi' | 'hot-list';
   /** 用户是否在设置中主动选择过推荐数据源；为 false 时部署者的 DEFAULT_RECOMMEND_SOURCE 默认值可生效 */
   recommendSourceTouched: boolean;
@@ -994,8 +998,9 @@ export const useAppStore = create<AppState>()(
       // v8：订阅新增 refreshDays / failStreak——两者都缺省即「纯手动 + 无失败记录」，
       //     与旧行为完全一致，因此无需改写存量数据，仅借版本号让 migrate 跑一遍。
       // v9：首页推荐新增自定义栏目列表；老快照补空数组，继续使用内置分类。
+      // v10：Bangumi 推荐源下线，历史 recommendSource === 'bangumi' 回落影视榜单。
       // 此前未声明 version 的存量数据会被视为 v0 并走 migrate 补齐。
-      version: 9,
+      version: 10,
       migrate: (persisted, version) => {
         const state = { ...((persisted ?? {}) as Partial<AppState>) };
         if (!Array.isArray(state.liveRecent)) state.liveRecent = [];
@@ -1053,6 +1058,9 @@ export const useAppStore = create<AppState>()(
         if (version < 9) {
           state.doubanCategories = normalizeDoubanCategories(state.doubanCategories);
         }
+        // v10：Bangumi 推荐源已下线，旧快照残留的 'bangumi' 回落影视榜单，
+        // 避免首页推荐区命中已移除的数据源分支
+        if (state.recommendSource === 'bangumi') state.recommendSource = 'hot-list';
         state.danmakuSettings = {
           ...DEFAULT_DANMAKU_SETTINGS,
           ...(state.danmakuSettings ?? {}),

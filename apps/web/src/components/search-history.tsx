@@ -14,8 +14,12 @@ const HISTORY_LIMIT = 10;
 /**
  * 「最近搜索」下拉的交互逻辑：聚焦展开、输入时按关键字过滤（浏览器地址栏式交互）。
  * 首页搜索框与顶栏搜索框共用本 hook 与下方 SearchHistoryDropdown，避免两处实现分叉。
+ *
+ * `alwaysOpen` 供顶栏使用：搜索胶囊已不再直接摆放范围筛选与 AI 开关，
+ * 这两个低频但需要触手可及的开关挪进聚焦浮层顶部，因此即使没有历史记录也要展开浮层。
  */
-export function useSearchHistory(input: string) {
+export function useSearchHistory(input: string, options: { alwaysOpen?: boolean } = {}) {
+  const { alwaysOpen = false } = options;
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   /** 键盘高亮项下标，-1 表示未选中 */
@@ -33,8 +37,10 @@ export function useSearchHistory(input: string) {
     return keyword ? all.filter((h) => h.text.toLowerCase().includes(keyword)) : all;
   }, [history.data, input]);
 
-  // 唯一命中项与输入内容完全一致时不展开：否则会盖住用户刚敲进去的内容
-  const visible = open && matches.length > 0 && !(matches.length === 1 && matches[0].text === input.trim());
+  // 唯一命中项与输入内容完全一致时不展开：否则会盖住用户刚敲进去的内容（工具浮层除外）
+  const visible =
+    open &&
+    (alwaysOpen || (matches.length > 0 && !(matches.length === 1 && matches[0].text === input.trim())));
 
   // 点按下拉之外的任意位置收起
   useEffect(() => {
@@ -92,7 +98,7 @@ export function useSearchHistory(input: string) {
       close();
       return;
     }
-    if (!visible) return;
+    if (!visible || matches.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActiveIndex((i) => (i + 1) % matches.length);
@@ -133,6 +139,9 @@ export function SearchHistoryDropdown({
   onPick,
   onRemove,
   onClearAll,
+  tools,
+  emptyHint = '暂无搜索记录',
+  className,
 }: {
   /** 同时作为 listbox 的 id 前缀：外部输入框用 aria-controls 指向它 */
   id: string;
@@ -141,59 +150,74 @@ export function SearchHistoryDropdown({
   onPick: (text: string) => void;
   onRemove: (text: string) => void;
   onClearAll: () => void;
+  /** 浮层顶部工具区（搜索范围 / AI 聚合搜等低频开关），无历史记录时同样展示 */
+  tools?: React.ReactNode;
+  /** 无历史记录且无工具区时的空态文案 */
+  emptyHint?: string;
+  /** 覆盖定位与宽度：顶栏搜索胶囊较窄时用右侧贴边定宽 */
+  className?: string;
 }) {
+  const hasMatches = matches.length > 0;
   return (
     <div
       className={cn(
         'absolute left-0 right-0 top-full mt-2 z-50 overflow-hidden text-left',
-        'rounded-2xl border border-line bg-surface-raised/95 backdrop-blur-xl shadow-[0_16px_40px_rgba(17,19,21,0.12)] animate-fade-in'
+        'rounded-2xl border border-line bg-surface-raised/95 backdrop-blur-xl shadow-[0_16px_40px_rgba(17,19,21,0.12)] animate-fade-in',
+        className
       )}
     >
-      <div className="flex items-center justify-between pl-4 pr-2 py-2 border-b border-line">
-        <span className="flex items-center gap-1.5 text-xs text-faint">
-          <Icon name="clock" className="w-3.5 h-3.5" />
-          最近搜索
-        </span>
-        <button
-          type="button"
-          className="px-2 py-1 rounded-md text-xs text-faint hover:text-danger hover:bg-hover transition-colors"
-          onClick={onClearAll}
-        >
-          清空
-        </button>
-      </div>
-      <ul
-        id={id}
-        role="listbox"
-        aria-label="最近搜索"
-        className="max-h-[min(70vh,400px)] overflow-y-auto scrollbar-thin py-1"
-      >
-        {matches.map((h, i) => (
-          <li
-            key={h.text}
-            id={`${id}-${i}`}
-            role="option"
-            aria-selected={i === activeIndex}
-            className={cn('flex items-center hover:bg-hover', i === activeIndex && 'bg-hover')}
+      {tools && <div className="border-b border-line px-3 py-2.5">{tools}</div>}
+      {hasMatches ? (
+        <>
+          <div className="flex items-center justify-between pl-4 pr-2 py-2 border-b border-line">
+            <span className="flex items-center gap-1.5 text-xs text-faint">
+              <Icon name="clock" className="w-3.5 h-3.5" />
+              最近搜索
+            </span>
+            <button
+              type="button"
+              className="px-2 py-1 rounded-md text-xs text-faint hover:text-danger hover:bg-hover transition-colors"
+              onClick={onClearAll}
+            >
+              清空
+            </button>
+          </div>
+          <ul
+            id={id}
+            role="listbox"
+            aria-label="最近搜索"
+            className="max-h-[min(70vh,400px)] overflow-y-auto scrollbar-thin py-1"
           >
-            <button
-              type="button"
-              className="flex-1 min-w-0 pl-4 pr-2 py-2.5 text-left text-sm text-content truncate"
-              onClick={() => onPick(h.text)}
-            >
-              {h.text}
-            </button>
-            <button
-              type="button"
-              className="shrink-0 p-1.5 mr-2 rounded-md text-faint hover:text-danger hover:bg-chip transition-colors"
-              aria-label={`删除搜索记录 ${h.text}`}
-              onClick={() => onRemove(h.text)}
-            >
-              <Icon name="close" className="w-3.5 h-3.5" />
-            </button>
-          </li>
-        ))}
-      </ul>
+            {matches.map((h, i) => (
+              <li
+                key={h.text}
+                id={`${id}-${i}`}
+                role="option"
+                aria-selected={i === activeIndex}
+                className={cn('flex items-center hover:bg-hover', i === activeIndex && 'bg-hover')}
+              >
+                <button
+                  type="button"
+                  className="flex-1 min-w-0 pl-4 pr-2 py-2.5 text-left text-sm text-content truncate"
+                  onClick={() => onPick(h.text)}
+                >
+                  {h.text}
+                </button>
+                <button
+                  type="button"
+                  className="shrink-0 p-1.5 mr-2 rounded-md text-faint hover:text-danger hover:bg-chip transition-colors"
+                  aria-label={`删除搜索记录 ${h.text}`}
+                  onClick={() => onRemove(h.text)}
+                >
+                  <Icon name="close" className="w-3.5 h-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="px-4 py-3 text-xs text-faint">{emptyHint}</p>
+      )}
     </div>
   );
 }

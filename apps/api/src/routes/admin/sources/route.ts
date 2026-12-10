@@ -21,6 +21,7 @@ import {
 import { normalizeVodSourceCategory } from '@libretv/shared';
 import { probePrivateSource } from '@/lib/alist-source';
 import { clearWeeklyCache } from '@/lib/weekly';
+import { clearAnimeCache } from '@/lib/anime';
 
 export const runtime = 'nodejs';
 
@@ -264,6 +265,7 @@ export async function PUT(req: Request) {
 
   // 播放源集合变化后立即失效本周更新缓存，避免后台改源后仍展示旧聚合结果
   clearWeeklyCache();
+  clearAnimeCache();
 
   return NextResponse.json({
     success: true,
@@ -442,7 +444,10 @@ export async function PATCH(req: Request) {
     }
   });
 
-  if (importToGlobal) clearWeeklyCache();
+  if (importToGlobal) {
+    clearWeeklyCache();
+    clearAnimeCache();
+  }
 
   return NextResponse.json({
     success: true,

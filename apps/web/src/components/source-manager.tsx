@@ -270,11 +270,10 @@ export function SourceManagerDrawer({
         <div className="space-y-3">
           <SelectRow
             label="首页推荐来源"
-            value={recommendSource}
-            onChange={(value) => updateSettings({ recommendSource: value as 'douban' | 'bangumi' | 'hot-list' })}
+            value={recommendSource === 'bangumi' ? 'hot-list' : recommendSource}
+            onChange={(value) => updateSettings({ recommendSource: value as 'douban' | 'hot-list' })}
             options={[
               ['douban', '豆瓣'],
-              ['bangumi', 'Bangumi'],
               ['hot-list', '影视热榜'],
             ]}
           />

@@ -707,9 +707,13 @@ export function SystemAndFeedbackPanel({
   const [upstreamProxy, setUpstreamProxy] = useState(systemData.proxyConfig.upstreamProxy);
   const [noProxy, setNoProxy] = useState(systemData.proxyConfig.noProxy);
   const [imageMode, setImageMode] = useState<'direct' | 'proxy' | ''>(systemData.proxyConfig.imageMode ?? '');
-  const [recommendSource, setRecommendSource] = useState<'douban' | 'bangumi' | 'hot-list' | ''>(
-    systemData.proxyConfig.recommendSource ?? ''
-  );
+  const [recommendSource, setRecommendSource] = useState<'douban' | 'hot-list' | ''>(() => {
+    // Bangumi 推荐源已下线：历史配置读取后回落影视榜单，保存时写回可用值
+    const current = systemData.proxyConfig.recommendSource;
+    if (current === 'douban') return 'douban';
+    if (current) return 'hot-list';
+    return '';
+  });
   const [saving, setSaving] = useState(false);
 
   const saveSystem = async (e: React.FormEvent) => {
@@ -875,13 +879,12 @@ export function SystemAndFeedbackPanel({
               <label className="block text-xs text-muted mb-1">默认首页榜单</label>
               <select
                 value={recommendSource}
-                onChange={(e) => setRecommendSource(e.target.value as 'douban' | 'bangumi' | 'hot-list' | '')}
+                onChange={(e) => setRecommendSource(e.target.value as 'douban' | 'hot-list' | '')}
                 className="input w-full bg-surface"
               >
                 <option value="">跟随环境变量</option>
                 <option value="hot-list">影视榜单</option>
                 <option value="douban">豆瓣</option>
-                <option value="bangumi">Bangumi</option>
               </select>
             </div>
           </div>

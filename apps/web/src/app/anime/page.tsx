@@ -2,56 +2,49 @@
 
 import { Suspense, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { Header } from '@/components/header';
 import { SiteFooter } from '@/components/site-footer';
 import { SmartImage } from '@/components/smart-image';
+import { DetailModal } from '@/components/detail-modal';
 import { Icon } from '@/components/icon';
 import { useAuth } from '@/components/auth';
 import { api } from '@/lib/client-api';
 import { useAppStore } from '@/lib/store';
-import { weekdayOf } from '@/lib/weekly';
 import { cn } from '@/lib/utils';
-import type { DoubanItem } from '@/lib/types';
-
-type AnimeSource = 'bangumi' | 'douban';
-type AnimeFilter = 'all' | 'jp' | 'cn' | 'movie' | 'finished';
-type AnimeSort = 'hot' | 'rating' | 'latest';
-
-const ANIME_FILTERS: Array<{ id: AnimeFilter; label: string }> = [
-  { id: 'all', label: '全部' },
-  { id: 'jp', label: '日漫' },
-  { id: 'cn', label: '国漫' },
-  { id: 'movie', label: '剧场版' },
-  { id: 'finished', label: '高分完结' },
-];
-
-const ANIME_SORTS: Array<{ id: AnimeSort; label: string }> = [
-  { id: 'hot', label: '热门' },
-  { id: 'rating', label: '高分' },
-  { id: 'latest', label: '最新' },
-];
-
-/** 豆瓣动漫筛选 → Rexxar 可用标签；每个按钮都对应真实查询，不再有重复死映射 */
-const DOUBAN_ANIME_TAG: Record<AnimeFilter, string> = {
-  all: '动画',
-  jp: '日本动画',
-  cn: '中国大陆,动画',
-  movie: '动画',
-  finished: '日本动画,经典',
-};
+import type { AnimeItem, AnimeResponse, AnimeSort, AnimeSub, SearchResultItem } from '@/lib/types';
 
 const PAGE_SIZE = 30;
-const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
-const WEEK_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
-function ratingValue(item: DoubanItem): number {
-  const n = parseFloat(item.rating || '');
-  return Number.isFinite(n) ? n : 0;
-}
+const SUB_OPTIONS: Array<{ id: AnimeSub; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'cn', label: '国漫' },
+  { id: 'jp', label: '日漫' },
+  { id: 'west', label: '欧美' },
+  { id: 'movie', label: '剧场版' },
+  { id: 'ongoing', label: '连载' },
+];
 
-function doubanSortCode(sort: AnimeSort): 'S' | 'R' | undefined {
-  return sort === 'rating' ? 'S' : sort === 'latest' ? 'R' : undefined;
+const SORT_OPTIONS: Array<{ id: AnimeSort; label: string }> = [
+  { id: 'latest', label: '最新更新' },
+  { id: 'hot', label: '热门' },
+];
+
+/** 动漫目录条目 → DetailModal 需要的搜索结果结构（播放源由前端按 sourceKey 解析） */
+function toSearchResult(item: AnimeItem): SearchResultItem | null {
+  if (!item.sourceKey || !item.vodId) return null;
+  return {
+    sourceKey: item.sourceKey,
+    sourceName: item.sourceName || '动漫源',
+    vodId: item.vodId,
+    name: item.title,
+    pic: item.cover,
+    typeName: item.typeName,
+    year: item.year,
+    area: item.area,
+    remarks: item.remarks,
+    updatedAt: item.updatedAt,
+  };
 }
 
 export default function AnimePage() {
@@ -68,273 +61,198 @@ function AnimeContent() {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
 
-  const [source, setSource] = useState<AnimeSource>('bangumi');
-  const [filter, setFilter] = useState<AnimeFilter>('all');
-  const [sort, setSort] = useState<AnimeSort>('hot');
-  const [weekday, setWeekday] = useState<'all' | number>('all');
+  const [sub, setSub] = useState<AnimeSub>('all');
+  const [sort, setSort] = useState<AnimeSort>('latest');
+  const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
 
   const canQuery = checked && verified;
-  const todayWeekday = weekdayOf(new Date());
 
-  // Bangumi 当季放送：传 signal 便于切页/卸载时中止，登录态确认后再请求
-  const calendarQuery = useQuery({
-    queryKey: ['bangumi-calendar'],
-    queryFn: ({ signal }) => api.bangumiCalendar(signal),
-    staleTime: 30 * 60 * 1000,
+  const query = useInfiniteQuery<AnimeResponse>({
+    queryKey: ['anime', sub, sort],
+    initialPageParam: 1,
+    queryFn: ({ pageParam, signal }) =>
+      api.anime({ sub, sort, page: pageParam as number, pageSize: PAGE_SIZE, signal }),
+    getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
+    staleTime: 5 * 60 * 1000,
     retry: false,
     enabled: canQuery,
   });
 
-  const doubanQuery = useInfiniteQuery({
-    queryKey: ['anime-douban', filter, sort],
-    initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) =>
-      api.douban(
-        filter === 'movie' ? 'movie' : 'tv',
-        DOUBAN_ANIME_TAG[filter],
-        pageParam,
-        PAGE_SIZE,
-        signal,
-        doubanSortCode(sort)
-      ),
-    getNextPageParam: (last, pages, offset) => {
-      if (last.items.length === 0) return undefined;
-      const prevIds = new Set(pages.slice(0, -1).flatMap((p) => p.items.map((i) => i.id)));
-      return last.items.some((i) => !prevIds.has(i.id)) ? offset + PAGE_SIZE : undefined;
-    },
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-    enabled: canQuery && source === 'douban',
-  });
-
-  // Bangumi 全量按星期计数（重复 id 只计一次）
-  const bangumiWeekdayCounts = useMemo(() => {
-    const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0 };
-    for (const day of calendarQuery.data?.days ?? []) {
-      const seen = new Set<string>();
-      for (const item of day.items) {
-        if (seen.has(item.id)) continue;
-        seen.add(item.id);
-        counts[day.weekday] = (counts[day.weekday] ?? 0) + 1;
-      }
-    }
-    return counts;
-  }, [calendarQuery.data]);
-
-  const bangumiAllCount = useMemo(
-    () => Object.values(bangumiWeekdayCounts).reduce((sum, n) => sum + n, 0),
-    [bangumiWeekdayCounts]
-  );
-
-  const bangumiItems = useMemo<DoubanItem[]>(() => {
-    const days = calendarQuery.data?.days ?? [];
-    const picked =
-      weekday === 'all'
-        ? days.flatMap((d) => d.items)
-        : days.filter((d) => d.weekday === weekday).flatMap((d) => d.items);
+  // 分页边界可能重复返回同一条目，按 key 去重
+  const items = useMemo(() => {
     const seen = new Set<string>();
-    const out: DoubanItem[] = [];
-    for (const item of picked) {
-      if (seen.has(item.id)) continue;
-      seen.add(item.id);
-      out.push(item);
-    }
-    if (sort === 'rating') {
-      out.sort((a, b) => ratingValue(b) - ratingValue(a));
-    } else if (sort === 'latest') {
-      out.sort(
-        (a, b) => (b.air_date || '').localeCompare(a.air_date || '') || ratingValue(b) - ratingValue(a)
-      );
-    }
-    return out;
-  }, [calendarQuery.data, weekday, sort]);
-
-  const doubanItems = useMemo<DoubanItem[]>(() => {
-    const seen = new Set<string>();
-    const out: DoubanItem[] = [];
-    for (const page of doubanQuery.data?.pages ?? []) {
+    const out: AnimeItem[] = [];
+    for (const page of query.data?.pages ?? []) {
       for (const item of page.items) {
-        if (seen.has(item.id)) continue;
-        seen.add(item.id);
+        if (seen.has(item.key)) continue;
+        seen.add(item.key);
         out.push(item);
       }
     }
     return out;
-  }, [doubanQuery.data]);
+  }, [query.data]);
 
-  const items = source === 'bangumi' ? bangumiItems : doubanItems;
+  const total = query.data?.pages[0]?.total ?? 0;
+  const sourceStats = query.data?.pages[0]?.sourceStats;
+  const hasNoSources = sourceStats?.configured === 0;
+  const hasNoAnimeSource = (sourceStats?.configured ?? 0) > 0 && (sourceStats?.anime ?? 0) === 0;
 
-  const changeSource = (next: AnimeSource) => {
-    if (next === source) return;
-    setSource(next);
-    // 豆瓣的日漫/国漫/剧场版筛选不适用于 Bangumi 放送日历，切回时必须重置
-    setFilter('all');
-    setWeekday('all');
-    setSort('hot');
+  const openItem = (item: AnimeItem) => {
+    const result = toSearchResult(item);
+    if (result) {
+      setDetailItem(result);
+      return;
+    }
+    // 极端兜底：条目缺少播放源定位信息时回到站内聚合搜索
+    router.push(`/?${new URLSearchParams({ s: item.title, scope: 'anime' }).toString()}`);
   };
 
-  const openAnime = (title: string) =>
-    router.push(`/?${new URLSearchParams({ s: title, scope: 'anime' }).toString()}`);
-
-  const isLoading = !checked || (source === 'bangumi' ? calendarQuery.isLoading : doubanQuery.isLoading);
-  const bangumiError = source === 'bangumi' && calendarQuery.isError;
-  const doubanError = source === 'douban' && doubanQuery.isError && doubanItems.length === 0;
-  const canLoadMore = source === 'douban' && doubanQuery.hasNextPage;
+  const resetFilters = () => {
+    setSub('all');
+    setSort('latest');
+  };
 
   return (
     <div className="min-h-screen flex flex-col">
       <Header />
 
-      <main className="flex-1 max-w-[1240px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-10 space-y-6">
-        <section aria-label="动漫专场" className="space-y-4">
+      <main className="flex-1 max-w-[1240px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-10 space-y-5">
+        <section aria-label="动漫中心" className="space-y-4">
           <div>
             <h1 className="font-display text-3xl sm:text-[34px] font-bold tracking-tight text-content">
               动漫中心
             </h1>
-            <p className="text-sm text-muted mt-1">精彩动漫，尽在这里</p>
+            <p className="text-sm text-muted mt-1">
+              跨源聚合动漫目录 · 国创与番剧实时收录
+              {total > 0 ? ` · 共 ${total} 部` : ''}
+            </p>
           </div>
 
-          {/* 数据源分段切换：把两者的定位差异直接写清楚 */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-1 rounded-2xl bg-chip/80">
-            <SourceOption
-              active={source === 'bangumi'}
-              title="Bangumi 当季新番放送"
-              subtitle="周一至周日每日连载新番时间表"
-              onClick={() => changeSource('bangumi')}
-            />
-            <SourceOption
-              active={source === 'douban'}
-              title="豆瓣全库动漫"
-              subtitle="全历史日漫 · 国漫 · 剧场版 · 高分口碑"
-              onClick={() => changeSource('douban')}
-            />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SUB_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setSub(option.id)}
+                  aria-pressed={sub === option.id}
+                  className={cn(
+                    'px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap',
+                    sub === option.id
+                      ? 'bg-accent text-on-accent'
+                      : 'bg-surface border border-line text-muted hover:text-content hover:bg-hover'
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1">
+              {SORT_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setSort(option.id)}
+                  aria-pressed={sort === option.id}
+                  className={cn(
+                    'px-2.5 py-1 rounded-full text-xs font-medium transition-colors whitespace-nowrap',
+                    sort === option.id
+                      ? 'text-content underline decoration-2 underline-offset-4'
+                      : 'text-muted hover:text-content'
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </section>
-
-        {/* Bangumi 放送日历：全部 + 周一~周日，带每日计数与北京时间今日高亮 */}
-        {source === 'bangumi' ? (
-          <section aria-label="Bangumi 放送日历" className="flex flex-wrap items-center gap-1.5">
-            <DayPill
-              active={weekday === 'all'}
-              label="全部"
-              count={bangumiAllCount}
-              onClick={() => setWeekday('all')}
-            />
-            {WEEKDAYS.map((w, i) => (
-              <DayPill
-                key={w}
-                active={weekday === w}
-                highlight={w === todayWeekday}
-                label={w === todayWeekday ? `今天 · ${WEEK_LABELS[i]}` : WEEK_LABELS[i]}
-                count={bangumiWeekdayCounts[w]}
-                onClick={() => setWeekday(w)}
-              />
-            ))}
-          </section>
-        ) : (
-          <section aria-label="豆瓣动漫筛选" className="flex flex-wrap items-center gap-1.5">
-            {ANIME_FILTERS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFilter(f.id)}
-                className={cn(
-                  'px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap',
-                  filter === f.id
-                    ? 'bg-accent text-on-accent'
-                    : 'bg-surface border border-line text-muted hover:text-content hover:bg-hover'
-                )}
-              >
-                {f.label}
-              </button>
-            ))}
-          </section>
-        )}
-
-        {/* 排序 */}
-        <section className="flex items-center justify-end gap-1">
-          {ANIME_SORTS.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setSort(s.id)}
-              className={cn(
-                'px-2.5 py-1 rounded-full text-xs font-medium transition-colors whitespace-nowrap',
-                sort === s.id
-                  ? 'text-content underline decoration-2 underline-offset-4'
-                  : 'text-muted hover:text-content'
-              )}
-            >
-              {s.label}
-            </button>
-          ))}
         </section>
 
         {checked && !verified ? (
           <div className="rounded-2xl bg-surface border border-line/80 p-12 text-center">
             <p className="text-sm font-medium text-content">登录后查看动漫中心</p>
-            <p className="text-xs text-muted mt-1">新番放送表与豆瓣动漫库需要登录后访问</p>
+            <p className="text-xs text-muted mt-1">动漫目录来自站内已启用点播源，需要登录后访问</p>
             <button type="button" onClick={openLogin} className="btn-primary btn-sm mt-4">
               登录
             </button>
           </div>
-        ) : isLoading ? (
+        ) : query.isLoading ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-7">
-            {Array.from({ length: 15 }).map((_, i) => (
-              <div key={i} className="space-y-2 animate-pulse">
+            {Array.from({ length: 15 }).map((_, index) => (
+              <div key={index} className="space-y-2 animate-pulse">
                 <div className="aspect-[2/3] rounded-[12px] bg-chip" />
                 <div className="h-4 bg-chip rounded w-3/4" />
               </div>
             ))}
           </div>
-        ) : bangumiError || doubanError ? (
+        ) : query.isError ? (
           <div className="rounded-2xl bg-surface border border-line/80 p-12 text-center">
-            <p className="text-sm font-medium text-content">
-              {source === 'bangumi' ? 'Bangumi 放送表加载失败' : '豆瓣动漫加载失败'}
-            </p>
+            <p className="text-sm font-medium text-content">动漫目录加载失败</p>
             <p className="text-xs text-muted mt-1">
-              {source === 'bangumi'
-                ? calendarQuery.error instanceof Error
-                  ? calendarQuery.error.message
-                  : '服务暂不可用'
-                : doubanQuery.error instanceof Error
-                  ? doubanQuery.error.message
-                  : '请稍后重试'}
+              {query.error instanceof Error ? query.error.message : '服务暂不可用，请稍后重试'}
             </p>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  source === 'bangumi' ? void calendarQuery.refetch() : void doubanQuery.refetch()
-                }
-                className="btn-primary btn-sm"
-              >
-                <Icon name="refresh" className="w-4 h-4" />
-                重新加载
-              </button>
-              <button
-                type="button"
-                onClick={() => changeSource(source === 'bangumi' ? 'douban' : 'bangumi')}
-                className="btn-ghost btn-sm"
-              >
-                {source === 'bangumi' ? '一键切换豆瓣动漫' : '切换 Bangumi 放送'}
-              </button>
-            </div>
+            <button type="button" onClick={() => void query.refetch()} className="btn-primary btn-sm mt-4">
+              <Icon name="refresh" className="w-4 h-4" />
+              重新加载
+            </button>
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-2xl bg-surface border border-line/80 p-12 text-center">
-            <p className="text-sm font-medium text-content">当前筛选条件下暂无动漫</p>
-            <p className="text-xs text-muted mt-1">试试切换星期、筛选条件或数据源</p>
-          </div>
+          <section className="rounded-2xl bg-surface border border-line/80 p-12 text-center">
+            {hasNoSources ? (
+              <>
+                <p className="text-sm font-medium text-content">还没有可用的点播源</p>
+                <p className="text-xs text-muted mt-1 leading-relaxed">
+                  动漫目录由站内已启用的采集源提供。请管理员在后台「播放源」中添加动漫源或综合源后再来。
+                </p>
+                <a href="/admin?tab=sources" className="btn-primary btn-sm mt-4 inline-flex">
+                  <Icon name="server" className="w-4 h-4" />
+                  前往后台配置播放源
+                </a>
+              </>
+            ) : hasNoAnimeSource ? (
+              <>
+                <p className="text-sm font-medium text-content">当前没有可用的动漫源</p>
+                <p className="text-xs text-muted mt-1 leading-relaxed">
+                  已启用的综合源里没有探测到动漫分类。建议在后台把采集源分类设为「动漫源」，或启用带动漫分类的综合源。
+                </p>
+                <a href="/admin?tab=sources" className="btn-primary btn-sm mt-4 inline-flex">
+                  <Icon name="server" className="w-4 h-4" />
+                  前往后台配置动漫源
+                </a>
+              </>
+            ) : sub !== 'all' ? (
+              <>
+                <p className="text-sm font-medium text-content">当前分类下暂无可播动漫</p>
+                <p className="text-xs text-muted mt-1">换个分类看看，或回到「全部」浏览整个动漫目录。</p>
+                <button type="button" onClick={resetFilters} className="btn-ghost btn-sm mt-4">
+                  查看全部动漫
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-medium text-content">动漫目录暂无内容</p>
+                <p className="text-xs text-muted mt-1">已启用的源暂时没有返回动漫条目，稍后刷新重试即可。</p>
+                <button type="button" onClick={() => void query.refetch()} className="btn-ghost btn-sm mt-4">
+                  <Icon name="refresh" className="w-4 h-4" />
+                  重新加载
+                </button>
+              </>
+            )}
+          </section>
         ) : (
           <>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-7">
+            <div
+              data-anime-grid
+              className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-7"
+            >
               {items.map((item) => (
-                <div key={item.id} className="group">
+                <div key={item.key} className="group">
                   <button
                     type="button"
-                    onClick={() => openAnime(item.title)}
-                    className="block w-full text-left"
+                    onClick={() => openItem(item)}
+                    aria-label={`查看 ${item.title} 的选集`}
+                    className="block w-full text-left rounded-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                   >
                     <AnimePoster
                       url={item.cover}
@@ -346,14 +264,14 @@ function AnimeContent() {
                   <div className="mt-2 flex items-baseline justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => openAnime(item.title)}
+                      onClick={() => openItem(item)}
                       className="text-sm font-medium text-content truncate hover:underline text-left"
                     >
                       {item.title}
                     </button>
-                    {item.rating && (
-                      <span className="text-sm font-medium text-rating tabular-nums shrink-0">
-                        {item.rating}
+                    {item.remarks && (
+                      <span className="text-xs text-faint tabular-nums shrink-0 max-w-[45%] truncate">
+                        {item.remarks}
                       </span>
                     )}
                   </div>
@@ -361,94 +279,31 @@ function AnimeContent() {
               ))}
             </div>
 
-            {canLoadMore && (
-              <div className="text-center pt-6">
+            <div className="text-center pt-6">
+              {query.hasNextPage ? (
                 <button
                   type="button"
-                  disabled={doubanQuery.isFetchingNextPage}
-                  onClick={() => void doubanQuery.fetchNextPage()}
+                  disabled={query.isFetchingNextPage}
+                  onClick={() => void query.fetchNextPage({ cancelRefetch: false })}
                   className="btn-ghost btn-sm"
                 >
                   <Icon name="chevronDown" className="w-4 h-4" />
-                  {doubanQuery.isFetchingNextPage ? '加载中...' : '加载更多动漫'}
+                  {query.isFetchingNextPage ? '加载中...' : '加载更多'}
                 </button>
-              </div>
-            )}
+              ) : (
+                <p className="text-xs text-faint" role="status">
+                  已显示全部 {items.length} 部动漫
+                </p>
+              )}
+            </div>
           </>
         )}
       </main>
 
       <SiteFooter />
+
+      <DetailModal item={detailItem} onClose={() => setDetailItem(null)} />
     </div>
-  );
-}
-
-function SourceOption({
-  active,
-  title,
-  subtitle,
-  onClick,
-}: {
-  active: boolean;
-  title: string;
-  subtitle: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'text-left px-4 py-2.5 rounded-xl transition-colors',
-        active ? 'bg-accent text-on-accent' : 'text-muted hover:text-content hover:bg-hover'
-      )}
-    >
-      <span className="block text-sm font-semibold">{title}</span>
-      <span className={cn('block text-[11px] mt-0.5', active ? 'text-on-accent/70' : 'text-faint')}>
-        {subtitle}
-      </span>
-    </button>
-  );
-}
-
-function DayPill({
-  active,
-  highlight,
-  label,
-  count,
-  onClick,
-}: {
-  active: boolean;
-  highlight?: boolean;
-  label: string;
-  count?: number;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'flex flex-col items-center px-3 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap leading-tight',
-        active
-          ? 'bg-accent text-on-accent'
-          : highlight
-            ? 'bg-rating/10 text-rating border border-rating/30'
-            : 'bg-surface border border-line text-muted hover:text-content hover:bg-hover'
-      )}
-    >
-      <span>{label}</span>
-      {typeof count === 'number' && count > 0 && (
-        <span
-          className={cn(
-            'text-[10px] tabular-nums',
-            active ? 'text-on-accent/70' : 'text-faint'
-          )}
-        >
-          {count}
-        </span>
-      )}
-    </button>
   );
 }
 

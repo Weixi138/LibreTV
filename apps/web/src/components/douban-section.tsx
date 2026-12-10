@@ -5,7 +5,6 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/client-api';
 import { useAppStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
-import type { DoubanItem } from '@/lib/types';
 import {
   MOVIE_TAGS,
   TV_TAGS,
@@ -19,13 +18,21 @@ import { SkeletonShimmer, SlidingTabs } from './motion';
 
 type RecommendSource = 'douban' | 'bangumi' | 'hot-list';
 
-const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+/** 前端可选推荐源：Bangumi 已下线，仅保留影视榜单与豆瓣 */
+type VisibleRecommendSource = Exclude<RecommendSource, 'bangumi'>;
 
-const SOURCE_TABS: { id: RecommendSource; label: string }[] = [
+const SOURCE_TABS: { id: VisibleRecommendSource; label: string }[] = [
   { id: 'hot-list', label: '影视榜单' },
   { id: 'douban', label: '豆瓣' },
-  { id: 'bangumi', label: 'Bangumi' },
 ];
+
+/**
+ * 旧版本地 store 可能残留 recommendSource === 'bangumi'（Bangumi 数据源已下线）。
+ * 这里统一回落影视榜单，避免首页推荐区命中已移除的分支而整块报错。
+ */
+function resolveVisibleSource(source: RecommendSource): VisibleRecommendSource {
+  return source === 'bangumi' ? 'hot-list' : source;
+}
 
 interface RecommendSectionProps {
   onPick: (title: string) => void;
@@ -47,16 +54,14 @@ export function RecommendSection({
     return <>{middleSlot}</>;
   }
 
-  if (recommendSource === 'bangumi') {
-    return <BangumiView onPick={onPick} activeSourceCount={activeSourceCount} middleSlot={middleSlot} />;
-  }
-  if (recommendSource === 'hot-list') {
+  const source = resolveVisibleSource(recommendSource);
+  if (source === 'hot-list') {
     return <HotListView onPick={onPick} activeSourceCount={activeSourceCount} middleSlot={middleSlot} />;
   }
   return <DoubanView onPick={onPick} activeSourceCount={activeSourceCount} middleSlot={middleSlot} />;
 }
 
-/** 顶部数据源切换 Tab（影视榜单 / 豆瓣 / Bangumi） */
+/** 顶部数据源切换 Tab（影视榜单 / 豆瓣） */
 function SourceTabs() {
   const recommendSource = useAppStore((s) => s.recommendSource);
   const updateSettings = useAppStore((s) => s.updateSettings);
@@ -64,7 +69,7 @@ function SourceTabs() {
   return (
     <SlidingTabs
       items={SOURCE_TABS}
-      activeId={recommendSource}
+      activeId={resolveVisibleSource(recommendSource)}
       onChange={(id) => updateSettings({ recommendSource: id })}
       layoutId="home-source-tabs"
       ariaLabel="推荐数据源"
@@ -245,76 +250,6 @@ function DoubanView({
             ) : (
               <p role="status">已显示全部 {items.length} 部推荐</p>
             )}
-          </div>
-        )}
-      </section>
-    </>
-  );
-}
-
-/** Bangumi 每日放送：星期筛选，一次拉全量无分页 */
-function BangumiView({
-  onPick,
-  activeSourceCount,
-  middleSlot,
-}: {
-  onPick: (title: string) => void;
-  activeSourceCount: number;
-  middleSlot?: ReactNode;
-}) {
-  const [weekday, setWeekday] = useState<number | 'all'>('all');
-
-  const query = useQuery({
-    queryKey: ['bangumi-calendar'],
-    queryFn: ({ signal }) => api.bangumiCalendar(signal),
-  });
-
-  let items: DoubanItem[] = [];
-  if (query.data) {
-    items =
-      weekday === 'all'
-        ? query.data.days.flatMap((d) => d.items)
-        : (query.data.days.find((d) => d.weekday === weekday)?.items ?? []);
-  }
-
-  return (
-    <>
-      <HeroShowcase
-        items={items}
-        sourceLabel="Bangumi"
-        ratingLabel="评分"
-        activeSourceCount={activeSourceCount}
-        loading={query.isLoading}
-        onPlay={onPick}
-        onSwitchSource={onPick}
-      />
-
-      {middleSlot}
-
-      <section aria-label="新番放送推荐">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
-          <SourceTabs />
-          <div className="flex flex-wrap items-center gap-1.5">
-            <FilterPill active={weekday === 'all'} onClick={() => setWeekday('all')}>
-              全部
-            </FilterPill>
-            {WEEKDAYS.map((name, i) => (
-              <FilterPill key={name} active={weekday === i + 1} onClick={() => setWeekday(i + 1)}>
-                {name}
-              </FilterPill>
-            ))}
-          </div>
-        </div>
-
-        {query.isError ? (
-          <p className="text-center text-sm text-faint py-8">推荐内容加载失败，可稍后重试或在设置中关闭</p>
-        ) : query.isLoading ? (
-          <GridSkeleton />
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-5 gap-y-7">
-            {items.map((item) => (
-              <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
-            ))}
           </div>
         )}
       </section>

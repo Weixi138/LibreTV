@@ -55,6 +55,7 @@ export const routeEntries: RouteEntry[] = [
   { path: '/api/search', load: () => import('./search/route') },
   { path: '/api/status', load: () => import('./status/route') },
   { path: '/api/weekly', load: () => import('./weekly/route') },
+  { path: '/api/anime', load: () => import('./anime/route') },
   { path: '/api/party', load: () => import('./party/route') },
   { path: '/api/proxy', load: () => import('./proxy/route') },
   { path: '/api/share', load: () => import('./share/route') },

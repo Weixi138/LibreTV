@@ -392,5 +392,10 @@ export type {
   SourceClassificationSuggestion,
   SourceMonitorConfig,
   SourceMonitorRecord,
+  AnimeSub,
+  AnimeSort,
+  AnimeItem,
+  AnimeSourceStats,
+  AnimeResponse,
 } from '@libretv/shared';
 export { normalizeMediaCategory, normalizeVodSourceCategory, VOD_SOURCE_CATEGORIES, VOD_SOURCE_CATEGORY_LABELS } from '@libretv/shared';
