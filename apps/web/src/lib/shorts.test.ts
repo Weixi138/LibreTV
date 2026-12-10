@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildEpisodeSegments,
   filterShortDramaCatalog,
   filterShortsByGenre,
   formatEpisodeNumber,
@@ -92,5 +93,41 @@ describe('集数解析与滑集', () => {
     expect(formatEpisodeNumber(0)).toBe('01');
     expect(formatEpisodeNumber(9)).toBe('10');
     expect(formatEpisodeNumber(123)).toBe('124');
+  });
+});
+
+describe('选集分段', () => {
+  it('按 1-50 / 51-100 / 101+ 切段', () => {
+    const segments = buildEpisodeSegments(130);
+    expect(segments.map((segment) => segment.label)).toEqual(['1-50', '51-100', '101+']);
+    expect(segments.map((segment) => [segment.start, segment.end])).toEqual([
+      [0, 50],
+      [50, 100],
+      [100, 130],
+    ]);
+  });
+
+  it('不足一段时只有一段，且不丢尾集', () => {
+    expect(buildEpisodeSegments(30)).toEqual([{ key: '0-30', label: '1-30', start: 0, end: 30 }]);
+    expect(buildEpisodeSegments(50)).toEqual([{ key: '0-50', label: '1-50', start: 0, end: 50 }]);
+    expect(buildEpisodeSegments(100).map((segment) => segment.label)).toEqual(['1-50', '51-100']);
+  });
+
+  it('超过 80 集的短剧不会被硬截断：所有集下标都落在某一段内', () => {
+    const count = 150;
+    const segments = buildEpisodeSegments(count);
+    const covered = new Set<number>();
+    for (const segment of segments) {
+      for (let index = segment.start; index < segment.end; index += 1) covered.add(index);
+    }
+    expect(covered.size).toBe(count);
+    expect(covered.has(80)).toBe(true);
+    expect(covered.has(149)).toBe(true);
+  });
+
+  it('非法集数返回空分段', () => {
+    expect(buildEpisodeSegments(0)).toEqual([]);
+    expect(buildEpisodeSegments(-3)).toEqual([]);
+    expect(buildEpisodeSegments(Number.NaN)).toEqual([]);
   });
 });

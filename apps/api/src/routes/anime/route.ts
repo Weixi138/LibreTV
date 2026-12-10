@@ -6,6 +6,7 @@ import type {
   AnimeSort,
   AnimeSub,
   SearchResultItem,
+  VodSourceCategory,
 } from '@libretv/shared';
 import { guardRequest } from '@/lib/api-guard';
 import {
@@ -13,6 +14,7 @@ import {
   ANIME_SORTS,
   ANIME_SUBS,
   cmsItemToAnime,
+  isAdultAnimeEntry,
   isAnimeCatalogEntry,
   matchAnimeSub,
   mergeAnimeItems,
@@ -31,6 +33,8 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const CACHE_STALE_TTL_MS = 30 * 60 * 1000;
 /** 单源最多拉取的列表页数（苹果 CMS 一页通常 20 条，2 页足够铺满首屏） */
 const MAX_CMS_PAGES = 2;
+/** 综合源回退探测：一次最多抽样几个动漫子类目（再多也只是重复打同一批首屏） */
+const MAX_PROBE_CLASSES = 3;
 /** 单源近一页的判定阈值：不足该条数说明已到目录末尾 */
 const CMS_PAGE_FULL_THRESHOLD = 20;
 /** 并发上限：40+ 源同时请求会打满连接池并拖慢 DNS */
@@ -40,6 +44,14 @@ const CMS_SOFT_DEADLINE_MS = 5_500;
 const CMS_REQUEST_TIMEOUT_MS = 5_000;
 const MAX_PAGE_SIZE = 60;
 const DEFAULT_PAGE_SIZE = 30;
+
+/**
+ * 综合源回退探测时，class[].type_name 必须命中的动漫分类关键词。
+ * 与 isAnimeCatalogEntry 的口径保持一致，避免分类目录与条目过滤两套标准。
+ */
+const ANIME_CLASS_RE = /动漫|动画|番剧|国漫|日漫|剧场版/;
+/** 分类名里的成人 / 里番 / 擦边关键词：命中即整类跳过，绝不进动漫目录 */
+const ADULT_CLASS_RE = /里番|无码|有码|成人|十八禁|18禁|H漫|触手|情色|伦理|福利|擦边|自拍/;
 
 /** 空目录不写缓存：避免上游短时故障把「暂无动漫」锁死 5 分钟 */
 class EmptyAnimeError extends Error {}
@@ -59,6 +71,12 @@ interface AnimeSourcePick {
   sources: AdminVodSource[];
   /** dedicated=有专用动漫源；probe=回退探测综合源的动漫分类 */
   mode: 'dedicated' | 'probe';
+}
+
+/** 苹果 CMS 分类目录条目（只有 ?ac=list 会返回 class 数组） */
+interface CmsClassEntry {
+  type_id: string | number;
+  type_name?: string;
 }
 
 /**
@@ -88,16 +106,60 @@ function pickAnimeSources(): AnimeSourcePick {
   };
 }
 
-/** 拉取单源列表页；ac=list 是苹果 CMS 的标准列表口，个别源只认 ac=videolist */
+/** 解析 ?ac=list 的分类目录；返回非数组时视为该源不提供目录 */
+function parseCmsClasses(data: unknown): CmsClassEntry[] {
+  if (!data || typeof data !== 'object') return [];
+  const raw = (data as { class?: unknown }).class;
+  if (!Array.isArray(raw)) return [];
+  const out: CmsClassEntry[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const id = (entry as { type_id?: unknown }).type_id;
+    if (typeof id !== 'string' && typeof id !== 'number') continue;
+    const name = (entry as { type_name?: unknown }).type_name;
+    out.push({ type_id: id, type_name: typeof name === 'string' ? name : undefined });
+  }
+  return out;
+}
+
+/**
+ * 从分类目录里挑出动漫子类目：
+ * 命中 /动漫|动画|番剧|国漫|日漫|剧场版/ 且不含成人 / 里番 / 擦边关键词，
+ * 按 type_id 去重后最多取前 MAX_PROBE_CLASSES 个。
+ */
+export function pickAnimeClasses(classes: CmsClassEntry[]): CmsClassEntry[] {
+  const seen = new Set<string>();
+  const out: CmsClassEntry[] = [];
+  for (const entry of classes) {
+    const name = entry.type_name?.trim() ?? '';
+    if (!name || !ANIME_CLASS_RE.test(name) || ADULT_CLASS_RE.test(name)) continue;
+    const key = String(entry.type_id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(entry);
+    if (out.length >= MAX_PROBE_CLASSES) break;
+  }
+  return out;
+}
+
+/**
+ * 拉取单源列表页。
+ *
+ * 苹果 CMS 的 ?ac=list 多数源站只返回「基础列表」，缺 vod_pic（封面）与 vod_area（地区），
+ * 而 ?ac=videolist 才是完整字段口——所以默认走 videolist，只有少数只实现 ac=list 的源
+ * 才需要在首屏为空时兜底。t 为分类目录里的 type_id，用于按动漫子类目直取。
+ */
 async function requestCmsList(
   base: string,
   source: AdminVodSource,
   ac: 'list' | 'videolist',
   page: number,
-  signal: AbortSignal
+  signal: AbortSignal,
+  typeId?: string | number
 ): Promise<SearchResultItem[]> {
   const sep = base.includes('?') ? '&' : '?';
-  const api = `${base}${sep}ac=${ac}&pg=${page}`;
+  const typeQuery = typeId === undefined ? '' : `&t=${encodeURIComponent(String(typeId))}`;
+  const api = `${base}${sep}ac=${ac}${typeQuery}&pg=${page}`;
   try {
     const res = await fetchUpstream(api, {
       timeoutMs: CMS_REQUEST_TIMEOUT_MS,
@@ -112,7 +174,117 @@ async function requestCmsList(
   }
 }
 
-/** 拉取单源动漫目录：翻页 + 动漫分类过滤 + 成人内容双重剔除 */
+/** 拉取单源的分类目录（?ac=list）；失败或源站不提供时返回空数组 */
+async function requestCmsClasses(
+  base: string,
+  source: AdminVodSource,
+  signal: AbortSignal
+): Promise<CmsClassEntry[]> {
+  const sep = base.includes('?') ? '&' : '?';
+  try {
+    const res = await fetchUpstream(`${base}${sep}ac=list`, {
+      timeoutMs: CMS_REQUEST_TIMEOUT_MS,
+      headers: cmsRequestHeaders(),
+      signal,
+    });
+    if (!res.ok) return [];
+    return parseCmsClasses(await res.json());
+  } catch {
+    return [];
+  }
+}
+
+/** 按 sourceKey + vodId 去重：同一源不同子类目里常出现同一条目 */
+function dedupeByVodId(raw: SearchResultItem[]): SearchResultItem[] {
+  const seen = new Set<string>();
+  const out: SearchResultItem[] = [];
+  for (const item of raw) {
+    const id = item.vodId || `${item.name ?? ''}`;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * 条目入库：
+ * - catalog 口径（专用源分页 / 综合源回退分页）按 isAnimeCatalogEntry 过滤分类；
+ * - class 口径（综合源已按动漫子类目直取）只做成人二次剔除，不再要求 type_name 命中关键词
+ *   （部分源在子类目下返回的 type_name 与分类目录名并不完全一致）。
+ */
+function collectAnimeItems(
+  out: AnimeItem[],
+  raw: SearchResultItem[],
+  sourceCategory: VodSourceCategory | undefined,
+  mode: 'class' | 'catalog'
+): void {
+  for (const item of raw) {
+    if (item.isAdult === true) continue;
+    if (mode === 'class') {
+      if (isAdultAnimeEntry(item)) continue;
+    } else if (!isAnimeCatalogEntry(sourceCategory, item)) {
+      continue;
+    }
+    const anime = cmsItemToAnime(item);
+    if (anime) out.push(anime);
+  }
+}
+
+/** 专用动漫源：默认 ?ac=videolist 翻页（带封面与地区），首屏为空时兜底试一次 ac=list */
+async function fetchAnimeByVideolist(
+  base: string,
+  source: AdminVodSource,
+  signal: AbortSignal,
+  sourceCategory: VodSourceCategory | undefined
+): Promise<AnimeItem[]> {
+  const out: AnimeItem[] = [];
+  for (let page = 1; page <= MAX_CMS_PAGES; page++) {
+    if (signal.aborted) break;
+    let raw = await requestCmsList(base, source, 'videolist', page, signal);
+    // 少数源不实现 ac=videolist，首屏为空时换 ac=list 再试一次
+    if (raw.length === 0 && page === 1) {
+      raw = await requestCmsList(base, source, 'list', page, signal);
+    }
+    if (raw.length === 0) break;
+
+    collectAnimeItems(out, raw, sourceCategory, 'catalog');
+
+    // 不足一页说明已到目录末尾
+    if (raw.length < CMS_PAGE_FULL_THRESHOLD) break;
+  }
+  return out;
+}
+
+/**
+ * 综合源回退探测：
+ * 1. 先请求一次 ?ac=list 读 class 分类目录，挑出动漫子类目；
+ * 2. 命中时逐个请求 ?ac=videolist&t=type_id&pg=1，合并去重（封面与地区才齐全）；
+ * 3. 目录缺失 / 未命中动漫分类 / 分类页仍为空时，回退 ?ac=videolist&pg=1..2 本地按分类过滤。
+ */
+async function fetchAnimeByProbe(
+  base: string,
+  source: AdminVodSource,
+  signal: AbortSignal
+): Promise<AnimeItem[]> {
+  const classes = await requestCmsClasses(base, source, signal);
+  const targets = pickAnimeClasses(classes);
+  if (targets.length > 0) {
+    const pages = await Promise.all(
+      targets.map((entry) =>
+        requestCmsList(base, source, 'videolist', 1, signal, entry.type_id)
+      )
+    );
+    // 同一部番常同时挂在「日本动漫 / 番剧 / 剧场版」等多个子类目下：跨子类目统一去重
+    const out: AnimeItem[] = [];
+    collectAnimeItems(out, dedupeByVodId(pages.flat()), source.category, 'class');
+    if (out.length > 0) return out;
+  }
+
+  return fetchAnimeByVideolist(base, source, signal, source.category);
+}
+
+/** 拉取单源动漫目录：SSRF 校验 → 按模式分发（专用源 videolist / 综合源分类探测） */
 async function fetchAnimeSource(
   source: AdminVodSource,
   mode: AnimeSourcePick['mode'],
@@ -122,30 +294,10 @@ async function fetchAnimeSource(
   const verdict = await checkUpstreamAllowed(base);
   if (!verdict.ok) return [];
 
-  const out: AnimeItem[] = [];
-  let ac: 'list' | 'videolist' = 'list';
-  for (let page = 1; page <= MAX_CMS_PAGES; page++) {
-    if (signal.aborted) break;
-    let raw = await requestCmsList(base, source, ac, page, signal);
-    // 部分源不实现 ac=list，首屏为空时换 ac=videolist 再试一次
-    if (raw.length === 0 && page === 1 && ac === 'list') {
-      ac = 'videolist';
-      raw = await requestCmsList(base, source, ac, page, signal);
-    }
-    if (raw.length === 0) break;
-
-    for (const item of raw) {
-      if (item.isAdult === true) continue;
-      const category = mode === 'dedicated' ? 'anime' : source.category;
-      if (!isAnimeCatalogEntry(category, item)) continue;
-      const anime = cmsItemToAnime(item);
-      if (anime) out.push(anime);
-    }
-
-    // 不足一页说明已到目录末尾
-    if (raw.length < CMS_PAGE_FULL_THRESHOLD) break;
+  if (mode === 'dedicated') {
+    return fetchAnimeByVideolist(base, source, signal, 'anime');
   }
-  return out;
+  return fetchAnimeByProbe(base, source, signal);
 }
 
 /** 并发限流 + 软死线：先到的源先入结果，慢源不阻塞整页 */

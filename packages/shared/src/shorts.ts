@@ -104,3 +104,34 @@ export function stepEpisodeIndex(current: number, count: number, delta: 1 | -1):
 export function formatEpisodeNumber(index: number): string {
   return String(Math.max(0, index) + 1).padStart(2, '0');
 }
+
+/** 选集分段长度：短剧每 50 集切一段，即 1-50 / 51-100 / 101+ */
+export const EPISODE_SEGMENT_SIZE = 50;
+
+export interface EpisodeSegment {
+  key: string;
+  label: string;
+  /** 起始集下标（含，从 0 开始） */
+  start: number;
+  /** 结束集下标（不含） */
+  end: number;
+}
+
+/**
+ * 选集分段。
+ * 短剧动辄 80~150 集，一次铺开会把选集抽屉撑爆，也会让 100 集之后的集数
+ * 因为 slice(0, 80) 之类的硬截断彻底不可选；这里按 50 集一段切成
+ * `1-50 / 51-100 / 101+`，每段内部集数完整无截断。
+ */
+export function buildEpisodeSegments(count: number): EpisodeSegment[] {
+  const total = Math.max(0, Math.floor(count));
+  const segments: EpisodeSegment[] = [];
+  for (let start = 0; start < total; start += EPISODE_SEGMENT_SIZE) {
+    const end = Math.min(total, start + EPISODE_SEGMENT_SIZE);
+    const first = start + 1;
+    // 前两段写成 1-50 / 51-100，之后统一用「起止开放」标签（101+）
+    const label = start >= EPISODE_SEGMENT_SIZE * 2 ? `${first}+` : `${first}-${end}`;
+    segments.push({ key: `${start}-${end}`, label, start, end });
+  }
+  return segments;
+}

@@ -71,6 +71,18 @@ export function weekdayOf(date: Date): number {
   return d === 0 ? 7 : d;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 北京时间「今天 00:00」的时间戳（epoch ms）。
+ * 采集站翻页早停 / 跳页采样需要精确判断「本页是否还落在今天」，
+ * 用星期几相等判断会把 7 天前同星期的老片误算成今天，所以这里按日界线取整。
+ */
+export function beijingDayStart(at: Date | number = Date.now()): number {
+  const t = typeof at === 'number' ? at : at.getTime();
+  return Math.floor((t + BEIJING_OFFSET_MS) / DAY_MS) * DAY_MS - BEIJING_OFFSET_MS;
+}
+
 /**
  * 解析采集站 vod_time（支持 "2026-12-05 10:00:00" 与 Unix 时间戳）。
  * 无时区的日期时间一律按北京时间（UTC+8）解释，避免 UTC 服务器把

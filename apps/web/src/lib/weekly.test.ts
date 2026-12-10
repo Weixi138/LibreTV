@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  beijingDayStart,
   classifyWeeklyChannel,
   cmsItemToWeekly,
   countWeeklyByDay,
@@ -43,6 +44,18 @@ describe('weekly helpers', () => {
 
     // 周日晚 23:59 北京时间仍是周日
     expect(weekdayOf(parseUpdatedAt('2026-12-06 23:59:59')!)).toBe(7);
+  });
+
+  it('beijingDayStart 按北京时间日界线取整（翻页早停 / 跳页采样用）', () => {
+    // 北京时间 2026-12-10 10:00 → 今天 00:00 = UTC 2026-12-09T16:00Z
+    expect(beijingDayStart(Date.UTC(2026, 11, 10, 2, 0, 0))).toBe(Date.UTC(2026, 11, 9, 16, 0, 0));
+    // 北京时间 2026-12-09 23:59 仍属于 12-09 这一天
+    expect(beijingDayStart(Date.UTC(2026, 11, 9, 15, 59, 0))).toBe(Date.UTC(2026, 11, 8, 16, 0, 0));
+    // 北京时间 2026-12-10 00:01 起进入新的一天
+    expect(beijingDayStart(Date.UTC(2026, 11, 9, 16, 1, 0))).toBe(Date.UTC(2026, 11, 9, 16, 0, 0));
+    expect(beijingDayStart(new Date(Date.UTC(2026, 11, 10, 2, 0, 0)))).toBe(
+      Date.UTC(2026, 11, 9, 16, 0, 0)
+    );
   });
 
   it('merges same-title items across sources and keeps direct play info', () => {

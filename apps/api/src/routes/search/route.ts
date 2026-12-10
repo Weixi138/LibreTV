@@ -3,9 +3,15 @@ import { guardRequest } from '@/lib/api-guard';
 import { cmsRequestHeaders, filterAdultResults, filterRelevantResults, normalizeTitle, parseSearchList } from '@/lib/cms-parser';
 import { fetchUpstream, getCache, setCache } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
-import { getEffectivePrivateSources } from '@/lib/server-store';
+import { getEffectivePrivateSources, getEffectiveVodSources } from '@/lib/server-store';
 import { searchPrivateSource } from '@/lib/alist-source';
-import type { SearchResponse, SearchStreamEvent, SourceConfig, SourceSearchOutcome } from '@/lib/types';
+import type {
+  SearchResponse,
+  SearchResultItem,
+  SearchStreamEvent,
+  SourceConfig,
+  SourceSearchOutcome,
+} from '@/lib/types';
 import { resolveServerSources } from '@/lib/source-resolver';
 import type { VodSourceCategory } from '@libretv/shared';
 
@@ -26,6 +32,68 @@ interface SearchBody {
 
 /** 搜索结果短缓存：同一关键词 + 同一组源在 TTL 内直接返回（播放页返回搜索页等场景） */
 const SEARCH_CACHE_TTL = 60 * 1000;
+
+/** 短剧分类名关键词：源站「短剧 / 微短剧 / 竖屏剧」子类目都算 */
+const SHORT_CLASS_RE = /短剧|微短剧|竖屏/;
+/** 短剧分类里的成人 / 擦边子类目：整类跳过，绝不并入短剧专场 */
+const SHORT_CLASS_EXCLUDE_RE = /擦边|伦理|福利|里番|无码|有码|成人|情色|自拍/;
+/** 一次最多合并几个短剧子类目：再多只是重复打同一批首屏 */
+const SHORT_MAX_CLASSES = 3;
+
+/** 苹果 CMS 分类目录条目（只有 ?ac=list 会返回 class 数组） */
+interface CmsClassEntry {
+  type_id: string | number;
+  type_name?: string;
+}
+
+/** 解析 ?ac=list 的分类目录；返回非数组时视为该源不提供目录 */
+function parseCmsClasses(data: unknown): CmsClassEntry[] {
+  if (!data || typeof data !== 'object') return [];
+  const raw = (data as { class?: unknown }).class;
+  if (!Array.isArray(raw)) return [];
+  const out: CmsClassEntry[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const id = (entry as { type_id?: unknown }).type_id;
+    if (typeof id !== 'string' && typeof id !== 'number') continue;
+    const name = (entry as { type_name?: unknown }).type_name;
+    out.push({ type_id: id, type_name: typeof name === 'string' ? name : undefined });
+  }
+  return out;
+}
+
+/**
+ * 挑出全部可用的短剧子类目：
+ * type_name 命中 /短剧|微短剧|竖屏/ 且不含擦边 / 成人关键词，按 type_id 去重后最多取 3 个。
+ * 之前只抓 shortClasses[0] 第 1 页，源站把短剧拆成「都市短剧 / 古装短剧」时只能看到其中一类。
+ */
+export function pickShortClasses(classes: CmsClassEntry[]): CmsClassEntry[] {
+  const seen = new Set<string>();
+  const out: CmsClassEntry[] = [];
+  for (const entry of classes) {
+    const name = entry.type_name?.trim() ?? '';
+    if (!name || !SHORT_CLASS_RE.test(name) || SHORT_CLASS_EXCLUDE_RE.test(name)) continue;
+    const key = String(entry.type_id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(entry);
+    if (out.length >= SHORT_MAX_CLASSES) break;
+  }
+  return out;
+}
+
+/**
+ * 后台标记为 category === 'short' 的专用短剧源 key 集合。
+ * 短剧专场有专用源时只打这些源（整站都是短剧，最准也最快）；
+ * 没有专用源时才回落到普通源探测分类目录。
+ */
+function getShortSourceKeys(): Set<string> {
+  return new Set(
+    getEffectiveVodSources()
+      .filter((source) => source.category === 'short' && source.isAdult !== true)
+      .map((source) => source.key)
+  );
+}
 
 /** 缓存键：mode + wd + 成人过滤 + 排序后的源地址集合（直接用完整字符串，避免哈希碰撞串缓存） */
 function searchCacheKey(
@@ -124,43 +192,59 @@ async function searchSource(
     return res.json();
   };
 
+  /**
+   * 短剧目录：先探测 ?ac=list 分类目录，再合并全部非成人短剧子类目的首屏。
+   * 标题大多不含「短剧」二字，所以不能只做关键词搜索；也不能只抓第一个子类目。
+   */
+  const fetchShortCatalog = async (): Promise<SearchResultItem[]> => {
+    const clsRes = await fetchUpstream(`${base}?ac=list`, {
+      timeoutMs: 5000,
+      headers: cmsRequestHeaders(),
+      signal: controller.signal,
+    });
+    if (!clsRes.ok) return [];
+    const targets = pickShortClasses(parseCmsClasses(await clsRes.json()));
+    if (targets.length === 0) return [];
+
+    const lists = await Promise.all(
+      targets.map(async (entry) => {
+        try {
+          const listRes = await fetchUpstream(
+            `${base}?ac=videolist&t=${encodeURIComponent(String(entry.type_id))}&pg=1`,
+            {
+              timeoutMs: 6000,
+              headers: cmsRequestHeaders(),
+              signal: controller.signal,
+            }
+          );
+          if (!listRes.ok) return [];
+          return parseSearchList(await listRes.json(), source);
+        } catch {
+          return [];
+        }
+      })
+    );
+
+    // 同一部短剧常同时挂在多个子类目下：按 sourceKey_vodId 去重
+    const seen = new Set<string>();
+    const merged: SearchResultItem[] = [];
+    for (const list of lists) {
+      for (const item of list) {
+        const key = `${item.sourceKey}_${item.vodId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+    return merged;
+  };
+
   const run = async (): Promise<SourceSearchOutcome> => {
     if (mode === 'short') {
-      // 短剧模式：先探测源站分类目录中的「短剧」类目，直接拉取最新短剧列表（标题大多不含「短剧」二字）
       try {
-        const clsRes = await fetchUpstream(`${base}?ac=list`, {
-          timeoutMs: 5000,
-          headers: cmsRequestHeaders(),
-          signal: controller.signal,
-        });
-        if (clsRes.ok) {
-          const clsData = (await clsRes.json()) as {
-            class?: Array<{ type_id?: string | number; type_name?: string }>;
-          };
-          const shortClasses = (clsData.class ?? []).filter(
-            (c) =>
-              c.type_id != null &&
-              typeof c.type_name === 'string' &&
-              /短剧|微短剧/.test(c.type_name) &&
-              !/擦边|伦理|福利/.test(c.type_name)
-          );
-          if (shortClasses.length > 0) {
-            const targetClass = shortClasses[0];
-            const listRes = await fetchUpstream(
-              `${base}?ac=videolist&t=${encodeURIComponent(String(targetClass.type_id))}&pg=1`,
-              {
-                timeoutMs: 6000,
-                headers: cmsRequestHeaders(),
-                signal: controller.signal,
-              }
-            );
-            if (listRes.ok) {
-              const parsed = parseSearchList(await listRes.json(), source);
-              if (parsed.length > 0) {
-                return { sourceKey: source.key, ok: true, list: parsed };
-              }
-            }
-          }
+        const shortCatalog = await fetchShortCatalog();
+        if (shortCatalog.length > 0) {
+          return { sourceKey: source.key, ok: true, list: shortCatalog };
         }
       } catch {
         // 分类探测失败则回落常规关键词搜索
@@ -287,9 +371,9 @@ export async function POST(req: Request) {
   if ('error' in resolved) {
     return NextResponse.json({ error: resolved.error }, { status: 400 });
   }
-  const sources = resolved.sources;
+  const selectedSources = resolved.sources;
   const privateSources = getEffectivePrivateSources();
-  if (sources.length === 0 && privateSources.length === 0) {
+  if (selectedSources.length === 0 && privateSources.length === 0) {
     return NextResponse.json({ error: '请至少选择一个点播源' }, { status: 400 });
   }
   const filterAdult = body.filterAdult !== false;
@@ -304,6 +388,15 @@ export async function POST(req: Request) {
     : [];
   const terms = mode === 'ai' ? [wd, ...aliases] : [wd];
   const sourceMode: 'search' | 'short' = mode === 'short' ? 'short' : 'search';
+
+  /**
+   * 短剧专场：后台存在 category === 'short' 的专用短剧源时只拉这些源（整站都是短剧，
+   * 命中率与速度都远高于普通源的关键词搜索）；一个专用源都没选中时才回退探测普通源。
+   */
+  const shortKeys = mode === 'short' ? getShortSourceKeys() : new Set<string>();
+  const dedicatedShortSources = selectedSources.filter((source) => shortKeys.has(source.key));
+  const sources =
+    mode === 'short' && dedicatedShortSources.length > 0 ? dedicatedShortSources : selectedSources;
 
   const withRank = (outcome: SourceSearchOutcome, rank: number): SourceSearchOutcome => ({
     ...outcome,

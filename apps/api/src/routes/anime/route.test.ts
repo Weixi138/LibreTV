@@ -1,8 +1,10 @@
 /**
  * 动漫中心接口单测：
  * - 鉴权失败直接短路，不触达任何上游；
- * - 优先使用 category === 'anime' 的专用源，缺省时回退综合源的动漫分类目录；
- * - 成人 / 里番类内容与成人源必须剔除；
+ * - 专用动漫源默认改走 ?ac=videolist（才有 vod_pic 封面与 vod_area 地区），首屏为空才兜底 ac=list；
+ * - 综合源探测先读 ?ac=list 的 class 分类目录，按 type_id 拉 ?ac=videolist&t=... 合并去重；
+ * - 没有 class 目录 / 未命中动漫分类时回退 videolist 分页并按 isAnimeCatalogEntry 本地过滤；
+ * - 成人分类（里番等）不得进目录，成人源不参与聚合；
  * - 国漫 / 日漫 / 欧美 / 剧场版 / 连载 子分类、最新 / 热门排序与分页；
  * - 同名跨源合并 sourceCount，空目录给出可用于前端空态的 sourceStats。
  * 鉴权、上游拉取、SSRF 与站点源配置全部 mock，不产生网络请求。
@@ -10,17 +12,17 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminVodSource } from '@libretv/shared';
-import { GET } from './route';
+import { GET, pickAnimeClasses } from './route';
 
 const state = vi.hoisted(() => ({
   /** 模拟 fetch-utils 内的内存缓存 */
   cache: new Map<string, unknown>(),
   /** 上游请求 URL 记录 */
   fetchUrls: [] as string[],
-  /** 采集站返回条目 */
+  /** 采集站默认返回条目 */
   cmsItems: [] as Record<string, unknown>[],
-  /** 仅 ac=videolist 才返回数据的源（模拟不实现 ac=list 的采集站） */
-  videolistOnly: false,
+  /** 逐 URL 自定义响应：优先于 cmsItems，用于模拟分类目录 / 分页差异 */
+  respond: null as null | ((url: string) => unknown),
   /** 已启用点播源 */
   sources: [] as Array<{
     key: string;
@@ -48,8 +50,8 @@ vi.mock('@/lib/ssrf', () => ({
 vi.mock('@/lib/fetch-utils', () => ({
   fetchUpstream: vi.fn(async (url: string) => {
     state.fetchUrls.push(url);
-    const list = state.videolistOnly && url.includes('ac=list') ? [] : state.cmsItems;
-    return new Response(JSON.stringify({ list }), { status: 200 });
+    const payload = state.respond ? state.respond(url) : { list: state.cmsItems };
+    return new Response(JSON.stringify(payload), { status: 200 });
   }),
   withSingleflightAndSWR: async (key: string, _ttl: number, loader: () => Promise<unknown>) => {
     if (state.cache.has(key)) return state.cache.get(key);
@@ -98,8 +100,20 @@ function source(overrides: Partial<AdminVodSource> = {}): AdminVodSource {
   } as AdminVodSource;
 }
 
+/** 解析 URL 里的查询参数（测试断言用） */
+function paramOf(url: string, name: string): string | undefined {
+  return new RegExp(`[?&]${name}=([^&]*)`).exec(url)?.[1];
+}
+
 type AnimeBody = {
-  items: Array<{ title: string; sourceCount: number; sourceKey?: string; vodId?: string }>;
+  items: Array<{
+    title: string;
+    cover: string;
+    area?: string;
+    sourceCount: number;
+    sourceKey?: string;
+    vodId?: string;
+  }>;
   total: number;
   page: number;
   pageSize: number;
@@ -111,7 +125,7 @@ beforeEach(() => {
   state.cache.clear();
   state.fetchUrls.length = 0;
   state.cmsItems = [];
-  state.videolistOnly = false;
+  state.respond = null;
   state.sources = [source()];
   state.guardResult = null;
 });
@@ -126,7 +140,22 @@ describe('GET /api/anime', () => {
     expect(state.fetchUrls).toHaveLength(0);
   });
 
-  it('优先使用动漫源，并且只保留动漫条目（剔除里番与短剧）', async () => {
+  it('专用动漫源默认走 ac=videolist，能拿到 vod_pic 封面与 vod_area 地区', async () => {
+    state.cmsItems = [cmsItem()];
+
+    const res = await get();
+    const data = (await res.json()) as AnimeBody;
+
+    expect(data.items).toHaveLength(1);
+    // ac=list 多数源站不返回封面与地区，专用源必须默认走 videolist
+    expect(state.fetchUrls[0]).toContain('ac=videolist');
+    expect(paramOf(state.fetchUrls[0], 'pg')).toBe('1');
+    expect(state.fetchUrls.some((url) => url.includes('ac=list'))).toBe(false);
+    expect(data.items[0].cover).toBe('https://img.example.com/a.jpg');
+    expect(data.items[0].area).toBe('日本');
+  });
+
+  it('只保留动漫条目（剔除里番与短剧）', async () => {
     state.cmsItems = [
       cmsItem({ vod_id: 1, vod_name: '进击的巨人' }),
       cmsItem({ vod_id: 2, vod_name: '某某里番', type_name: '里番动漫' }),
@@ -139,8 +168,17 @@ describe('GET /api/anime', () => {
     expect(data.items.map((item) => item.title)).toEqual(['进击的巨人']);
     expect(data.sourceStats).toMatchObject({ configured: 1, anime: 1, matched: 1 });
     expect(state.fetchUrls).toHaveLength(1);
-    expect(state.fetchUrls[0]).toContain('ac=list');
-    expect(state.fetchUrls[0]).toContain('anime.example.com');
+  });
+
+  it('专用源首屏 videolist 为空时兜底试一次 ac=list', async () => {
+    state.respond = (url) => (url.includes('ac=list') ? { list: [cmsItem()] } : { list: [] });
+
+    const res = await get();
+    const data = (await res.json()) as AnimeBody;
+
+    expect(data.items.map((item) => item.title)).toEqual(['进击的巨人']);
+    expect(state.fetchUrls.some((url) => url.includes('ac=videolist'))).toBe(true);
+    expect(state.fetchUrls.some((url) => url.includes('ac=list'))).toBe(true);
   });
 
   it('成人源不参与聚合', async () => {
@@ -157,19 +195,95 @@ describe('GET /api/anime', () => {
     expect(state.fetchUrls.every((url) => !url.includes('adult.example.com'))).toBe(true);
   });
 
-  it('没有专用动漫源时回退综合源，仅收录 type_name 命中动漫分类的条目', async () => {
+  it('综合源探测：读 class 目录后按 type_id 拉 ac=videolist&t=... 合并去重', async () => {
     state.sources = [source({ key: 'general-cms', category: 'general' })];
-    state.cmsItems = [
-      cmsItem({ vod_id: 1, vod_name: '凡人修仙传', type_name: '国产动漫' }),
-      cmsItem({ vod_id: 2, vod_name: '某动作片', type_name: '动作片', vod_remarks: '剧场版' }),
-      cmsItem({ vod_id: 3, vod_name: '伦理内容', type_name: '伦理片' }),
-    ];
+    state.respond = (url) => {
+      if (url.includes('ac=list')) {
+        return {
+          class: [
+            { type_id: 5, type_name: '日本动漫' },
+            { type_id: 6, type_name: '国产动漫' },
+            { type_id: 7, type_name: '里番动漫' },
+            { type_id: 8, type_name: '动作片' },
+          ],
+          list: [],
+        };
+      }
+      const typeId = paramOf(url, 't');
+      if (typeId === '5') {
+        return {
+          list: [
+            cmsItem({ vod_id: 11, vod_name: '海贼王', type_name: '日本动漫' }),
+            cmsItem({ vod_id: 12, vod_name: '火影忍者', type_name: '日本动漫' }),
+          ],
+        };
+      }
+      if (typeId === '6') {
+        return {
+          list: [
+            // 与 type_id=5 重复的同一条目：跨子类目必须去重
+            cmsItem({ vod_id: 11, vod_name: '海贼王', type_name: '日本动漫' }),
+            cmsItem({ vod_id: 13, vod_name: '凡人修仙传', type_name: '国产动漫' }),
+          ],
+        };
+      }
+      return { list: [] };
+    };
 
     const res = await get();
     const data = (await res.json()) as AnimeBody;
+    const titles = data.items.map((item) => item.title).sort();
 
-    expect(data.items.map((item) => item.title)).toEqual(['凡人修仙传']);
-    expect(data.sourceStats).toMatchObject({ configured: 1, anime: 0, matched: 1 });
+    expect(titles).toEqual(['凡人修仙传', '海贼王', '火影忍者'].sort());
+    const typeUrls = state.fetchUrls.filter((url) => paramOf(url, 't') !== undefined);
+    expect(typeUrls.map((url) => paramOf(url, 't')).sort()).toEqual(['5', '6']);
+    expect(typeUrls.every((url) => url.includes('ac=videolist'))).toBe(true);
+    // 成人分类（里番动漫）与非动漫分类（动作片）都不得被拉取
+    expect(state.fetchUrls.some((url) => paramOf(url, 't') === '7')).toBe(false);
+    expect(state.fetchUrls.some((url) => paramOf(url, 't') === '8')).toBe(false);
+    // 命中分类目录后不再回退通用分页
+    expect(
+      state.fetchUrls.some((url) => url.includes('ac=videolist') && paramOf(url, 't') === undefined)
+    ).toBe(false);
+  });
+
+  it('综合源没有 class 目录时回退 videolist 分页，并按分类本地过滤', async () => {
+    state.sources = [source({ key: 'general-cms', category: 'general' })];
+    state.respond = (url) => {
+      if (url.includes('ac=list')) return { list: [] };
+      const pg = Number(paramOf(url, 'pg') ?? '1');
+      if (pg === 1) {
+        return {
+          list: Array.from({ length: 20 }, (_, i) =>
+            cmsItem({
+              vod_id: 100 + i,
+              vod_name: `番剧${i}`,
+              type_name: '国产动漫',
+              vod_time: '2026-12-01 10:00:00',
+            })
+          ),
+        };
+      }
+      return {
+        list: [
+          cmsItem({ vod_id: 900, vod_name: '第二页番剧', type_name: '国产动漫' }),
+          cmsItem({ vod_id: 901, vod_name: '第二页动作片', type_name: '动作片' }),
+          cmsItem({ vod_id: 902, vod_name: '伦理内容', type_name: '伦理片' }),
+        ],
+      };
+    };
+
+    const res = await get('pageSize=60');
+    const data = (await res.json()) as AnimeBody;
+
+    expect(data.total).toBe(21);
+    expect(data.items.map((item) => item.title)).toContain('第二页番剧');
+    expect(data.items.map((item) => item.title)).not.toContain('第二页动作片');
+    expect(data.items.map((item) => item.title)).not.toContain('伦理内容');
+    const pages = state.fetchUrls
+      .filter((url) => url.includes('ac=videolist'))
+      .map((url) => paramOf(url, 'pg'));
+    expect(pages).toEqual(['1', '2']);
   });
 
   it('sub 子分类按国漫 / 日漫 / 欧美 / 剧场版 / 连载归类', async () => {
@@ -233,20 +347,9 @@ describe('GET /api/anime', () => {
     expect(first.items).toEqual([]);
     expect(first.sourceStats).toMatchObject({ configured: 1, anime: 1, matched: 0 });
     expect(second.items).toEqual([]);
-    // 空结果不缓存：两次请求都会重新抓取（首屏为空时每次请求含 list + videolist 两次尝试）
+    // 空结果不缓存：两次请求都会重新抓取（每次含 videolist 首屏 + 兜底 ac=list 两次尝试）
+    expect(state.fetchUrls.filter((url) => url.includes('ac=videolist'))).toHaveLength(2);
     expect(state.fetchUrls.filter((url) => url.includes('ac=list'))).toHaveLength(2);
-  });
-
-  it('源只实现 ac=videolist 时，首屏为空会自动补试一次', async () => {
-    state.videolistOnly = true;
-    state.cmsItems = [cmsItem()];
-
-    const res = await get();
-    const data = (await res.json()) as AnimeBody;
-
-    expect(data.items.map((item) => item.title)).toEqual(['进击的巨人']);
-    expect(state.fetchUrls.some((url) => url.includes('ac=list'))).toBe(true);
-    expect(state.fetchUrls.some((url) => url.includes('ac=videolist'))).toBe(true);
   });
 
   it('有数据时二次请求命中缓存，不重复打上游', async () => {
@@ -256,5 +359,29 @@ describe('GET /api/anime', () => {
     await get('sub=jp');
 
     expect(state.fetchUrls).toHaveLength(1);
+  });
+});
+
+describe('pickAnimeClasses', () => {
+  it('只保留动漫分类，剔除成人 / 里番 / 擦边分类并去重，最多取 3 个', () => {
+    const picked = pickAnimeClasses([
+      { type_id: 1, type_name: '电影' },
+      { type_id: 2, type_name: '日本动漫' },
+      { type_id: 2, type_name: '日本动漫（重复）' },
+      { type_id: 3, type_name: '里番动漫' },
+      { type_id: 4, type_name: '国产动漫' },
+      { type_id: 5, type_name: '欧美动画' },
+      { type_id: 6, type_name: '剧场版' },
+      { type_id: 7, type_name: '擦边动画' },
+    ]);
+
+    expect(picked.map((entry) => entry.type_id)).toEqual([2, 4, 5]);
+    expect(picked.map((entry) => entry.type_name)).toEqual(['日本动漫', '国产动漫', '欧美动画']);
+  });
+
+  it('没有 type_name 的条目被忽略', () => {
+    expect(pickAnimeClasses([{ type_id: 9 }, { type_id: 10, type_name: '番剧' }])).toEqual([
+      { type_id: 10, type_name: '番剧' },
+    ]);
   });
 });

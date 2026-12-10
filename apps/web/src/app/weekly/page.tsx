@@ -37,7 +37,8 @@ const SORT_OPTIONS: Array<{ id: WeeklySort; label: string }> = [
 
 const ORIGIN_LABELS: Record<WeeklyItem['origin'], string> = {
   cms: 'CMS 实时更新',
-  bangumi: 'Bangumi 新番',
+  // Bangumi 放送表已从 /api/weekly 移除，旧缓存/旧客户端仍可能带 origin=bangumi，兜底文案统一为「番剧更新」
+  bangumi: '番剧更新',
   douban: '豆瓣热榜',
 };
 
@@ -162,6 +163,15 @@ function WeeklyContent() {
     [router, searchParams]
   );
 
+  /** 一键重置全部筛选：星期、频道、排序、追更开关与页内关键词 */
+  const resetFilters = useCallback(() => {
+    setOnlyFollowed(false);
+    setKeyword('');
+    setChannel('all');
+    setSort('hot');
+    changeDay('all');
+  }, [changeDay]);
+
   const openItem = useCallback(
     (item: WeeklyItem) => {
       if (item.sourceKey && item.vodId) {
@@ -200,7 +210,7 @@ function WeeklyContent() {
                 本周更新
               </h1>
               <p className="text-sm text-muted mt-1">
-                北京时间同步 · 采集站 7 日实时更新 · 番剧放送 · 热播周榜 · 共 {total} 部
+                北京时间同步 · 采集站 7 日实时更新 · 热播周榜 · 共 {total} 部
               </p>
             </div>
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -328,20 +338,34 @@ function WeeklyContent() {
             <p className="text-sm font-medium text-content">当前筛选条件下暂无更新</p>
             <p className="text-xs text-muted mt-1">
               {onlyFollowed
-                ? '已加载结果中没有匹配的追更条目，可继续加载后续更新排查'
-                : '试试切换星期或频道，或关闭「仅看我的追更」'}
+                ? '已加载结果中没有匹配的追更条目，可关闭「仅看我的追更」，或继续加载后续更新排查'
+                : '当前星期与频道暂无更新，可切换其他星期或查看「全部」'}
             </p>
-            {weeklyQuery.hasNextPage && (
-              <button
-                type="button"
-                disabled={weeklyQuery.isFetchingNextPage}
-                onClick={() => void weeklyQuery.fetchNextPage()}
-                className="btn-ghost btn-sm mt-4"
-              >
-                <Icon name="chevronDown" className="w-4 h-4" />
-                {weeklyQuery.isFetchingNextPage ? '加载中...' : '加载更多排查后续更新'}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+              <button type="button" onClick={resetFilters} className="btn-primary btn-sm">
+                重置筛选，查看全部
               </button>
-            )}
+              {onlyFollowed && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyFollowed(false)}
+                  className="btn-ghost btn-sm"
+                >
+                  关闭「仅看我的追更」
+                </button>
+              )}
+              {weeklyQuery.hasNextPage && (
+                <button
+                  type="button"
+                  disabled={weeklyQuery.isFetchingNextPage}
+                  onClick={() => void weeklyQuery.fetchNextPage()}
+                  className="btn-ghost btn-sm"
+                >
+                  <Icon name="chevronDown" className="w-4 h-4" />
+                  {weeklyQuery.isFetchingNextPage ? '加载中...' : '加载更多排查后续更新'}
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <>
