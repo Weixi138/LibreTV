@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import http from 'node:http';
 import dns from 'node:dns/promises';
 import {
+  checkUpstreamAllowed,
   clearDnsCache,
   createUpstreamDispatcher,
   getSSRFAgent,
   getUpstreamProxyUrl,
+  isAllowedInternalDanmakuUrl,
   isBlockedByDNS,
   isNoProxyHost,
   isPrivateIP,
@@ -94,6 +96,86 @@ describe('isValidProxyUrl', () => {
   });
 });
 
+
+describe('内部弹幕侧车受控白名单 isAllowedInternalDanmakuUrl', () => {
+  const saved = process.env.DANMAKU_INTERNAL_URL;
+
+  afterEach(() => {
+    if (saved === undefined) delete process.env.DANMAKU_INTERNAL_URL;
+    else process.env.DANMAKU_INTERNAL_URL = saved;
+  });
+
+  it('未配置 DANMAKU_INTERNAL_URL 时一律拒绝（缺省不放行任何内网）', () => {
+    delete process.env.DANMAKU_INTERNAL_URL;
+    expect(isAllowedInternalDanmakuUrl('http://danmu-api:9321/')).toBe(false);
+    expect(isAllowedInternalDanmakuUrl('https://example.com/a')).toBe(false);
+  });
+
+  it('精确匹配的侧车 origin 放行（含子路径与查询串）', () => {
+    process.env.DANMAKU_INTERNAL_URL = 'http://danmu-api:9321';
+    expect(isAllowedInternalDanmakuUrl('http://danmu-api:9321')).toBe(true);
+    expect(isAllowedInternalDanmakuUrl('http://danmu-api:9321/')).toBe(true);
+    expect(isAllowedInternalDanmakuUrl('http://danmu-api:9321/api/v2/search/episodes?anime=x')).toBe(true);
+    // host 大小写由 WHATWG 解析器归一化，语义上是同一 origin
+    expect(isAllowedInternalDanmakuUrl('http://DANMU-API:9321/api/v2/comment/1')).toBe(true);
+  });
+
+  it('其他任意内网 IP / 端口 / 子域拼装伪造都必须拦截', () => {
+    process.env.DANMAKU_INTERNAL_URL = 'http://danmu-api:9321';
+
+    const offenders = [
+      // 端口不同
+      'http://danmu-api:9322/',
+      'http://danmu-api/',
+      'http://danmu-api:80/',
+      // 协议不同
+      'https://danmu-api:9321/',
+      // 子域 / 后缀拼装
+      'http://evil.danmu-api:9321/',
+      'http://danmu-api.evil.com/',
+      'http://danmu-api:9321.evil.com/',
+      // 其他内网主机与回环
+      'http://127.0.0.1:9321/',
+      'http://localhost:9321/',
+      'http://192.168.1.10:9321/',
+      'http://10.0.0.5/',
+      'http://169.254.169.254/latest/meta-data',
+      'http://[::1]:9321/',
+      'http://[::ffff:127.0.0.1]:9321/',
+      'http://172.17.0.2:9321/',
+      // 用户名 / 路径 / 片段伪装
+      'http://user:pw@evil.com/#@danmu-api:9321',
+      'http://evil.com@127.0.0.1:9321/',
+      'http://danmu-api:pw@evil.com/',
+      'http://evil.com/?next=http://danmu-api:9321',
+      // 非法协议与非法值
+      'file:///etc/passwd',
+      'ftp://danmu-api:9321/',
+      'not a url',
+      '',
+    ];
+    for (const url of offenders) {
+      expect(isAllowedInternalDanmakuUrl(url), `不应放行: ${url}`).toBe(false);
+    }
+  });
+
+  it('DANMAKU_INTERNAL_URL 配成非法值时不放行任何请求', () => {
+    process.env.DANMAKU_INTERNAL_URL = 'file:///etc/passwd';
+    expect(isAllowedInternalDanmakuUrl('http://danmu-api:9321/')).toBe(false);
+    expect(isAllowedInternalDanmakuUrl('file:///etc/passwd')).toBe(false);
+  });
+
+  it('全局 checkUpstreamAllowed 口径绝不被白名单放宽', async () => {
+    process.env.DANMAKU_INTERNAL_URL = 'http://danmu-api:9321';
+    // 白名单函数本身只回答「是不是这个 sidecar」，不参与 checkpoint 判定：
+    // 内网 IP / 回环在全局尺子下依旧被拒绝
+    await expect(checkUpstreamAllowed('http://127.0.0.1:9321/')).resolves.toEqual({
+      ok: false,
+      reason: '目标地址不在允许范围内（仅支持公网 http/https）',
+    });
+    expect(isValidProxyUrl('http://localhost:9321/')).toBe(false);
+  });
+});
 
 describe('DNS Rebinding & Connection SSRF Protection (#941)', () => {
   it(

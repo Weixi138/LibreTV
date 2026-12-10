@@ -31,6 +31,7 @@ vi.mock('@/lib/server-store', () => ({
   encryptApiKey: vi.fn((plain: string) => `enc:${plain}`),
   maskApiKey: vi.fn((plain: string) => `mask:${plain}`),
   toPublicDanmakuProvider: vi.fn((p: object) => ({ ...p })),
+  getFallbackDanmakuApiUrl: vi.fn(() => ''),
 }));
 
 vi.mock('@/lib/danmaku', () => ({
@@ -151,5 +152,36 @@ describe('PUT /api/admin/danmaku', () => {
     expect(added).toBeDefined();
     expect(added?.appSecretEncrypted).toBeUndefined();
     expect(added?.appSecretMasked).toBeUndefined();
+  });
+
+  it('url 留空的 dandan-compat 源不被保存流程丢弃（运行时跟随部署环境侧车）', async () => {
+    const res = await PUT(
+      makeRequest({
+        danmakuConfig: {
+          providers: [
+            {
+              id: 'dandan-compat',
+              name: '自建弹弹play 兼容源（danmu_api）',
+              type: 'dandan-compat',
+              url: '',
+              priority: 20,
+              enabled: true,
+            },
+            {
+              name: '缺少地址的 XML 源',
+              type: 'xml-url',
+              url: '',
+            },
+          ],
+        },
+      })
+    );
+
+    expect(res.status).toBe(200);
+    const kept = state.draft.danmakuConfig.providers.find((p) => p.id === 'dandan-compat');
+    expect(kept).toBeDefined();
+    expect(kept?.url).toBe('');
+    // 非 dandan-compat 协议仍然必须显式填写地址
+    expect(state.draft.danmakuConfig.providers.some((p) => p.name === '缺少地址的 XML 源')).toBe(false);
   });
 });

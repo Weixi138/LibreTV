@@ -16,16 +16,40 @@ services:
       - API_HOST=0.0.0.0
       - LIBRETV_DATA_DIR=/app/data
       - TZ=Asia/Shanghai
+      # 内置 danmu-api 侧车的容器内地址：后台 url 留空的自建 dandan-compat 源
+      # 会自动回落到它，一键启动即可命中腾讯视频/爱奇艺/优酷/芒果TV/B站全网弹幕
+      - DANMAKU_INTERNAL_URL=${DANMAKU_INTERNAL_URL:-http://danmu-api:9321}
+      # 可选：指向外部自建 danmu_api（覆盖上面的内置侧车地址）
+      - DEFAULT_DANMAKU_API_URL=${DEFAULT_DANMAKU_API_URL:-}
     volumes:
       - ./data:/app/data
     networks:
       - libretv-net
+    depends_on:
+      danmu-api:
+        condition: service_started
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  # 全网弹幕聚合侧车（danmu_api 兼容层）：聚合腾讯视频 / 爱奇艺 / 优酷 / 芒果TV / B站 弹幕，
+  # 对外暴露 dandan-compat（弹弹play v2）接口，api 通过 DANMAKU_INTERNAL_URL 内网直连。
+  # 端口不映射到宿主机，只有同网络的容器能访问；刻意不配 healthcheck——
+  # 侧车基础镜像不一定带 wget/curl，写错探测命令反而会长期显示 unhealthy。
+  danmu-api:
+    image: ${DANMU_API_IMAGE:-logvar/danmu_api:latest}
+    container_name: libretv-danmu-api
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+      - PORT=9321
+    expose:
+      - "9321"
+    networks:
+      - libretv-net
 
   web:
     image: ${LIBRETV_WEB_IMAGE:-ghcr.io/librespark/libretv-web:latest}

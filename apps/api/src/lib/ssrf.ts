@@ -145,6 +145,46 @@ export async function checkUpstreamAllowed(urlString: string): Promise<UpstreamV
   return { ok: true };
 }
 
+/**
+ * 内部弹幕聚合侧车（danmu_api）的受控白名单校验。
+ *
+ * Docker 编排里 danmu_api 以 `danmu-api:9321` 这种内网名字存在，天然会被
+ * checkUpstreamAllowed 判为「解析到私有网络」而拒绝。这里开的是**唯一一扇**
+ * 钉死 origin 的小门，规则刻意做得比服务发现更严格：
+ *
+ * 1. 必须由部署者显式配置 `DANMAKU_INTERNAL_URL`，未配置一律拒绝（缺省不放行任何内网）；
+ * 2. 目标 URL 的 origin（protocol + hostname + port）必须与配置值**完全一致**；
+ * 3. 比较走 `URL.origin`，由 WHATWG 解析器完成小写化与默认端口归一化，
+ *    因此 `http://danmu-api:9321.evil.com`、`http://danmu-api.evil.com:9321`、
+ *    `http://user:pw@evil.com/#danmu-api:9321`、`http://danmu-api:9322` 这类
+ *    拼装伪造都无法命中；非法端口/非法协议直接判 false；
+ * 4. 本函数**不参与** checkUpstreamAllowed 的判定——全局 SSRF 口径保持原样，
+ *    只有确实要访问这个精确 origin 的调用方才单独传 allowPrivate。
+ */
+export function isAllowedInternalDanmakuUrl(urlString: string): boolean {
+  const configured = (process.env.DANMAKU_INTERNAL_URL || '').trim();
+  if (!configured) return false;
+
+  let allowed: URL;
+  try {
+    allowed = new URL(configured);
+  } catch {
+    return false;
+  }
+  if (allowed.protocol !== 'http:' && allowed.protocol !== 'https:') return false;
+  if (!allowed.hostname) return false;
+
+  let target: URL;
+  try {
+    target = new URL(String(urlString || '').trim());
+  } catch {
+    return false;
+  }
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') return false;
+
+  return target.origin === allowed.origin;
+}
+
 /** 直播场景是否放行内网地址（自建 IPTV）；由部署者显式开启 */
 export function allowLivePrivate(): boolean {
   return process.env.LIVE_ALLOW_PRIVATE === '1';

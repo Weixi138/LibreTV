@@ -42,7 +42,13 @@ import { alignEpisodeIndex } from '@/lib/episode-align';
 // 简介类字段兜底清洗：源站返回富文本，本地 IndexedDB 还缓存着历史脏数据
 import { sanitizeVodText } from '@/lib/cms-parser';
 import { normalizeMediaTitle } from '@/lib/title-normalize';
-import type { DanmakuDiagnostic, DanmakuItem, DanmakuMode } from '@/lib/danmaku';
+import {
+  explainDanmakuMeta,
+  type DanmakuDiagnostic,
+  type DanmakuItem,
+  type DanmakuMeta,
+  type DanmakuMode,
+} from '@/lib/danmaku';
 import {
   detectAndDecodeSubtitle,
   parseSubtitle,
@@ -151,6 +157,7 @@ function WatchContent() {
   const [danmakuSources, setDanmakuSources] = useState<string[]>([]);
   const [danmakuMatchedTitle, setDanmakuMatchedTitle] = useState<string | undefined>(undefined);
   const [danmakuDiagnostics, setDanmakuDiagnostics] = useState<DanmakuDiagnostic[]>([]);
+  const [danmakuMeta, setDanmakuMeta] = useState<DanmakuMeta | null>(null);
   const [danmakuLoading, setDanmakuLoading] = useState(false);
   const [zxzVideoId, setZxzVideoId] = useState<string | undefined>(undefined);
   const [boundMediaUrl, setBoundMediaUrl] = useState('');
@@ -566,6 +573,7 @@ function WatchContent() {
     setManualDanmakuEpId(null);
     setBoundMediaUrl('');
     setZxzVideoId(undefined);
+    setDanmakuMeta(null);
     setAbLoop({ a: null, b: null });
     setPrefetchedSeconds(0);
     stallSwitchingRef.current = false;
@@ -597,12 +605,15 @@ function WatchContent() {
             matchedEpisodeTitle?: string;
             zxzVideoId?: string;
             diagnostics?: DanmakuDiagnostic[];
+            meta?: DanmakuMeta;
           } | null
         ) => {
           if (!data) return;
           setDanmakuComments(data.comments ?? []);
           setDanmakuSources(data.sources ?? []);
           setDanmakuDiagnostics(data.diagnostics ?? []);
+          // 后台弹幕源配置与「缺哪一路」的结论随响应下发，用于解释空弹幕的真实原因
+          setDanmakuMeta(data.meta ?? null);
           setZxzVideoId(data.zxzVideoId);
           setDanmakuMatchedTitle(
             manualDanmakuEpId?.label ||
@@ -617,6 +628,14 @@ function WatchContent() {
       });
     return () => controller.abort();
   }, [verified, videoTitle, currentIndex, manualDanmakuEpId, boundMediaUrl]);
+
+  /**
+   * 空弹幕的原因说明：
+   * hint 为 no_catalog_provider / bind_media_url 且一条都没拿到时，明确告诉用户
+   * 「只有站内公共弹幕库」以及两条出路（绑定官方链接 / 管理员接入 danmu_api），
+   * 而不是含糊地显示「暂无弹幕」。
+   */
+  const danmakuHint = explainDanmakuMeta(danmakuMeta, danmakuComments.length);
 
   // 发送弹幕到公共弹幕库（乐观上屏 + POST /api/danmaku/send）
   const handleSendDanmaku = useCallback(
@@ -1322,6 +1341,7 @@ function WatchContent() {
                 activeProviderLabel={danmakuSources[0] || 'danmu.zxz.ee'}
                 danmakuCount={danmakuComments.length}
                 danmakuLoading={danmakuLoading}
+                hint={danmakuHint}
               />
             )}
 
@@ -1708,6 +1728,8 @@ function WatchContent() {
             danmakuSources={danmakuSources}
             danmakuMatchedTitle={danmakuMatchedTitle}
             danmakuDiagnostics={danmakuDiagnostics}
+            danmakuMeta={danmakuMeta}
+            danmakuHint={danmakuHint}
             danmakuLoading={danmakuLoading}
             videoTitle={videoTitle}
             onManualMatchEpisodeId={(episodeId, label) => {

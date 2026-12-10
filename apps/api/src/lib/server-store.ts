@@ -550,6 +550,36 @@ export function toPublicDanmakuProvider(p: DanmakuProvider): PublicDanmakuProvid
   };
 }
 
+/**
+ * 内部弹幕聚合侧车（danmu_api）地址回落。
+ *
+ * 后台从未填写过 `dandan-compat` 地址时，读取 `DEFAULT_DANMAKU_API_URL`、
+ * 再退到 `DANMAKU_INTERNAL_URL`（docker-compose 注入的 `http://danmu-api:9321`），
+ * 让 `docker compose up -d` 之后无需任何手工配置就能命中腾讯视频/爱奇艺/优酷/
+ * 芒果TV/B站的全网弹幕。非 http(s) 值一律忽略，避免把脏配置当接口地址用。
+ */
+export function getFallbackDanmakuApiUrl(): string {
+  const raw = (process.env.DEFAULT_DANMAKU_API_URL || process.env.DANMAKU_INTERNAL_URL || '').trim();
+  return /^https?:\/\//i.test(raw) ? raw : '';
+}
+
+/**
+ * 取「实际生效」的弹幕源列表：仅对 `url` 为空的 dandan-compat 源注入环境变量回落地址。
+ *
+ * 刻意不写回 `data/libretv-store.json`：部署地址属于运行环境事实，不该固化成用户配置，
+ * 换机器或调整 compose 后仍能自动跟随；后台表单里留空也依然表示「跟随部署环境」。
+ */
+export function getEffectiveDanmakuProviders(
+  store: ServerStoreData = readServerStore()
+): DanmakuProvider[] {
+  const providers = store.danmakuConfig?.providers ?? [];
+  const fallback = getFallbackDanmakuApiUrl();
+  if (!fallback) return providers;
+  return providers.map((p) =>
+    p.type === 'dandan-compat' && !(p.url || '').trim() ? { ...p, url: fallback } : p
+  );
+}
+
 /** 测试用：清空内存缓存，确保切换 LIBRETV_DATA_DIR 后重新读取 */
 export function resetServerStoreCache(): void {
   cachedPath = null;

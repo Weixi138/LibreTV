@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { guardAdminRequest } from '@/lib/api-guard';
 import {
   encryptApiKey,
+  getFallbackDanmakuApiUrl,
   maskApiKey,
   readServerStore,
   toPublicDanmakuProvider,
@@ -29,7 +30,11 @@ function sanitizeProvider(
     ? (raw.type as DanmakuProviderType)
     : 'dandan-compat';
   const url = typeof raw.url === 'string' ? raw.url.trim() : '';
-  if (!/^https?:\/\//i.test(url)) return null;
+  // dandan-compat 允许留空：运行时自动回落读取 DANMAKU_INTERNAL_URL /
+  // DEFAULT_DANMAKU_API_URL（docker-compose 内置的 danmu-api 侧车）。
+  // 其余协议必须显式填写地址，否则一律视为无效源。
+  const allowEmptyUrl = type === 'dandan-compat' && url === '';
+  if (!/^https?:\/\//i.test(url) && !allowEmptyUrl) return null;
   const appSecretPlain = typeof (raw as { appSecret?: unknown }).appSecret === 'string'
     ? String((raw as { appSecret?: unknown }).appSecret).trim()
     : '';
@@ -67,6 +72,9 @@ export async function GET(req: Request) {
       blockedWords: store.danmakuConfig.blockedWords,
       subtitleSources: store.danmakuConfig.subtitleSources,
       providerTypeLabels: store.danmakuConfig.providers.map((p) => danmakuProviderTypeLabel(p.type)),
+      // 部署环境注入的 dandan-compat 回落地址（docker-compose 里的 danmu-api 侧车）：
+      // url 留空的源会自动跟随它，后台据此可以「一键填入」或直接留空省心
+      fallbackUrl: getFallbackDanmakuApiUrl(),
     },
     adBlacklist: store.adBlacklist,
   });

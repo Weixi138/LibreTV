@@ -1,6 +1,13 @@
 /** 服务端上游请求工具：超时、重试、安全跳转、JSON 解析 */
 
-import { allowLivePrivate, checkLiveUrlAllowed, checkUpstreamAllowed, runWithSSRFProtection } from './ssrf';
+import {
+  allowLivePrivate,
+  checkLiveUrlAllowed,
+  checkUpstreamAllowed,
+  isAllowedInternalDanmakuUrl,
+  runWithSSRFProtection,
+  type UpstreamVerdict,
+} from './ssrf';
 
 export interface FetchOptions extends RequestInit {
   timeoutMs?: number;
@@ -16,8 +23,36 @@ export interface FetchOptions extends RequestInit {
    *
    * 本标志只选择「逐跳校验用哪把尺子」；连接层是否放行内网另由 allowLivePrivate()
    * 决定（#980）。两者不是同一个开关，别再把本标志原样传给受保护作用域。
+   *
+   * 弹幕侧车（danmu_api）额外复用本标志，但口径完全独立：只有当首跳 URL 的 origin
+   * 与 DANMAKU_INTERNAL_URL 精确一致（isAllowedInternalDanmakuUrl）时才按
+   * 「origin 钉死」口径逐跳放行，整个请求期间其它任何内网地址仍按严格尺子拒绝，
+   * 也绝不因为 LIVE_ALLOW_PRIVATE 而放大。详见 resolveHopVerdict。
    */
   allowPrivate?: boolean;
+}
+
+/**
+ * 计算内部弹幕侧车的钉死口径：
+ * 仅当调用方传 allowPrivate 且首跳 origin 与 DANMAKU_INTERNAL_URL 完全一致时成立。
+ * 成立后，本次请求的**每一跳**都必须重新命中同一白名单，否则直接拒绝——
+ * 既能挡住侧车被 302 带到其它内网地址，也不会波及直播口径。
+ */
+function isPinnedInternalDanmakuTarget(url: string, allowPrivate: boolean): boolean {
+  return allowPrivate && isAllowedInternalDanmakuUrl(url);
+}
+
+/** 逐跳取用 SSRF verdict：直播口径 / 内部弹幕侧车钉死口径 / 严格口径 */
+async function resolveHopVerdict(
+  url: string,
+  ctx: { allowPrivate: boolean; pinnedInternalDanmaku: boolean }
+): Promise<UpstreamVerdict> {
+  if (ctx.pinnedInternalDanmaku) {
+    return isAllowedInternalDanmakuUrl(url)
+      ? { ok: true }
+      : { ok: false, reason: '内部弹幕侧车跳转到非白名单地址' };
+  }
+  return ctx.allowPrivate ? checkLiveUrlAllowed(url) : checkUpstreamAllowed(url);
 }
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -109,7 +144,12 @@ export async function fetchWithSafeRedirects(
   // 关掉——预检放行、连接时不再复查，rebinding 域名即可读回内网响应体。
   // 取交集而非直接用开关：点播路径（allowPrivate=false）不受该开关影响，仍与
   // 修复前一样严格，开关只作用于本来就声明走直播口径的调用方。
-  const connectAllowPrivate = allowPrivate && allowLivePrivate();
+  //
+  // 内部弹幕侧车是第三条独立口径：首跳 origin 与 DANMAKU_INTERNAL_URL 完全一致时，
+  // 连接层同样需要放行内网（侧车就是内网容器），但逐跳判定被钉死在同一 origin 上，
+  // 不会因为 LIVE_ALLOW_PRIVATE 或 allowPrivate 本身放开任意内网地址。
+  const pinnedInternalDanmaku = isPinnedInternalDanmakuTarget(url, allowPrivate);
+  const connectAllowPrivate = pinnedInternalDanmaku || (allowPrivate && allowLivePrivate());
   return runWithSSRFProtection({ allowPrivate: connectAllowPrivate }, async () => {
     let current = url;
     // headerTimeout 超时即 abort 内部 controller；外部 signal（调用方死线/客户端断开）链入同一 controller
@@ -119,9 +159,7 @@ export async function fetchWithSafeRedirects(
       else init.signal.addEventListener('abort', () => controller.abort(init.signal?.reason), { once: true });
     }
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
-      const verdict = allowPrivate
-        ? await checkLiveUrlAllowed(current)
-        : await checkUpstreamAllowed(current);
+      const verdict = await resolveHopVerdict(current, { allowPrivate, pinnedInternalDanmaku });
       if (!verdict.ok) {
         throw new Error(`跳转目标被拒绝: ${verdict.reason}`);
       }
@@ -150,8 +188,10 @@ export async function fetchUpstream(url: string, options: FetchOptions = {}): Pr
 /** 同 fetchUpstream，额外返回重定向后的最终 URL */
 export async function fetchUpstreamWithMeta(url: string, options: FetchOptions = {}): Promise<FetchResult> {
   const { timeoutMs = 8000, retries = 0, safeRedirects = true, allowPrivate = false, ...init } = options;
-  // 与 fetchWithSafeRedirects 同一口径（#980）：连接层放行内网＝直播口径 + 部署开关
-  const connectAllowPrivate = allowPrivate && allowLivePrivate();
+  // 与 fetchWithSafeRedirects 同一口径（#980）：连接层放行内网＝直播口径 + 部署开关；
+  // 内部弹幕侧车（origin 精确命中 DANMAKU_INTERNAL_URL）单独一档，与直播开关互不影响
+  const pinnedInternalDanmaku = isPinnedInternalDanmakuTarget(url, allowPrivate);
+  const connectAllowPrivate = pinnedInternalDanmaku || (allowPrivate && allowLivePrivate());
   // 外部 signal（调用方的总死线中断）与单次超时合并：任一触发即中断请求
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const signal = init.signal
@@ -165,9 +205,7 @@ export async function fetchUpstreamWithMeta(url: string, options: FetchOptions =
         // Agent 兜底。开启出网代理后 ProxyAgent 由代理建立 TCP 连接并解析域名，
         // 连接层校验整层失效，必须在这里补一次应用层校验，否则代理模式下
         // 用户可控 URL 可直连内网（#992 跟进）。
-        const verdict = allowPrivate
-          ? await checkLiveUrlAllowed(url)
-          : await checkUpstreamAllowed(url);
+        const verdict = await resolveHopVerdict(url, { allowPrivate, pinnedInternalDanmaku });
         if (!verdict.ok) throw new Error(`目标地址被拒绝: ${verdict.reason}`);
         try {
           const res = await runWithSSRFProtection({ allowPrivate: connectAllowPrivate }, () =>

@@ -364,6 +364,19 @@ export function DanmakuPanel({
     setFormType('dandan-compat');
   };
 
+  /** 部署环境注入的内置 danmu-api 侧车地址（docker-compose 的 danmu-api 服务） */
+  const builtinSidecarUrl = danmakuConfig.fallbackUrl || 'http://danmu-api:9321';
+
+  /**
+   * 快捷填充：把「聚合全网弹幕」的地址一键填进表单。
+   * 手抄地址最容易踩的坑是漏端口或写了宿主机地址——容器里只能走服务名。
+   */
+  const quickFill = (url: string, name: string) => {
+    setFormType('dandan-compat');
+    setFormUrl(url);
+    if (!formName.trim()) setFormName(name);
+  };
+
   const startEdit = (p: DanmakuProvider) => {
     setEditingId(p.id);
     setFormName(p.name);
@@ -375,8 +388,10 @@ export function DanmakuPanel({
   };
 
   const addProvider = async () => {
-    if (!formName.trim() || !/^https?:\/\//i.test(formUrl.trim())) {
-      toast('请填写源名称与有效的 http(s) 接口地址', 'error');
+    // dandan-compat 允许留空：服务端会自动回落读取部署环境注入的 danmu-api 侧车地址
+    const urlBlankButCompat = formType === 'dandan-compat' && !formUrl.trim();
+    if (!formName.trim() || (!/^https?:\/\//i.test(formUrl.trim()) && !urlBlankButCompat)) {
+      toast('请填写源名称与有效的 http(s) 接口地址（dandan-compat 可留空以跟随部署环境）', 'error');
       return;
     }
     const secret = formAppSecret.trim();
@@ -474,6 +489,10 @@ export function DanmakuPanel({
             <p className="text-xs text-muted mt-0.5">
               支持公共弹幕库（zxz-danmuku 双向读写）、自建弹弹play 兼容源（danmu_api）、通用 URL 模板与 B站 XML
             </p>
+            <p className="text-xs text-muted mt-1">
+              dandan-compat 源（danmu_api 兼容层）支持聚合腾讯视频、爱奇艺、优酷、芒果TV、B站全网弹幕；
+              地址留空即自动跟随部署环境注入的侧车地址（当前：{danmakuConfig.fallbackUrl || '未配置'}）
+            </p>
           </div>
           <button type="button" onClick={clearDanmakuCache} className="btn-ghost btn-sm">
             <Icon name="refresh" className="w-3.5 h-3.5" />
@@ -528,6 +547,36 @@ export function DanmakuPanel({
             placeholder={editingId ? 'AppSecret（留空则保留原密钥）' : 'AppSecret（可选）'}
             className="input sm:col-span-2 bg-surface"
           />
+          <div className="sm:col-span-12 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-faint">快捷填充</span>
+            <button
+              type="button"
+              onClick={() => quickFill(builtinSidecarUrl, '内置 danmu_api 侧车（全网弹幕）')}
+              className="btn-sm btn-ghost"
+            >
+              <Icon name="bolt" className="w-3.5 h-3.5" />
+              填入内置侧车 {builtinSidecarUrl}
+            </button>
+            <button
+              type="button"
+              onClick={() => quickFill('http://127.0.0.1:9321', '自建 danmu_api（全网弹幕）')}
+              className="btn-sm btn-ghost"
+            >
+              <Icon name="server" className="w-3.5 h-3.5" />
+              填入自建 danmu_api 模板
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFormType('dandan-compat');
+                setFormUrl('');
+              }}
+              className="btn-sm btn-ghost"
+            >
+              <Icon name="refresh" className="w-3.5 h-3.5" />
+              留空跟随部署环境
+            </button>
+          </div>
           <div className="sm:col-span-12 text-[11px] text-muted bg-surface/80 border border-line/60 rounded-xl px-3 py-2 leading-relaxed">
             {formType === 'zxz-danmuku' && (
               <span>
@@ -539,6 +588,10 @@ export function DanmakuPanel({
               <span>
                 <strong className="text-content font-medium">dandan-compat 协议：</strong>
                 对接自建 danmu_api 或弹弹play v2 兼容接口（<code className="font-mono">/api/v2/search/episodes</code> 与 <code className="font-mono">/api/v2/comment/&#123;id&#125;</code>），可选配置 AppId / AppSecret 签名。
+                <br />
+                该协议支持聚合<strong className="text-content font-medium">腾讯视频、爱奇艺、优酷、芒果TV、B站全网弹幕</strong>；
+                用户在播放页绑定官方播放链接后，链接会透传给 danmu_api 的匹配能力，省去按片名猜集数。
+                地址留空时自动跟随部署环境注入的 danmu-api 侧车（当前：<code className="font-mono">{danmakuConfig.fallbackUrl || '未注入 DANMAKU_INTERNAL_URL'}</code>）。
               </span>
             )}
             {formType === 'direct-template' && (

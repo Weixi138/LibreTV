@@ -9,7 +9,9 @@ import {
   decryptApiKey,
   encryptApiKey,
   exportSanitizedConfig,
+  getEffectiveDanmakuProviders,
   getEffectiveVodSources,
+  getFallbackDanmakuApiUrl,
   hashUserPassword,
   isSessionRevokedInStore,
   maskApiKey,
@@ -37,6 +39,8 @@ afterAll(() => {
   delete process.env.LIBRETV_DATA_DIR;
   delete process.env.PASSWORD;
   delete process.env.DEFAULT_SOURCES;
+  delete process.env.DANMAKU_INTERNAL_URL;
+  delete process.env.DEFAULT_DANMAKU_API_URL;
   resetServerStoreCache();
   fs.rmSync(tempRoot, { recursive: true, force: true });
 });
@@ -249,6 +253,84 @@ describe('siteConfig / registrationConfig 公开脱敏', () => {
     expect(pub.pendingRegistrations).toHaveLength(1);
     expect('passwordHash' in pub.pendingRegistrations[0]).toBe(false);
     expect(readServerStore().registrationConfig.pendingRegistrations[0].passwordHash).toBeTruthy();
+  });
+});
+
+describe('dandan-compat 地址环境变量回落（全网弹幕开箱即用）', () => {
+  const storePath = () => path.join(tempRoot, 'libretv-store.json');
+
+  function seedProviders(providers: Array<{ id: string; url: string }>) {
+    const base = readServerStore().danmakuConfig.providers;
+    updateServerStore((draft) => {
+      draft.danmakuConfig.providers = [
+        base.find((p) => p.id === 'zxz-danmuku-public')!,
+        { ...base.find((p) => p.id === 'dandan-compat')!, url: providers[0].url },
+        ...providers.slice(1).map((p, i) => ({
+          ...base.find((p) => p.id === 'dandan-compat')!,
+          id: p.id,
+          name: `自定义 ${i + 1}`,
+          url: p.url,
+          priority: 30 + i * 10,
+        })),
+      ];
+    });
+  }
+
+  it('未配置环境变量时不注入任何地址', () => {
+    delete process.env.DANMAKU_INTERNAL_URL;
+    delete process.env.DEFAULT_DANMAKU_API_URL;
+    expect(getFallbackDanmakuApiUrl()).toBe('');
+    seedProviders([{ id: 'dandan-compat', url: '' }]);
+    const providers = getEffectiveDanmakuProviders();
+    expect(providers.find((p) => p.id === 'dandan-compat')?.url).toBe('');
+  });
+
+  it('url 为空的 dandan-compat 源回落到 DANMAKU_INTERNAL_URL', () => {
+    delete process.env.DEFAULT_DANMAKU_API_URL;
+    process.env.DANMAKU_INTERNAL_URL = 'http://danmu-api:9321';
+    seedProviders([{ id: 'dandan-compat', url: '' }]);
+    const providers = getEffectiveDanmakuProviders();
+    expect(providers.find((p) => p.id === 'dandan-compat')?.url).toBe('http://danmu-api:9321');
+  });
+
+  it('DEFAULT_DANMAKU_API_URL 优先级高于 DANMAKU_INTERNAL_URL', () => {
+    process.env.DANMAKU_INTERNAL_URL = 'http://danmu-api:9321';
+    process.env.DEFAULT_DANMAKU_API_URL = 'https://danmu.example.com';
+    expect(getFallbackDanmakuApiUrl()).toBe('https://danmu.example.com');
+    seedProviders([{ id: 'dandan-compat', url: '' }]);
+    expect(getEffectiveDanmakuProviders().find((p) => p.id === 'dandan-compat')?.url).toBe(
+      'https://danmu.example.com'
+    );
+    delete process.env.DEFAULT_DANMAKU_API_URL;
+  });
+
+  it('已显式填写地址的源不被回落覆盖', () => {
+    process.env.DANMAKU_INTERNAL_URL = 'http://danmu-api:9321';
+    seedProviders([{ id: 'dandan-compat', url: 'https://my-own.example.com' }]);
+    expect(getEffectiveDanmakuProviders().find((p) => p.id === 'dandan-compat')?.url).toBe(
+      'https://my-own.example.com'
+    );
+  });
+
+  it('回落地址属于运行环境事实，不写回持久化文件', () => {
+    process.env.DANMAKU_INTERNAL_URL = 'http://danmu-api:9321';
+    seedProviders([{ id: 'dandan-compat', url: '' }]);
+    // 强制落盘一次，确保存储文件确实存在（内容与默认值相同时 updateServerStore 会跳过写盘）
+    updateServerStore((draft) => {
+      draft.siteConfig.footerText = 'dm-fallback-test';
+    });
+    getEffectiveDanmakuProviders();
+    expect(fs.readFileSync(storePath(), 'utf8')).not.toContain('http://danmu-api:9321');
+    // 再从磁盘冷读一次，存储里的原始值仍然是空
+    resetServerStoreCache();
+    expect(readServerStore().danmakuConfig.providers.find((p) => p.id === 'dandan-compat')?.url).toBe('');
+  });
+
+  it('非 http(s) 的回落值被忽略', () => {
+    process.env.DANMAKU_INTERNAL_URL = 'file:///etc/passwd';
+    delete process.env.DEFAULT_DANMAKU_API_URL;
+    expect(getFallbackDanmakuApiUrl()).toBe('');
+    delete process.env.DANMAKU_INTERNAL_URL;
   });
 });
 

@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { guardAdminRequest } from '@/lib/api-guard';
 import { fetchUpstream, fetchUpstreamJson } from '@/lib/fetch-utils';
-import { checkUpstreamAllowed } from '@/lib/ssrf';
+import { checkUpstreamAllowed, isAllowedInternalDanmakuUrl } from '@/lib/ssrf';
 import {
   decryptApiKey,
+  getEffectiveDanmakuProviders,
   readServerStore,
   updateServerStore,
   type DanmakuProvider,
@@ -38,8 +39,12 @@ async function probeProvider(
   store: ServerStoreData
 ): Promise<{ count: number; latencyMs: number; error?: string }> {
   const start = Date.now();
-  const verdict = await checkUpstreamAllowed(provider.url);
-  if (!verdict.ok) return { count: 0, latencyMs: 0, error: verdict.reason };
+  // 内部侧车（DANMAKU_INTERNAL_URL 精确 origin）按白名单放行，其余一律严格校验
+  const internalSidecar = isAllowedInternalDanmakuUrl(provider.url);
+  if (!internalSidecar) {
+    const verdict = await checkUpstreamAllowed(provider.url);
+    if (!verdict.ok) return { count: 0, latencyMs: 0, error: verdict.reason };
+  }
 
   const headers = {
     Accept: 'application/json',
@@ -47,14 +52,23 @@ async function probeProvider(
     ...(provider.headers ?? {}),
   };
 
+  /** 逐跳校验之外，把内网放行严格限定在精确匹配的内部侧车 origin 上 */
+  const allowPrivateFor = (url: string) => isAllowedInternalDanmakuUrl(url);
+
   try {
     if (provider.type === 'zxz-danmuku') {
       const base = provider.url.replace(/\/+$/, '');
       const zxzId = computeZxzDanmakuId({ title, episode });
       const url = `${base}/?mode=artplayer&type=json&id=${encodeURIComponent(zxzId)}`;
-      const finalVerdict = await checkUpstreamAllowed(url);
-      if (!finalVerdict.ok) return { count: 0, latencyMs: 0, error: finalVerdict.reason };
-      const res = await fetchUpstream(url, { timeoutMs: 8000, headers });
+      if (!allowPrivateFor(url)) {
+        const finalVerdict = await checkUpstreamAllowed(url);
+        if (!finalVerdict.ok) return { count: 0, latencyMs: 0, error: finalVerdict.reason };
+      }
+      const res = await fetchUpstream(url, {
+        timeoutMs: 8000,
+        headers,
+        allowPrivate: allowPrivateFor(url),
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const items = parseCustomDanmakuPayload(await res.text(), provider.name);
       return { count: items.length, latencyMs: Date.now() - start };
@@ -62,7 +76,15 @@ async function probeProvider(
 
     if (provider.type === 'xml-url' || provider.type === 'direct-template') {
       const url = fillDanmakuTemplate(provider.url, { title, episode });
-      const res = await fetchUpstream(url, { timeoutMs: 8000, headers });
+      if (!allowPrivateFor(url)) {
+        const verdict = await checkUpstreamAllowed(url);
+        if (!verdict.ok) return { count: 0, latencyMs: 0, error: verdict.reason };
+      }
+      const res = await fetchUpstream(url, {
+        timeoutMs: 8000,
+        headers,
+        allowPrivate: allowPrivateFor(url),
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const items = parseCustomDanmakuPayload(await res.text(), provider.name);
       return { count: items.length, latencyMs: Date.now() - start };
@@ -74,8 +96,14 @@ async function probeProvider(
     const searchUrl = `${base}/api/v2/search/episodes?anime=${encodeURIComponent(
       cleanDanmakuSearchTitle(title) || title
     )}`;
+    const allowPrivate = allowPrivateFor(searchUrl);
+    if (!allowPrivate) {
+      const verdict = await checkUpstreamAllowed(searchUrl);
+      if (!verdict.ok) return { count: 0, latencyMs: 0, error: verdict.reason };
+    }
     const searchRaw = await fetchUpstreamJson<unknown>(searchUrl, {
       timeoutMs: 8000,
+      allowPrivate,
       headers: { ...headers, ...buildDandanAuthHeaders(provider.appId, secret, searchUrl, Date.now()) },
     });
     const animes = normalizeDandanSearchResponse(searchRaw);
@@ -90,6 +118,7 @@ async function probeProvider(
     const commentUrl = `${base}/api/v2/comment/${ep.episodeId}?withRelated=true&chConvert=1`;
     const commentRaw = await fetchUpstreamJson<unknown>(commentUrl, {
       timeoutMs: 8000,
+      allowPrivate: allowPrivateFor(commentUrl),
       headers: { ...headers, ...buildDandanAuthHeaders(provider.appId, secret, commentUrl, Date.now()) },
     });
     const items = parseDandanplayComments(commentRaw, provider.name);
@@ -119,8 +148,10 @@ export async function POST(req: Request) {
   const episode = Math.max(1, Math.min(9999, Number(body.episode) || 1));
 
   const store = readServerStore();
+  // 与 /api/danmaku 同一口径：url 为空的自建 dandan-compat 源回落到
+  // DANMAKU_INTERNAL_URL / DEFAULT_DANMAKU_API_URL，后台测活结果才代表真实运行态
   const stored = body.providerId
-    ? store.danmakuConfig.providers.find((p) => p.id === body.providerId)
+    ? getEffectiveDanmakuProviders(store).find((p) => p.id === body.providerId)
     : undefined;
   const candidate: (DanmakuProvider & { appSecret?: string }) | undefined = stored
     ? { ...stored }

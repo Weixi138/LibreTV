@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
 import { fetchUpstream, fetchUpstreamJson, getCache, setCache } from '@/lib/fetch-utils';
-import { checkUpstreamAllowed } from '@/lib/ssrf';
-import { decryptApiKey, readServerStore, type DanmakuProvider, type ServerStoreData } from '@/lib/server-store';
+import { checkUpstreamAllowed, isAllowedInternalDanmakuUrl } from '@/lib/ssrf';
+import {
+  decryptApiKey,
+  getEffectiveDanmakuProviders,
+  readServerStore,
+  type DanmakuProvider,
+  type ServerStoreData,
+} from '@/lib/server-store';
 import { normalizeTitle } from '@/lib/cms-parser';
 import {
   cleanDanmakuSearchTitle,
@@ -15,10 +21,16 @@ import {
   pickEpisodeByTitle,
   type DanmakuDiagnostic,
   type DanmakuItem,
+  type DanmakuMeta,
   type DandanSearchAnimeRaw,
 } from '@/lib/danmaku';
 import { buildDandanAuthHeaders } from '@/lib/danmaku-sign';
 import { computeZxzDanmakuId } from '@/lib/danmaku-zxz';
+import {
+  fetchPlatformDirectDanmaku,
+  matchDandanEpisodeByMediaUrl,
+  type DandanMatchCandidate,
+} from '@/lib/danmaku-platforms';
 
 export const runtime = 'nodejs';
 
@@ -26,17 +38,11 @@ const DANMAKU_CACHE_TTL_MS = 15 * 60 * 1000;
 /** 空结果只短暂缓存，避免「刚配好源仍返回空」的错觉 */
 const DANMAKU_EMPTY_CACHE_TTL_MS = 30 * 1000;
 
-export interface DanmakuMeta {
-  /** 后台已保存的弹幕源总数（含未启用/未配置地址） */
-  configuredProviders: number;
-  /** 本次实际参与请求的已启用源数量 */
-  enabledProviders: number;
-  /** 是否存在可检索剧集目录的弹弹play 兼容源 */
-  hasPublicCatalogProvider: boolean;
-  /** 当前请求是否因缺少外部平台链接而只能落到私有哈希 */
-  needBindMediaUrl: boolean;
-  hint?: 'ok' | 'no_results' | 'no_catalog_provider' | 'bind_media_url';
-}
+/** sources 展示上限：避免多源聚合后把侧栏撑爆 */
+const MAX_SOURCES_DISPLAYED = 12;
+
+/** 对外复用共享包的弹幕元信息定义，避免前后端各写一份而漂移 */
+export type { DanmakuMeta } from '@/lib/danmaku';
 
 export interface DanmakuCommentsResult {
   comments: DanmakuItem[];
@@ -51,6 +57,31 @@ export interface DanmakuCommentsResult {
   meta: DanmakuMeta;
 }
 
+interface ProviderFetchParams {
+  title: string;
+  episode: number;
+  episodeId?: number;
+  zxzVideoId: string;
+  /** 播放页绑定的外部平台链接（B站/腾讯/爱奇艺/优酷/芒果TV） */
+  mediaUrl?: string;
+}
+
+interface ProviderFetchOutcome {
+  items: DanmakuItem[];
+  diagnostic: DanmakuDiagnostic;
+  matchedAnimeTitle?: string;
+  matchedEpisodeTitle?: string;
+  episodeId?: number;
+}
+
+/**
+ * 该 URL 是否就是 DANMAKU_INTERNAL_URL 精确指向的内部侧车。
+ * 仅这种情况下才向 fetchUpstream 传 allowPrivate，其余一律走严格口径。
+ */
+function isInternalDanmakuTarget(url: string): boolean {
+  return isAllowedInternalDanmakuUrl(url);
+}
+
 async function fetchDandanJson(
   url: string,
   provider: DanmakuProvider,
@@ -63,26 +94,39 @@ async function fetchDandanJson(
     ...(provider.headers ?? {}),
     ...buildDandanAuthHeaders(provider.appId, decryptApiKey(provider.appSecretEncrypted ?? '', store), url, Date.now()),
   };
-  return fetchUpstreamJson<unknown>(url, { timeoutMs: 7000, signal, headers });
+  return fetchUpstreamJson<unknown>(url, {
+    timeoutMs: 7000,
+    signal,
+    headers,
+    // 只有精确命中内部侧车 origin 时才放行内网；公网源行为丝毫不变
+    allowPrivate: isInternalDanmakuTarget(url),
+  });
+}
+
+/** dandan-compat 源是否可用（内部侧车按 origin 白名单放行，其余走全局 SSRF 尺子） */
+async function checkProviderAllowed(url: string): Promise<{ ok: boolean; reason?: string }> {
+  if (isInternalDanmakuTarget(url)) return { ok: true };
+  const verdict = await checkUpstreamAllowed(url);
+  return verdict.ok ? { ok: true } : { ok: false, reason: verdict.reason };
 }
 
 /**
  * 单源拉取：
- * - dandan-compat：search/episodes → comment/{episodeId}
+ * - dandan-compat：search/episodes（或按绑定链接 match）→ comment/{episodeId}
  * - direct-template：{title}/{episode}/{episodeId}/{url} 模板
  * - xml-url：B站标准 XML
  */
 async function fetchFromProvider(
   provider: DanmakuProvider,
-  params: { title: string; episode: number; episodeId?: number; zxzVideoId: string },
+  params: ProviderFetchParams,
   store: ServerStoreData
-): Promise<{ items: DanmakuItem[]; diagnostic: DanmakuDiagnostic; matchedAnimeTitle?: string; matchedEpisodeTitle?: string; episodeId?: number }> {
+): Promise<ProviderFetchOutcome> {
   const start = Date.now();
   const baseDiagnostic = { providerName: provider.name, ok: false, count: 0 };
   if (!/^https?:\/\//i.test(provider.url || '')) {
     return { items: [], diagnostic: { ...baseDiagnostic, error: '未配置有效接口地址' } };
   }
-  const verdict = await checkUpstreamAllowed(provider.url);
+  const verdict = await checkProviderAllowed(provider.url);
   if (!verdict.ok) {
     return { items: [], diagnostic: { ...baseDiagnostic, error: verdict.reason } };
   }
@@ -91,12 +135,13 @@ async function fetchFromProvider(
     if (provider.type === 'zxz-danmuku') {
       const base = provider.url.replace(/\/+$/, '');
       const url = `${base}/?mode=artplayer&type=json&id=${encodeURIComponent(params.zxzVideoId)}`;
-      const finalVerdict = await checkUpstreamAllowed(url);
+      const finalVerdict = await checkProviderAllowed(url);
       if (!finalVerdict.ok) {
         return { items: [], diagnostic: { ...baseDiagnostic, error: finalVerdict.reason } };
       }
       const res = await fetchUpstream(url, {
         timeoutMs: 7000,
+        allowPrivate: isInternalDanmakuTarget(url),
         headers: {
           Accept: 'application/json, text/plain, */*',
           'User-Agent': 'LibreTV/4.0',
@@ -112,13 +157,16 @@ async function fetchFromProvider(
     }
 
     if (provider.type === 'xml-url') {
-      const url = fillDanmakuTemplate(provider.url, params);
+      const url = fillDanmakuTemplate(provider.url, { ...params, url: params.mediaUrl });
       // 模板展开后的最终 URL 可能被参数重定向到内网，必须重新校验
-      const finalVerdict = await checkUpstreamAllowed(url);
+      const finalVerdict = await checkProviderAllowed(url);
       if (!finalVerdict.ok) {
         return { items: [], diagnostic: { ...baseDiagnostic, error: finalVerdict.reason } };
       }
-      const res = await fetchUpstream(url, { timeoutMs: 7000 });
+      const res = await fetchUpstream(url, {
+        timeoutMs: 7000,
+        allowPrivate: isInternalDanmakuTarget(url),
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const items = parseCustomDanmakuPayload(await res.text(), provider.name);
       return {
@@ -128,18 +176,22 @@ async function fetchFromProvider(
     }
 
     if (provider.type === 'direct-template') {
-      const url = fillDanmakuTemplate(provider.url, params);
+      const url = fillDanmakuTemplate(provider.url, { ...params, url: params.mediaUrl });
       const headers = {
         Accept: 'application/json',
         'User-Agent': 'LibreTV/3.1',
         ...(provider.headers ?? {}),
       };
       // 与 /api/admin/danmaku/test 保持一致：先校验展开后的最终 URL
-      const finalVerdict = await checkUpstreamAllowed(url);
+      const finalVerdict = await checkProviderAllowed(url);
       if (!finalVerdict.ok) {
         return { items: [], diagnostic: { ...baseDiagnostic, error: finalVerdict.reason } };
       }
-      const res = await fetchUpstream(url, { timeoutMs: 7000, headers });
+      const res = await fetchUpstream(url, {
+        timeoutMs: 7000,
+        headers,
+        allowPrivate: isInternalDanmakuTarget(url),
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       // 兼容 JSON 与 B站 XML：统一按文本解析
       const items = parseCustomDanmakuPayload(await res.text(), provider.name);
@@ -155,6 +207,22 @@ async function fetchFromProvider(
     let episodeId = params.episodeId;
     let matchedAnimeTitle: string | undefined;
     let matchedEpisodeTitle: string | undefined;
+
+    // 绑定了外部平台链接时，先把链接透传给 danmu_api 的匹配能力：
+    // 腾讯视频/爱奇艺/优酷/芒果TV 没有可直连的公开弹幕接口，这条路是主要命中来源
+    if (!episodeId && params.mediaUrl) {
+      const matched: DandanMatchCandidate | null = await matchDandanEpisodeByMediaUrl({
+        baseUrl: base,
+        mediaUrl: params.mediaUrl,
+        headers: provider.headers,
+        timeoutMs: 7000,
+      });
+      if (matched) {
+        episodeId = matched.episodeId;
+        matchedAnimeTitle = matched.animeTitle;
+        matchedEpisodeTitle = matched.episodeTitle;
+      }
+    }
 
     if (!episodeId) {
       const searchUrl = `${base}/api/v2/search/episodes?anime=${encodeURIComponent(searchTitle)}`;
@@ -218,6 +286,19 @@ function similarity(text: string, target: string): number {
 }
 
 /**
+ * 汇总上游弹幕自带的平台/来源标识。
+ * 弹弹play 把平台写在 `p` 段第 4 位（如 `[BiliBili]` / `[Tencent]` / `[Iqiyi]`），
+ * 解析器已经落到 `item.source` 上，这里统一汇入 sources 供前端展示，
+ * 让「全网弹幕」到底来自哪几个平台一目了然。
+ */
+function collectItemSources(items: DanmakuItem[], target: Set<string>): void {
+  for (const item of items) {
+    const label = (item.source || '').trim();
+    if (label) target.add(label);
+  }
+}
+
+/**
  * GET /api/danmaku
  * - action=search&title=...：返回候选弹幕剧集列表（遍历所有已启用的 dandan-compat 源）
  * - 默认：按 title + episode 或显式 episodeId 聚合所有已启用弹幕源，去重并缓存
@@ -235,7 +316,9 @@ export async function GET(req: Request) {
   const mediaUrl = (searchParams.get('mediaUrl') || '').trim();
 
   const store = readServerStore();
-  const allProviders = store.danmakuConfig?.providers ?? [];
+  // 生效源：url 为空的 dandan-compat 自动回落到 DANMAKU_INTERNAL_URL / DEFAULT_DANMAKU_API_URL，
+  // Docker 一键启动即可直接命中全网弹幕，无需先在后台手工填地址
+  const allProviders = getEffectiveDanmakuProviders(store);
   const providers = allProviders
     .filter((p) => p.enabled && /^https?:\/\//i.test(p.url || ''))
     .sort((a, b) => a.priority - b.priority);
@@ -263,7 +346,7 @@ export async function GET(req: Request) {
         try {
           const base = provider.url.replace(/\/+$/, '');
           const url = `${base}/api/v2/search/episodes?anime=${encodeURIComponent(cleanDanmakuSearchTitle(title) || title)}`;
-          const verdict = await checkUpstreamAllowed(url);
+          const verdict = await checkProviderAllowed(url);
           if (!verdict.ok) return [];
           const raw = await fetchDandanJson(url, provider, store, req.signal);
           return normalizeDandanSearchResponse(raw).map((a) => ({
@@ -298,7 +381,7 @@ export async function GET(req: Request) {
 
   const blockedWords = store.danmakuConfig?.blockedWords ?? [];
 
-  if (providers.length === 0) {
+  if (providers.length === 0 && !mediaUrl) {
     const result: DanmakuCommentsResult = {
       comments: [],
       sources: [],
@@ -317,12 +400,18 @@ export async function GET(req: Request) {
   let matchedEpisodeTitle: string | undefined;
   let resolvedEpisodeId: number | undefined = explicitEpisodeId || undefined;
 
+  // 绑定了外部平台链接时，内置直链解析与各弹幕源并行跑，互不阻塞
+  const platformPromise = mediaUrl
+    ? fetchPlatformDirectDanmaku({ mediaUrl }).catch(() => null)
+    : Promise.resolve(null);
+
   const outcomes = await Promise.all(
     providers.map((provider) =>
-      fetchFromProvider(provider, { title, episode, episodeId: resolvedEpisodeId, zxzVideoId }, store).then((outcome) => ({
+      fetchFromProvider(
         provider,
-        outcome,
-      }))
+        { title, episode, episodeId: resolvedEpisodeId, zxzVideoId, mediaUrl: mediaUrl || undefined },
+        store
+      ).then((outcome) => ({ provider, outcome }))
     )
   );
 
@@ -330,6 +419,8 @@ export async function GET(req: Request) {
     diagnostics.push(outcome.diagnostic);
     if (outcome.items.length > 0) {
       sources.add(provider.name);
+      // 保留上游携带的平台标识（弹弹play 的 [BiliBili] / [Tencent] / [Iqiyi] 等）
+      collectItemSources(outcome.items, sources);
       rawItems.push(...outcome.items);
     }
     if (!matchedAnimeTitle && outcome.matchedAnimeTitle) matchedAnimeTitle = outcome.matchedAnimeTitle;
@@ -337,10 +428,20 @@ export async function GET(req: Request) {
     if (!resolvedEpisodeId && outcome.episodeId) resolvedEpisodeId = outcome.episodeId;
   }
 
+  // 内置 B站直链解析结果合并进同一份原始池，统一走 dedupeDanmaku 去重
+  const platformResult = await platformPromise;
+  if (platformResult) {
+    diagnostics.push(...platformResult.diagnostics);
+    if (platformResult.items.length > 0) {
+      collectItemSources(platformResult.items, sources);
+      rawItems.push(...platformResult.items);
+    }
+  }
+
   const deduped = dedupeDanmaku(rawItems, blockedWords);
   const result: DanmakuCommentsResult = {
     comments: deduped,
-    sources: Array.from(sources),
+    sources: Array.from(sources).slice(0, MAX_SOURCES_DISPLAYED),
     matchedAnimeTitle,
     matchedEpisodeTitle,
     episodeId: resolvedEpisodeId,
@@ -369,4 +470,3 @@ export async function GET(req: Request) {
   );
   return NextResponse.json(result);
 }
-

@@ -28,7 +28,7 @@ fi
 HOST_PORT="$(grep -E '^HOST_PORT=' "$APP_DIR/.env" | tail -n 1 | cut -d'=' -f2 | tr -d '\r' || true)"
 HOST_PORT="${HOST_PORT:-8080}"
 
-echo "[INFO] 开始构建并启动 LibreTV v4.0 三容器（api / web / nginx），对外端口：${HOST_PORT}"
+echo "[INFO] 开始构建并启动 LibreTV v4.0 四容器（api / danmu-api / web / nginx），对外端口：${HOST_PORT}"
 docker compose up -d --build --remove-orphans
 
 echo "[INFO] 等待健康检查 http://127.0.0.1:${HOST_PORT}/api/health ..."

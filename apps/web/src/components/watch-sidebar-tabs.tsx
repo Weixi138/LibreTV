@@ -7,7 +7,13 @@ import { SPRING_SNAPPY } from './motion';
 import { EmptyState, LoadingState } from './states';
 import { cn } from '@/lib/utils';
 import { isEpisodeSpoilerProtected } from '@/lib/series-link';
-import type { DanmakuDiagnostic, DanmakuSearchAnime, DanmakuSettings } from '@/lib/danmaku';
+import {
+  DANMAKU_NO_CATALOG_PROVIDER_HINT,
+  type DanmakuDiagnostic,
+  type DanmakuMeta,
+  type DanmakuSearchAnime,
+  type DanmakuSettings,
+} from '@/lib/danmaku';
 import type { SubtitleCue, SubtitleLangMode, SubtitleSettings } from '@/lib/subtitle';
 import type { SkipMark } from '@/lib/skip-marks';
 import {
@@ -48,6 +54,10 @@ interface WatchSidebarTabsProps {
   danmakuSources: string[];
   danmakuMatchedTitle?: string;
   danmakuDiagnostics: DanmakuDiagnostic[];
+  /** /api/danmaku 下发的弹幕源诊断元信息 */
+  danmakuMeta?: DanmakuMeta | null;
+  /** 空弹幕的原因说明（由 watch 页统一计算，避免两处文案各说一套） */
+  danmakuHint?: string;
   danmakuLoading: boolean;
   videoTitle: string;
   onManualMatchEpisodeId: (episodeId: number, label: string) => void;
@@ -99,6 +109,8 @@ export function WatchSidebarTabs({
   danmakuSources,
   danmakuMatchedTitle,
   danmakuDiagnostics,
+  danmakuMeta,
+  danmakuHint,
   danmakuLoading,
   videoTitle,
   onManualMatchEpisodeId,
@@ -130,6 +142,7 @@ export function WatchSidebarTabs({
   const [manualOpen, setManualOpen] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState(videoTitle);
   const [searchResults, setSearchResults] = useState<DanmakuSearchAnime[]>([]);
+  const [searchHint, setSearchHint] = useState<string | undefined>(undefined);
   const [searchingDanmaku, setSearchingDanmaku] = useState(false);
   const [blockedWordInput, setBlockedWordInput] = useState('');
   const [blockedRegexInput, setBlockedRegexInput] = useState('');
@@ -156,12 +169,17 @@ export function WatchSidebarTabs({
     const q = searchKeyword.trim();
     if (!q) return;
     setSearchingDanmaku(true);
+    setSearchHint(undefined);
     try {
       const res = await fetch(`/api/danmaku?action=search&title=${encodeURIComponent(q)}`);
-      const data = (await res.json()) as { animes?: DanmakuSearchAnime[] };
+      const data = (await res.json()) as { animes?: DanmakuSearchAnime[]; hint?: string };
       setSearchResults(data.animes ?? []);
+      // 服务端明确「没有可检索的聚合目录源」时必须如实转达，
+      // 否则用户只会看到「暂无匹配剧集」并误以为自己搜错了
+      setSearchHint(data.hint);
     } catch {
       setSearchResults([]);
+      setSearchHint(undefined);
     } finally {
       setSearchingDanmaku(false);
     }
@@ -454,6 +472,22 @@ export function WatchSidebarTabs({
                   ? `已匹配 ${danmakuCount} 条${danmakuSources.length ? ` · ${danmakuSources.slice(0, 3).join(' / ')}` : ''}`
                   : '暂未匹配到弹幕，可手动搜剧集 ID'}
             </p>
+            {/* 弹幕源状态徽标：把 meta 四个字段（有无全网聚合目录 / 已启用 / 已配置）如实呈现，
+                避免「什么都没有」被误读成故障 */}
+            {!danmakuLoading && danmakuCount === 0 && danmakuMeta && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-chip text-[10px] text-muted tabular-nums">
+                <Icon name="server" className="w-3 h-3" />
+                {danmakuMeta.hasPublicCatalogProvider ? '含全网聚合目录源' : '仅站内公共弹幕库'}
+                <span className="text-faint">
+                  {danmakuMeta.enabledProviders}/{danmakuMeta.configuredProviders}
+                </span>
+              </span>
+            )}
+            {danmakuHint && (
+              <p className="rounded-xl bg-chip/70 border border-line/60 px-2.5 py-2 text-[11px] leading-relaxed text-muted">
+                {danmakuHint}
+              </p>
+            )}
             {danmakuDiagnostics.length > 0 && (
               <div className="rounded-xl bg-chip/60 px-2.5 py-2 space-y-1">
                 {danmakuDiagnostics.map((d, i) => (
@@ -842,7 +876,13 @@ export function WatchSidebarTabs({
                     </div>
                   ))}
                   {!searchingDanmaku && searchResults.length === 0 && (
-                    <p className="text-[10px] text-faint text-center py-2">暂无匹配剧集</p>
+                    searchHint === 'no_catalog_provider' ? (
+                      <p className="text-[11px] leading-relaxed text-muted rounded-lg bg-surface border border-line/60 px-2.5 py-2">
+                        {DANMAKU_NO_CATALOG_PROVIDER_HINT}
+                      </p>
+                    ) : (
+                      <p className="text-[10px] text-faint text-center py-2">暂无匹配剧集</p>
+                    )
                   )}
                 </div>
               </div>

@@ -30,6 +30,12 @@ interface DanmakuEmitterProps {
   /** 当前已加载的弹幕数量：用于发射条右侧连接状态胶囊 */
   danmakuCount?: number;
   danmakuLoading?: boolean;
+  /**
+   * 空弹幕的原因说明（来源 /api/danmaku 的 meta.hint）：
+   * 未接入全网聚合源或需要绑定官方播放链接时，直接在发射条下方说清原因与两条出路，
+   * 而不是让用户对着「暂无弹幕」发呆。
+   */
+  hint?: string;
 }
 
 /**
@@ -47,6 +53,7 @@ export function DanmakuEmitter({
   activeProviderLabel = 'danmu.zxz.ee',
   danmakuCount,
   danmakuLoading = false,
+  hint,
 }: DanmakuEmitterProps) {
   const [text, setText] = useState('');
   const [color, setColor] = useState<string>('#FFFFFF');
@@ -209,6 +216,13 @@ export function DanmakuEmitter({
           </button>
         )}
       </form>
+
+      {/* 空弹幕原因说明：仅在确有诊断结论时出现，避免常态噪声 */}
+      {hint && (
+        <p className="mt-2 rounded-2xl bg-chip/70 border border-line/60 px-3 py-2 text-[11px] leading-relaxed text-muted">
+          {hint}
+        </p>
+      )}
 
       {/* 绑定外部平台链接微弹窗 */}
       {bindOpen && (

@@ -386,6 +386,47 @@ export interface DanmakuDiagnostic {
   latencyMs?: number;
 }
 
+// —— 弹幕聚合诊断元信息（/api/danmaku 下发，前后端共用同一份定义） ——
+
+export type DanmakuMetaHint = 'ok' | 'no_results' | 'no_catalog_provider' | 'bind_media_url';
+
+export interface DanmakuMeta {
+  /** 后台已保存的弹幕源总数（含未启用/未配置地址） */
+  configuredProviders: number;
+  /** 本次实际参与请求的已启用源数量 */
+  enabledProviders: number;
+  /** 是否存在可检索剧集目录的弹弹play 兼容源（danmu_api 等全网聚合源） */
+  hasPublicCatalogProvider: boolean;
+  /** 当前请求是否因缺少外部平台链接而只能落到私有哈希 */
+  needBindMediaUrl: boolean;
+  hint?: DanmakuMetaHint;
+}
+
+/**
+ * 未接入全网弹幕聚合源时的统一说明文案。
+ * 前台播放页与手动匹配弹幕框共用同一句，避免两处各说一套；
+ * 文案里给出两条可执行的出路：绑定官方播放链接，或管理员接入 danmu_api。
+ */
+export const DANMAKU_NO_CATALOG_PROVIDER_HINT =
+  '当前未接入全网弹幕聚合源（腾讯/爱奇艺/优酷/芒果/B站），仅启用了站内公共弹幕库；可点击绑定官方播放链接，或由管理员在 /admin?tab=danmaku 接入 danmu_api';
+
+/**
+ * 把弹幕元信息翻译成一句人话解释；没有解释必要时返回 undefined。
+ *
+ * 触发条件刻意与需求对齐：只有「弹幕数为 0」且 hint 明确指向
+ * `no_catalog_provider` / `bind_media_url` 时才提示，避免正常拿到弹幕时噪声刷屏。
+ */
+export function explainDanmakuMeta(
+  meta: DanmakuMeta | null | undefined,
+  loadedCount = 0
+): string | undefined {
+  if (!meta || loadedCount > 0) return undefined;
+  if (meta.hint === 'no_catalog_provider' || meta.hint === 'bind_media_url') {
+    return DANMAKU_NO_CATALOG_PROVIDER_HINT;
+  }
+  return undefined;
+}
+
 /** 填充 direct-template 占位符；无占位符时把 title/episode 追加为 query 参数 */
 export function fillDanmakuTemplate(
   template: string,

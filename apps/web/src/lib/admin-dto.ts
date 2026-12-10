@@ -199,6 +199,8 @@ export interface DanmakuConfig {
   providers: DanmakuProvider[];
   blockedWords: string[];
   subtitleSources: SubtitleSource[];
+  /** 部署环境注入的 dandan-compat 回落地址（如 docker-compose 内置的 danmu-api 侧车） */
+  fallbackUrl?: string;
 }
 
 export interface FeedbackItem {
