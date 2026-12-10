@@ -444,11 +444,12 @@ function LiveContent() {
               )}
             </div>
 
-            {/* 分屏选台轻弹层：复用同一频道列表数据，不额外请求 */}
+            {/* 分屏选台轻弹层：复用同一频道列表数据，不额外请求。
+                z-[60]/[61] 与全局抽屉（60）、命令板（65）同一阶梯，压住频道侧栏与顶栏 */}
             {slotPicker !== null && (
               <>
-                <div className="fixed inset-0 z-40 bg-black/30" aria-hidden onClick={() => setSlotPicker(null)} />
-                <div className="fixed z-50 inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] mx-auto max-w-md rounded-2xl bg-surface border border-line shadow-2xl p-3 animate-fade-in">
+                <div className="fixed inset-0 z-[60] bg-black/30" aria-hidden onClick={() => setSlotPicker(null)} />
+                <div className="fixed z-[61] inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] mx-auto max-w-md rounded-2xl bg-surface border border-line shadow-2xl p-3 animate-fade-in">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm font-semibold text-content">
                       为分屏 {slotPicker + 1} 选择频道
@@ -664,10 +665,10 @@ function LiveContent() {
             )}
           </div>
 
-          {/* 移动端抽屉遮罩 */}
+          {/* 移动端抽屉遮罩：比纯模态更轻，让上方播放画布保持可辨（边看边选台） */}
           {listOpen && (
             <div
-              className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+              className="fixed inset-0 z-40 bg-black/30 lg:hidden"
               aria-hidden="true"
               onClick={() => setListOpen(false)}
             />
@@ -677,9 +678,12 @@ function LiveContent() {
           <aside
             className={cn(
               'bg-surface-raised border border-line flex-col overflow-hidden',
-              'fixed inset-x-0 bottom-0 z-50 h-[75vh] rounded-t-2xl shadow-2xl',
+              // 移动端抽屉：58dvh 定高让内部列表可滚动，同时把上方播放画布留给用户（边看直播边选台）
+              'fixed inset-x-0 bottom-0 z-50 h-[58dvh] max-h-[58dvh] rounded-t-2xl shadow-2xl',
               listOpen ? 'flex' : 'hidden',
-              'lg:sticky lg:top-20 lg:flex lg:h-[calc(100vh-6.5rem)] lg:rounded-xl lg:shadow-none'
+              // 桌面端必须显式重置 inset / bottom / z-50：否则侧栏会压住顶栏（z-40，含用户菜单与公告下拉）、
+              // 全局抽屉（z-60）与命令板（z-65）。这里收回到文档流定位并降到 z-10。
+              'lg:sticky lg:inset-auto lg:top-[88px] lg:z-10 lg:flex lg:h-[calc(100vh-7rem)] lg:max-h-none lg:rounded-xl lg:shadow-none'
             )}
           >
             {/* 抽屉把手栏（仅移动端） */}

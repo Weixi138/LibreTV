@@ -8,6 +8,8 @@ import { api } from '@/lib/client-api';
 import type { SearchResultItem, VideoDetail } from '@/lib/types';
 import { buildWatchUrl, cn } from '@/lib/utils';
 import { formatRemarks } from '@/lib/remarks';
+// 简介类字段兜底清洗：接口已清洗，本地缓存的旧详情仍可能是原始富文本
+import { sanitizeVodText } from '@/lib/cms-parser';
 import { SmartImage } from './smart-image';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { useToast } from './toast';
@@ -171,8 +173,10 @@ function DetailModalInner({ item, onClose }: { item: SearchResultItem; onClose: 
 
   const episodes = detail ? (reversed ? [...detail.episodes].reverse() : detail.episodes) : [];
   const info = detail?.videoInfo;
-  const directors = parsePeopleTags(info?.director);
-  const actors = parsePeopleTags(info?.actor);
+  // 渲染与入库共用同一份清洗结果，避免两处口径不一致
+  const desc = sanitizeVodText(info?.desc);
+  const directors = parsePeopleTags(sanitizeVodText(info?.director));
+  const actors = parsePeopleTags(sanitizeVodText(info?.actor));
   const antiSpoilerEnabled = Boolean(libraryEntry?.status === 'watching' && (libraryEntry.antiSpoiler ?? true));
   const watchedEp = libraryEntry?.watchedEpisode ?? 0;
 
@@ -225,9 +229,9 @@ function DetailModalInner({ item, onClose }: { item: SearchResultItem; onClose: 
       typeName: info?.typeName || item.typeName,
       year: info?.year || item.year,
       area: info?.area || item.area,
-      director: info?.director,
-      actor: info?.actor,
-      desc: info?.desc,
+      director: sanitizeVodText(info?.director),
+      actor: sanitizeVodText(info?.actor),
+      desc,
       status,
       totalEpisodes: detail?.episodes.length ?? libraryEntry?.totalEpisodes ?? 1,
       watchedEpisode: libraryEntry?.watchedEpisode ?? 0,
@@ -251,7 +255,7 @@ function DetailModalInner({ item, onClose }: { item: SearchResultItem; onClose: 
     router.push(`/?s=${encodeURIComponent(name)}`);
   };
 
-  const remarks = formatRemarks(info?.remarks);
+  const remarks = formatRemarks(sanitizeVodText(info?.remarks));
   const metaChips = [info?.typeName, info?.year, info?.area, remarks].filter(Boolean) as string[];
 
   return (
@@ -449,7 +453,7 @@ function DetailModalInner({ item, onClose }: { item: SearchResultItem; onClose: 
                   )}
 
                   {/* 简介（支持剧透防火墙轻度模糊） */}
-                  {info?.desc && (
+                  {desc && (
                     <p
                       onClick={() => antiSpoilerEnabled && setSpoilerRevealed((v) => !v)}
                       className={cn(
@@ -460,7 +464,7 @@ function DetailModalInner({ item, onClose }: { item: SearchResultItem; onClose: 
                       )}
                       title={antiSpoilerEnabled && !spoilerRevealed ? '剧透防火墙已开启：悬停或点击显露简介' : undefined}
                     >
-                      {info.desc}
+                      {desc}
                     </p>
                   )}
                 </div>

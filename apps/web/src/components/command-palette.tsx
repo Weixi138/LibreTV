@@ -373,8 +373,9 @@ function CommandPaletteBody({
   const suggestAi = looksLikeNaturalLanguageQuery(query);
 
   return (
+    // z-[65]：命令板必须压在全局抽屉（z-60）之上，与换源面板同级，低于确认弹窗（z-80）
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] sm:pt-[14vh] px-4 bg-black/35 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-[65] flex items-start justify-center pt-[10vh] sm:pt-[14vh] px-4 bg-black/35 backdrop-blur-sm animate-fade-in"
       onClick={close}
       role="dialog"
       aria-modal="true"

@@ -11,6 +11,7 @@ import {
   parseDetailPageHtml,
   parsePlayRoutes,
   parseSearchList,
+  sanitizeVodText,
 } from './cms-parser';
 
 const source = { key: 'test', name: '测试源', url: 'https://api.example.com/provide/vod' };
@@ -91,6 +92,56 @@ describe('extractM3u8FromText', () => {
   });
 });
 
+describe('sanitizeVodText', () => {
+  it('剥离段落标签并把 &nbsp; 收敛为空格', () => {
+    expect(sanitizeVodText('<p>&nbsp;&nbsp;你好</p>')).toBe('你好');
+    expect(sanitizeVodText('<p>三体&nbsp;科幻</p>')).toBe('三体 科幻');
+    expect(sanitizeVodText('<div>简介</div><div>第二段</div>')).toBe('简介\n第二段');
+  });
+
+  it('br 与 li 转换为换行，其余标签换成空格', () => {
+    expect(sanitizeVodText('第一行<br/>第二行<br>第三行')).toBe('第一行\n第二行\n第三行');
+    expect(sanitizeVodText('<ul><li>甲</li><li>乙</li></ul>')).toBe('甲\n乙');
+    expect(sanitizeVodText('简介<b>加粗</b>内容')).toBe('简介 加粗 内容');
+  });
+
+  it('解码命名实体与十进制 / 十六进制数字实体', () => {
+    expect(sanitizeVodText('&#39;剧名&#39;')).toBe("'剧名'");
+    expect(sanitizeVodText('&ldquo;别名&rdquo;&lsquo;旧&rsquo;')).toBe('“别名”‘旧’');
+    expect(sanitizeVodText('&mdash;&hellip;')).toBe('—…');
+    expect(sanitizeVodText('A&middot;B&nbsp;C')).toBe('A·B C');
+    expect(sanitizeVodText('&#x4E2D;&#X6587;')).toBe('中文');
+    expect(sanitizeVodText('&#10;换行实体')).toBe('换行实体');
+    expect(sanitizeVodText('甲&#10;乙')).toBe('甲\n乙');
+    // 无法识别的实体与非法码点原样保留，不能吞字
+    expect(sanitizeVodText('&unknown;保留')).toBe('&unknown;保留');
+    expect(sanitizeVodText('&#xD800;保留')).toBe('&#xD800;保留');
+  });
+
+  it('兼容二次转义的嵌套实体', () => {
+    expect(sanitizeVodText('&amp;nbsp;简介')).toBe('简介');
+    expect(sanitizeVodText('&amp;lt;b&amp;gt;粗体&amp;lt;/b&amp;gt;')).toBe('粗体');
+    expect(sanitizeVodText('A&amp;amp;B')).toBe('A&B');
+  });
+
+  it('折叠多余空白与连续空行', () => {
+    expect(sanitizeVodText('  多   个     空格  ')).toBe('多 个 空格');
+    expect(sanitizeVodText('甲\n\n\n\n乙')).toBe('甲\n乙');
+    expect(sanitizeVodText('<p>甲</p><p></p><p>乙</p>')).toBe('甲\n乙');
+  });
+
+  it('空值、纯标签与非字符串返回 undefined', () => {
+    expect(sanitizeVodText('')).toBeUndefined();
+    expect(sanitizeVodText('   \n ')).toBeUndefined();
+    expect(sanitizeVodText('<p>&nbsp;</p>')).toBeUndefined();
+    expect(sanitizeVodText('<div></div>')).toBeUndefined();
+    expect(sanitizeVodText(undefined)).toBeUndefined();
+    expect(sanitizeVodText(null)).toBeUndefined();
+    expect(sanitizeVodText(123)).toBeUndefined();
+    expect(sanitizeVodText({ toString: () => 'x' })).toBeUndefined();
+  });
+});
+
 describe('parseDetail', () => {
   it('解析详情并提取分集', () => {
     const data = {
@@ -114,6 +165,30 @@ describe('parseDetail', () => {
   it('空列表抛错', () => {
     expect(() => parseDetail({ list: [] }, source)).toThrow();
   });
+
+  it('清洗简介 / 备注 / 导演 / 主演中的标签与实体', () => {
+    const data = {
+      list: [
+        {
+          vod_name: '三体',
+          vod_content: '<p>科幻剧&nbsp;改编&hellip;</p>',
+          vod_remarks: '更新至<em>12</em>集',
+          vod_director: '导演&nbsp;甲',
+          vod_actor: '张三&amp;李四',
+        },
+      ],
+    };
+    const detail = parseDetail(data, source);
+    expect(detail.videoInfo.desc).toBe('科幻剧 改编…');
+    expect(detail.videoInfo.remarks).toBe('更新至 12 集');
+    expect(detail.videoInfo.director).toBe('导演 甲');
+    expect(detail.videoInfo.actor).toBe('张三&李四');
+  });
+
+  it('清洗后为空的简介字段不写入 videoInfo', () => {
+    const data = { list: [{ vod_name: 'X', vod_content: '<p>&nbsp;</p>' }] };
+    expect(parseDetail(data, source).videoInfo.desc).toBeUndefined();
+  });
 });
 
 describe('parseDetailPageHtml', () => {
@@ -133,6 +208,12 @@ describe('parseDetailPageHtml', () => {
     const html = '$https://vip.ffzy.com/20231101/12345_abcdef/index.m3u8';
     const detail = parseDetailPageHtml(html, source);
     expect(detail.episodes).toContain('https://vip.ffzy.com/20231101/12345_abcdef/index.m3u8');
+  });
+
+  it('详情页简介同样清洗段落标签与实体', () => {
+    const html = `<h1>庆余年</h1><div class="sketch"><p>&nbsp;简介&nbsp;第一段</p><p>第二段&hellip;</p></div>`;
+    const detail = parseDetailPageHtml(html, source);
+    expect(detail.videoInfo.desc).toBe('简介 第一段\n第二段…');
   });
 });
 

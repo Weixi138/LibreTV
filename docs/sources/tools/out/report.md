@@ -42,36 +42,38 @@
 
 ## 已剔除的成人标记源（不进交付物）
 
-| 名称 | API | 分类数 | 成人分类占比 | 镜像 |
-| --- | --- | ---: | ---: | ---: |
-| 辣椒资源 | http://apilj.com/api.php/provide/vod | 30 | 0.30 | 0 |
-| 鲨鱼资源 | https://shayuapi.com/api.php/provide/vod | 22 | 0.45 | 0 |
-| 155资源 | https://155api.com/api.php/provide/vod | 24 | 0.67 | 0 |
-| 蕃茄资源 | https://fqzy.me/api.php/provide/vod | 30 | 0.53 | 0 |
-| 精品资源 | https://www.jingpinx.com/api.php/provide/vod | 29 | 0.48 | 0 |
-| 玉兔资源 | https://apiyutu.com/api.php/provide/vod | 25 | 0.52 | 1 |
-| 滴滴资源 | https://api.ddapi.cc/api.php/provide/vod | 28 | 0.29 | 0 |
-| 乐播资源 | https://lbapi9.com/api.php/provide/vod | 17 | 0.59 | 0 |
+> 只记名称、分类结构与占比用于审计；接口地址不入报告、不入任何交付文件。
+
+| 名称 | 分类数 | 成人分类占比 | 镜像 |
+| --- | ---: | ---: | ---: |
+| 辣椒资源 | 30 | 0.30 | 0 |
+| 鲨鱼资源 | 22 | 0.45 | 0 |
+| 155资源 | 24 | 0.67 | 0 |
+| 蕃茄资源 | 30 | 0.53 | 0 |
+| 精品资源 | 29 | 0.48 | 0 |
+| 玉兔资源 | 25 | 0.52 | 1 |
+| 滴滴资源 | 28 | 0.29 | 0 |
+| 乐播资源 | 17 | 0.59 | 0 |
 
 ## 不可用
 
 | 名称 | API | 原因 |
 | --- | --- | --- |
-| 索尼资源 | https://suoniapi.com/api.php/provide/vod | 未通过 |
+| 卧龙资源 | https://wolongzyw.com/api.php/provide/vod | fetch failed |
 | 百度资源 | https://api.apibdzy.com/api.php/provide/vod | fetch failed |
-| 天涯资源 | http://tyyszy.com/api.php/provide/vod | 未通过 |
-| 无尽资源 | https://api.wujinapi.me/api.php/provide/vod | 未通过 |
 | 金蝉资源 | https://zy.jinchancaiji.com/api.php/provide/vod | fetch failed |
 | 闪电资源 | http://sdzyapi.com/api.php/provide/vod | 未通过 |
-| 丫丫资源 | https://cj.yayazy.net/api.php/provide/vod | 未通过 |
+| 无尽资源 | https://api.wujinapi.me/api.php/provide/vod | 未通过 |
+| 天涯资源 | http://tyyszy.com/api.php/provide/vod | 未通过 |
+| 牛牛资源 | https://api.niuniuzy.me/api.php/provide/vod | 未通过 |
 | ckzy采集 | https://ckzy.me/api.php/provide/vod | 未通过 |
 | 新4K采集 | http://cmsyun2.qijiyun.vip/api.php/provide/vod | 未通过 |
-| 牛牛资源 | https://api.niuniuzy.me/api.php/provide/vod | 未通过 |
-| 乐视资源 | https://leshiapi.com/api.php/provide/vod | fetch failed |
-| 无尽采集 | https://api.wujinapi.net/api.php/provide/vod | 未通过 |
-| 卧龙资源 | https://wolongzyw.com/api.php/provide/vod | fetch failed |
-| 天涯资源 | https://tyyszyapi.com/api.php/provide/vod | 未通过 |
-| wujincc | https://api.wujinapi.cc/api.php/provide/vod | 未通过 |
+| 海外看资源 | https://haiwaikan.com/api.php/provide/vod | 非JSON:<!doctype html><html lan |
 | 快帆资源 | https://api.kuaifan.tv/api.php/provide/vod | fetch failed |
-| 小绵阳资源 | https://vs.okcdn100.top/api.php/provide/vod | HTTP 404 |
-| 海外看资源 | https://haiwaikan.com/api.php/provide/vod | fetch failed |
+| 乐视资源 | https://leshiapi.com/api.php/provide/vod | fetch failed |
+| 天涯资源 | https://tyyszyapi.com/api.php/provide/vod | 未通过 |
+| 无尽采集 | https://api.wujinapi.net/api.php/provide/vod | 未通过 |
+| 索尼资源 | https://suoniapi.com/api.php/provide/vod | 未通过 |
+| 小绵阳资源 | https://vs.okcdn100.top/api.php/provide/vod | fetch failed |
+| wujincc | https://api.wujinapi.cc/api.php/provide/vod | 未通过 |
+| 丫丫资源 | https://cj.yayazy.net/api.php/provide/vod | 未通过 |

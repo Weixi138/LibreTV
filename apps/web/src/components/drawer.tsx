@@ -206,7 +206,8 @@ export function Drawer({
 
   return (
     // 非模态时容器只用于定位：pointer-events-none 让抽屉以外的点击穿透到页面
-    <div className={cn('fixed inset-0 z-50', !modal && 'pointer-events-none')}>
+    // z-[60]：抽屉属于模态层，需高于顶栏（z-40）与页内浮层（z-50），低于命令板（z-65）与确认弹窗（z-80+）
+    <div className={cn('fixed inset-0 z-[60]', !modal && 'pointer-events-none')}>
       {modal && (
         <div
           className={cn(

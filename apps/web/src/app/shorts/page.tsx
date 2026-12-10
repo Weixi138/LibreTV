@@ -72,6 +72,7 @@ export default function ShortsPage() {
   const subtitleSettings = useAppStore((s) => s.subtitleSettings);
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
+  const playerCustomSettings = useAppStore((s) => s.playerCustomSettings);
   const updateSettings = useAppStore((s) => s.updateSettings);
 
   const [genre, setGenre] = useState<ShortsGenre>('all');
@@ -416,6 +417,8 @@ export default function ShortsPage() {
                       onEnded={() => {
                         if (autoplayNext && episodeIndex < episodeUrls.length - 1) goEpisode(episodeIndex + 1);
                       }}
+                      // 与播放页共用同一套三套主题与画面偏好，否则短剧舞台会退回默认蓝色控制条
+                      customSettings={playerCustomSettings}
                     />
                   ) : (
                     <ShortsStagePlaceholder

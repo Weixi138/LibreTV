@@ -1,87 +1,27 @@
 {
   "date": "2026-12-06",
-  "checkedAt": "2026-12-06T14:29:23.383Z",
-  "avg": 4505,
+  "checkedAt": "2026-12-06T14:40:07.670Z",
+  "avg": 4922,
   "results": [
-    {
-      "name": "电影天堂资源",
-      "url": "https://caiji.dyttzyapi.com/api.php/provide/vod",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 1783,
-      "total": 85480,
-      "sample": "庆余年 第一季"
-    },
     {
       "name": "暴风资源",
       "url": "https://bfzy2.tv/api.php/provide/vod",
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 1881,
-      "total": 174435,
+      "ms": 1117,
+      "total": 174436,
       "sample": "庆余年 第一季"
     },
     {
-      "name": "巨量资源",
-      "url": "https://api.juliang.live/api/provide/vod",
+      "name": "优质资源·yyzytv",
+      "url": "https://api.yyzy-tv.vip/inc/apijson.php",
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 1921,
-      "total": 358495,
-      "sample": "庆余年之大赵逍遥王"
-    },
-    {
-      "name": "优质资源·1080zyku",
-      "url": "https://api.1080zyku.com/inc/api_mac10.php",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 1788,
+      "ms": 1822,
       "total": 111303,
-      "sample": "冰雪狙击"
-    },
-    {
-      "name": "魔都资源",
-      "url": "https://www.mdzyapi.com/api.php/provide/vod",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 2894,
-      "total": 92995,
-      "sample": "庆余年之风起沧州"
-    },
-    {
-      "name": "最大资源",
-      "url": "https://api.zuidapi.com/api.php/provide/vod",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 4292,
-      "total": 126745,
-      "sample": "12月6日 26-27赛季英超第14轮 诺丁汉森林VS布莱顿"
-    },
-    {
-      "name": "非凡资源",
-      "url": "https://cj.ffzyapi.com/api.php/provide/vod",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 9506,
-      "total": 99467,
       "sample": "庆余年第二季粤语"
-    },
-    {
-      "name": "金鹰资源·jyzyapi",
-      "url": "https://jyzyapi.com/provide/vod",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 628,
-      "total": 120191,
-      "sample": "庆余年 第二季"
     },
     {
       "name": "ikun",
@@ -89,38 +29,108 @@
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 7863,
+      "ms": 1236,
       "total": 67962,
       "sample": "庆余年第二季"
     },
     {
-      "name": "虎牙资源",
-      "url": "https://www.huyaapi.com/api.php/provide/vod",
+      "name": "电影天堂资源",
+      "url": "https://caiji.dyttzyapi.com/api.php/provide/vod",
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 729,
-      "total": 119114,
+      "ms": 3293,
+      "total": 85480,
+      "sample": "庆余年 第一季"
+    },
+    {
+      "name": "量子资源",
+      "url": "https://cj.lziapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 5105,
+      "total": 167275,
+      "sample": "庆余年第二季"
+    },
+    {
+      "name": "非凡资源",
+      "url": "https://cj.ffzyapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 5421,
+      "total": 99467,
+      "sample": "庆余年第二季粤语"
+    },
+    {
+      "name": "魔都资源",
+      "url": "https://www.mdzyapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 2969,
+      "total": 92995,
+      "sample": "庆余年之风起沧州"
+    },
+    {
+      "name": "巨量资源",
+      "url": "https://api.juliang.live/api/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 6194,
+      "total": 358495,
+      "sample": "庆余年之大赵逍遥王"
+    },
+    {
+      "name": "最大资源",
+      "url": "https://api.zuidapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 1441,
+      "total": 126745,
+      "sample": "12月6日 26-27赛季英超第14轮 诺丁汉森林VS布莱顿"
+    },
+    {
+      "name": "金鹰资源·jyzyapi",
+      "url": "https://jyzyapi.com/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 1197,
+      "total": 120191,
       "sample": "庆余年 第二季"
     },
     {
-      "name": "速播资源",
-      "url": "https://subocj.com/api.php/provide/vod",
+      "name": "无尽资源",
+      "url": "https://api.wujinapi.com/api.php/provide/vod",
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 1177,
-      "total": 120134,
-      "sample": "庆余年 第二季"
+      "ms": 4246,
+      "total": 126743,
+      "sample": "庆余年之风起沧州"
     },
     {
-      "name": "豪华资源",
-      "url": "https://hhzyapi.com/api.php/provide/vod",
+      "name": "优质资源·1080zyku",
+      "url": "https://api.1080zyku.com/inc/api_mac10.php",
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 774,
-      "total": 119302,
+      "ms": 9221,
+      "total": 111303,
+      "sample": "冰雪狙击"
+    },
+    {
+      "name": "光速资源",
+      "url": "https://api.guangsuapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 979,
+      "total": 120212,
       "sample": "庆余年 第二季"
     },
     {
@@ -129,59 +139,9 @@
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 1040,
+      "ms": 4532,
       "total": 118543,
       "sample": "庆余年 第二季"
-    },
-    {
-      "name": "金鹰资源·jinyingzy",
-      "url": "https://jinyingzy.com/api.php/provide/vod",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 2478,
-      "total": 120197,
-      "sample": "庆余年 第二季"
-    },
-    {
-      "name": "量子资源",
-      "url": "https://cj.lziapi.com/api.php/provide/vod",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 12452,
-      "total": 167275,
-      "sample": "庆余年第二季"
-    },
-    {
-      "name": "秒播资源",
-      "url": "https://api.zeqaht.com/api.php/provide/vod",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 1280,
-      "total": 46041,
-      "sample": "庆余年1"
-    },
-    {
-      "name": "如意资源",
-      "url": "https://cj.rycjapi.com/api.php/provide/vod",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 3052,
-      "total": 91560,
-      "sample": "庆余年之风起沧州"
-    },
-    {
-      "name": "优质资源·yyzytv",
-      "url": "https://api.yyzy-tv.vip/inc/apijson.php",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 15280,
-      "total": 111303,
-      "sample": "庆余年第二季粤语"
     },
     {
       "name": "红牛资源",
@@ -189,8 +149,68 @@
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 3883,
+      "ms": 966,
       "total": 119619,
+      "sample": "庆余年 第二季"
+    },
+    {
+      "name": "如意资源",
+      "url": "https://cj.rycjapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 1360,
+      "total": 91560,
+      "sample": "庆余年之风起沧州"
+    },
+    {
+      "name": "金鹰资源·jinyingzy",
+      "url": "https://jinyingzy.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 8615,
+      "total": 120197,
+      "sample": "庆余年 第二季"
+    },
+    {
+      "name": "速播资源",
+      "url": "https://subocj.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 8900,
+      "total": 120134,
+      "sample": "庆余年 第二季"
+    },
+    {
+      "name": "秒播资源",
+      "url": "https://api.zeqaht.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 3802,
+      "total": 46041,
+      "sample": "庆余年1"
+    },
+    {
+      "name": "360采集",
+      "url": "https://360zy.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 3314,
+      "total": 76564,
+      "sample": "庆余年第二季"
+    },
+    {
+      "name": "尤酷资源",
+      "url": "https://api.ukuapi.com/api.php/provide/vod",
+      "isAdult": false,
+      "alive": true,
+      "searchable": true,
+      "ms": 5406,
+      "total": 61734,
       "sample": "庆余年 第二季"
     },
     {
@@ -199,19 +219,9 @@
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 3251,
+      "ms": 7646,
       "total": 72022,
       "sample": "庆余年第二季"
-    },
-    {
-      "name": "猫眼资源",
-      "url": "https://api.maoyanapi.top/api.php/provide/vod",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 1120,
-      "total": 34797,
-      "sample": "庆余年 第一季"
     },
     {
       "name": "麒麟影音",
@@ -219,7 +229,7 @@
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 2753,
+      "ms": 5816,
       "total": 59550,
       "sample": "庆余年之风起沧州"
     },
@@ -229,48 +239,38 @@
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 1168,
+      "ms": 2071,
       "total": 65822,
-      "sample": "群英会2026"
+      "sample": "假面骑士ZZZ"
     },
     {
-      "name": "360采集",
-      "url": "https://360zy.com/api.php/provide/vod",
+      "name": "豪华资源",
+      "url": "https://hhzyapi.com/api.php/provide/vod",
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 4081,
-      "total": 76564,
-      "sample": "庆余年第二季"
-    },
-    {
-      "name": "光速资源",
-      "url": "https://api.guangsuapi.com/api.php/provide/vod",
-      "isAdult": false,
-      "alive": true,
-      "searchable": true,
-      "ms": 8862,
-      "total": 120212,
+      "ms": 15907,
+      "total": 119302,
       "sample": "庆余年 第二季"
     },
     {
-      "name": "无尽资源",
-      "url": "https://api.wujinapi.com/api.php/provide/vod",
+      "name": "猫眼资源",
+      "url": "https://api.maoyanapi.top/api.php/provide/vod",
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 16733,
-      "total": 126743,
-      "sample": "庆余年之风起沧州"
+      "ms": 3857,
+      "total": 34797,
+      "sample": "庆余年 第一季"
     },
     {
-      "name": "尤酷资源",
-      "url": "https://api.ukuapi.com/api.php/provide/vod",
+      "name": "虎牙资源",
+      "url": "https://www.huyaapi.com/api.php/provide/vod",
       "isAdult": false,
       "alive": true,
       "searchable": true,
-      "ms": 8953,
-      "total": 61734,
+      "ms": 16469,
+      "total": 119136,
       "sample": "庆余年 第二季"
     }
   ]

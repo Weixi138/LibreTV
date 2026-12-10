@@ -26,6 +26,7 @@ import {
 import {
   DEFAULT_PLAYER_CUSTOM_SETTINGS,
   type PlayerCustomSettings,
+  type PlayerCustomTheme,
 } from '@/lib/store';
 import {
   DEFAULT_SUBTITLE_SETTINGS,
@@ -57,6 +58,61 @@ import {
 
 /** 片段时间统一保留 1 位小数：与面板展示保持一致，避免浮点尾巴 */
 const round1 = (v: number) => Math.round(v * 10) / 10;
+
+/**
+ * 三套播放器主题的主色。
+ * 进度条已播段、拖动指示圆点、设置面板选中项都由 ArtPlayer 的 --art-theme 驱动，
+ * 因此这里给出的是「主题色」而不是普通 UI 的语义 token。
+ */
+const PLAYER_THEME_COLORS: Record<PlayerCustomTheme, string> = {
+  'glass-light': '#D97706',
+  'cinema-dark': '#EAB308',
+  minimal: '#FFFFFF',
+};
+
+/** 主题常量兜底：调用方传入未知值时按默认影院暗场处理 */
+function playerThemeColor(theme: PlayerCustomTheme | undefined): string {
+  return PLAYER_THEME_COLORS[theme ?? 'cinema-dark'] ?? PLAYER_THEME_COLORS['cinema-dark'];
+}
+
+/**
+ * 底栏弹幕开关按钮的配色（ArtPlayer 控件 html 是内联样式，优先级高于任何内置规则，
+ * 必须自己跟着主题走）：glass-light 是磨砂白控制舱，白字会彻底隐形，
+ * 因此该主题下改用深墨黑字 + 浅灰底；其余主题保持白字半透底。
+ */
+function danmakuToggleHtml(enabled: boolean, theme: PlayerCustomTheme | undefined): string {
+  const light = theme === 'glass-light';
+  const background = light
+    ? 'rgba(17,19,21,0.08)'
+    : enabled
+      ? 'rgba(255,255,255,0.22)'
+      : 'rgba(255,255,255,0.08)';
+  const color = light ? '#111315' : '#FFFFFF';
+  return `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:9999px;font-size:12px;font-weight:500;background:${background};color:${color};">弹幕 ${enabled ? '开' : '关'}</span>`;
+}
+
+/** 主题同步所需的最小 ArtPlayer 形状（避免为一行赋值引入 any） */
+interface ThemedArtPlayer {
+  theme?: string;
+  template?: { $player?: HTMLElement | null };
+}
+
+/**
+ * 把主题落到播放器实例上：
+ * - `art.theme` / `--art-theme` 决定已播进度、指示圆点、选中项颜色；
+ * - 根节点 `data-libretv-theme` 供 globals.css 的三套主题样式命中。
+ *
+ * 必须落在 `$player` 而不是外层包裹元素：网页全屏会把 `$player` 移到 document.body，
+ * 包裹层上的类名当场失效，主题会在全屏里退回默认蓝。
+ */
+function applyPlayerTheme(art: ThemedArtPlayer | null | undefined, theme: PlayerCustomTheme | undefined): void {
+  const player = art?.template?.$player;
+  if (!player) return;
+  const color = playerThemeColor(theme);
+  player.dataset.libretvTheme = theme ?? 'cinema-dark';
+  player.style.setProperty('--art-theme', color);
+  if (art.theme !== color) art.theme = color;
+}
 
 /**
  * 播放器外壳：ArtPlayer + hls.js（旧版 player.js 的 React 化）。
@@ -730,7 +786,8 @@ export function PlayerShell({
       playsInline: true,
       airplay: true,
       hotkey: false,
-      theme: '#2563eb',
+      // 主色跟随「自定义播放器 2.0」的三套主题：glass-light 琥珀金 / cinema-dark 亮金 / minimal 纯白
+      theme: playerThemeColor(propsRef.current.customSettings?.theme),
       lang: navigator.language.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en',
       moreVideoAttr: { crossOrigin: 'anonymous', playsInline: true },
       // 上/下集放在播放键右侧：换集是看剧最高频的动作，不该让用户滚回页面下方找按钮
@@ -765,7 +822,10 @@ export function PlayerShell({
           name: 'danmaku-toggle',
           index: 10,
           position: 'right',
-          html: `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:9999px;font-size:12px;font-weight:500;background:${propsRef.current.danmakuSettings.enabled ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'};color:#fff;">弹幕 ${propsRef.current.danmakuSettings.enabled ? '开' : '关'}</span>`,
+          html: danmakuToggleHtml(
+            propsRef.current.danmakuSettings.enabled,
+            propsRef.current.customSettings?.theme
+          ),
           tooltip: '开关弹幕 (D)',
           click: () => {
             propsRef.current.onToggleDanmaku?.();
@@ -780,6 +840,8 @@ export function PlayerShell({
     });
     artRef.current = art;
     setOverlayHost((art.template?.$player as HTMLElement | undefined) ?? null);
+    // 主题标记与主色直接落在 $player 上（网页全屏会把它移到 body，包裹层类名到时就失效了）
+    applyPlayerTheme(art, propsRef.current.customSettings?.theme);
 
     // 音量放大：起播后（src 已就绪）才挂 Web Audio 增益图，避免空 src / CORS 误判。
     // 默认关闭（设置项 volumeBoost）：不接入时完全不碰音频链路。
@@ -1468,15 +1530,24 @@ export function PlayerShell({
     }
   }, [customSettings.aspectRatio, customSettings.videoFilter, gestureBrightness]);
 
-  // —— 底栏弹幕开关按钮状态同步 ——
+  // —— 播放器主题：切换预设后运行时生效，不重建播放器（重建会丢全屏状态与缓冲） ——
+  // 主色写进 --art-theme（构造时传的 theme 只在初始化那一次生效），
+  // 同时补刷 data-libretv-theme 让 globals.css 的三套主题样式换挡。
+  useEffect(() => {
+    const art = artRef.current as ThemedArtPlayer | null;
+    if (!art) return;
+    applyPlayerTheme(art, customSettings.theme);
+  }, [customSettings.theme]);
+
+  // —— 底栏弹幕开关按钮状态同步：主题切换也要重刷（白字在磨砂白舱上会隐形） ——
   useEffect(() => {
     const controls = artRef.current?.controls;
     if (!controls) return;
     controls.update({
       name: 'danmaku-toggle',
-      html: `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:9999px;font-size:12px;font-weight:500;background:${danmakuSettings.enabled ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'};color:#fff;">弹幕 ${danmakuSettings.enabled ? '开' : '关'}</span>`,
+      html: danmakuToggleHtml(danmakuSettings.enabled, customSettings.theme),
     });
-  }, [danmakuSettings.enabled]);
+  }, [danmakuSettings.enabled, customSettings.theme]);
 
   // —— 底部细进度条开关：播放中改设置即时生效，不用重开视频 ——
   // 按「当前可见状态 + 设置」收敛，而不是无条件挂类：控制栏可见时挂着类名虽然不会让
@@ -1677,57 +1748,6 @@ export function PlayerShell({
           <span>{hint}</span>
         </div>
       )}
-      <style>{`
-        /* ArtPlayer 5.x 的 .art-bottom 是 inset:0 的全画布覆盖层，绝不是底部控制条。
-           只允许绘制有限高度的底部渐变，严禁整屏实色/backdrop-filter，否则播放器永久泛白。 */
-        .libretv-player-theme-glass-light .art-bottom,
-        .libretv-player-theme-cinema-dark .art-bottom,
-        .libretv-player-theme-minimal .art-bottom {
-          background-color: transparent !important;
-          border-top: 0 !important;
-          backdrop-filter: none !important;
-        }
-        .libretv-player-theme-cinema-dark .art-bottom {
-          background-image: linear-gradient(to top, rgba(10, 12, 15, 0.78), rgba(10, 12, 15, 0.28) 55%, transparent) !important;
-          background-size: 100% 96px !important;
-          background-repeat: no-repeat !important;
-          background-position: bottom !important;
-        }
-        .libretv-player-theme-cinema-dark .art-mini-progress-bar .art-bottom {
-          background-image: none !important;
-          background-color: transparent !important;
-        }
-        .libretv-player-theme-cinema-dark .art-progress-played {
-          background-color: #EAB308 !important;
-        }
-        .libretv-player-theme-glass-light .art-bottom {
-          background-image: none !important;
-          color: #111315 !important;
-        }
-        .libretv-player-theme-glass-light .art-controls {
-          margin: 0 10px 8px;
-          border-radius: 12px;
-          background: rgba(248, 249, 251, 0.86);
-          backdrop-filter: blur(14px);
-          color: #111315;
-        }
-        .libretv-player-theme-glass-light .art-bottom .art-control,
-        .libretv-player-theme-glass-light .art-bottom .art-control svg {
-          color: #111315 !important;
-        }
-        .libretv-player-theme-glass-light .art-progress-played {
-          background-color: #D97706 !important;
-        }
-        .libretv-player-theme-minimal .art-bottom {
-          background-image: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent) !important;
-          background-size: 100% 72px !important;
-          background-repeat: no-repeat !important;
-          background-position: bottom !important;
-        }
-        .libretv-player-theme-minimal .art-mini-progress-bar .art-bottom {
-          background-image: none !important;
-        }
-      `}</style>
       {undoSkip && (
         <div className="absolute bottom-16 left-4 z-[38] flex items-center gap-2 rounded-full bg-black/75 backdrop-blur-md border border-white/10 px-3.5 py-1.5 text-xs text-white shadow-lg animate-fade-in">
           <span className="pointer-events-none">

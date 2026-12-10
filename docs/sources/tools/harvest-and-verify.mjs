@@ -455,8 +455,23 @@ for (const r of final) {
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 fs.writeFileSync(path.join(OUT_DIR, 'final-sources.json'), JSON.stringify(final, null, 2));
-// 被剔除的成人源单独留档：审计、回归对比、以及「用户自己主动要」时才用得上。
-fs.writeFileSync(path.join(OUT_DIR, 'adult-dropped.json'), JSON.stringify(adultDropped, null, 2));
+// 被剔除的成人源只留审计摘要：名称、host、分类规模与成人占比。
+// 不保留接口地址与分类名清单——它们不进任何交付文件。
+const adultAudit = adultDropped.map((r) => {
+  const cls = r.classNames || [];
+  const hit = cls.filter((n) => ADULT_TERM.test(n)).length;
+  return {
+    name: r.name,
+    host: r.host,
+    classCount: r.classCount,
+    adultClassCount: hit,
+    adultRatio: cls.length ? Number((hit / cls.length).toFixed(2)) : 0,
+    listMs: r.listMs,
+    mirrors: (r.mirrors || []).length,
+    droppedAt: DATE,
+  };
+});
+fs.writeFileSync(path.join(OUT_DIR, 'adult-dropped.json'), JSON.stringify(adultAudit, null, 2));
 
 const normal = final;
 const adult = adultDropped;
@@ -489,13 +504,14 @@ for (const r of normal) {
   );
 }
 md.push(`\n## 已剔除的成人标记源（不进交付物）\n`);
-md.push(`| 名称 | API | 分类数 | 成人分类占比 | 镜像 |`);
-md.push(`| --- | --- | ---: | ---: | ---: |`);
+md.push(`> 只记名称、分类结构与占比用于审计；接口地址不入报告、不入任何交付文件。\n`);
+md.push(`| 名称 | 分类数 | 成人分类占比 | 镜像 |`);
+md.push(`| --- | ---: | ---: | ---: |`);
 for (const r of adult) {
   const cls = r.classNames || [];
   const hit = cls.filter((n) => ADULT_TERM.test(n)).length;
   const ratio = cls.length ? (hit / cls.length).toFixed(2) : '0.00';
-  md.push(`| ${esc(r.name)} | ${esc(r.api)} | ${r.classCount} | ${ratio} | ${(r.mirrors || []).length} |`);
+  md.push(`| ${esc(r.name)} | ${r.classCount} | ${ratio} | ${(r.mirrors || []).length} |`);
 }
 md.push(`\n## 不可用\n`);
 md.push(`| 名称 | API | 原因 |`);

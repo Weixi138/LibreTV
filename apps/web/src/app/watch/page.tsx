@@ -39,6 +39,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { qualityKey } from '@/lib/quality';
 import { copyToClipboard } from '@/lib/clipboard';
 import { alignEpisodeIndex } from '@/lib/episode-align';
+// 简介类字段兜底清洗：源站返回富文本，本地 IndexedDB 还缓存着历史脏数据
+import { sanitizeVodText } from '@/lib/cms-parser';
 import { normalizeMediaTitle } from '@/lib/title-normalize';
 import type { DanmakuDiagnostic, DanmakuItem, DanmakuMode } from '@/lib/danmaku';
 import {
@@ -1655,9 +1657,10 @@ function WatchContent() {
                   typeName: info?.typeName,
                   year: info?.year,
                   area: info?.area,
-                  director: info?.director,
-                  actor: info?.actor,
-                  desc: info?.desc,
+                  // 入库前统一清洗，避免把原始标签写进 IndexedDB 长期留存
+                  director: sanitizeVodText(info?.director),
+                  actor: sanitizeVodText(info?.actor),
+                  desc: sanitizeVodText(info?.desc),
                   status,
                   totalEpisodes: episodes.length || 1,
                   watchedEpisode: currentIndex,
@@ -1746,7 +1749,7 @@ function WatchContent() {
                 playerCustomSettings: { ...store.playerCustomSettings, ...patch },
               })
             }
-            videoDesc={detailQuery.data?.videoInfo?.desc}
+            videoDesc={sanitizeVodText(detailQuery.data?.videoInfo?.desc)}
             videoYear={detailQuery.data?.videoInfo?.year}
             videoType={detailQuery.data?.videoInfo?.typeName}
           />
@@ -2011,8 +2014,10 @@ function WatchInfoSection({
   const { toast } = useToast();
   const [descRevealed, setDescRevealed] = useState(false);
 
-  const directors = parsePeopleTags(info?.director);
-  const actors = parsePeopleTags(info?.actor);
+  // 兜底清洗：接口已清洗过，但本地缓存的旧详情/旧片库记录可能仍是原始富文本
+  const desc = sanitizeVodText(info?.desc);
+  const directors = parsePeopleTags(sanitizeVodText(info?.director));
+  const actors = parsePeopleTags(sanitizeVodText(info?.actor));
   const antiSpoiler = Boolean(libraryEntry?.status === 'watching' && (libraryEntry.antiSpoiler ?? true));
 
   return (
@@ -2131,7 +2136,7 @@ function WatchInfoSection({
         </div>
       )}
 
-      {info?.desc && (
+      {desc && (
         <p
           onClick={() => antiSpoiler && setDescRevealed((v) => !v)}
           className={cn(
@@ -2139,7 +2144,7 @@ function WatchInfoSection({
             antiSpoiler && !descRevealed && 'blur-[3px] hover:blur-none cursor-pointer select-none'
           )}
         >
-          {info.desc}
+          {desc}
         </p>
       )}
 

@@ -8,6 +8,126 @@ import { toSimplifiedChinese } from './title-normalize';
 
 const M3U8_PATTERN = /\$https?:\/\/[^"'\s]+?\.m3u8/g;
 
+/**
+ * 常见 HTML 命名实体 → 字符。
+ * 只收录影片简介里真实出现的排版符号（不区分大小写匹配，&Dagger; 除外）。
+ */
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  nbsp: ' ',
+  ensp: ' ',
+  emsp: ' ',
+  thinsp: ' ',
+  shy: '',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  ldquo: '“',
+  rdquo: '”',
+  lsquo: '‘',
+  rsquo: '’',
+  laquo: '«',
+  raquo: '»',
+  hellip: '…',
+  mdash: '—',
+  ndash: '–',
+  middot: '·',
+  bull: '•',
+  sec: '§',
+  sect: '§',
+  para: '¶',
+  deg: '°',
+  plusmn: '±',
+  times: '×',
+  divide: '÷',
+  frac14: '¼',
+  frac12: '½',
+  frac34: '¾',
+  sup2: '²',
+  sup3: '³',
+  copy: '\u00A9',
+  reg: '\u00AE',
+  trade: '\u2122',
+  euro: '€',
+  pound: '£',
+  yen: '¥',
+  cent: '¢',
+  dagger: '†',
+  Dagger: '‡',
+  permil: '‰',
+};
+
+/** 实体的单次匹配：数字实体（十进制 / 十六进制）与命名实体 */
+const HTML_ENTITY_PATTERN = /&(#(?:[xX][0-9a-fA-F]+|\d{1,7})|[a-zA-Z][a-zA-Z0-9]{1,31});/g;
+
+/** 数字实体 → 字符；非法码点（越界、代理区、零）返回 undefined，由调用方保留原文 */
+function decodeEntityCodePoint(code: number): string | undefined {
+  if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return undefined;
+  // 代理区码点单发出来是非法 UTF-16，浏览器渲染为替换符
+  if (code >= 0xd800 && code <= 0xdfff) return undefined;
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return undefined;
+  }
+}
+
+/** 解码命名实体与数字实体；无法识别的实体原样保留 */
+function decodeHtmlEntities(text: string): string {
+  return text.replace(HTML_ENTITY_PATTERN, (match: string, body: string) => {
+    if (body.startsWith('#')) {
+      const hex = body[1] === 'x' || body[1] === 'X';
+      const code = Number.parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
+      return decodeEntityCodePoint(code) ?? match;
+    }
+    return NAMED_HTML_ENTITIES[body] ?? NAMED_HTML_ENTITIES[body.toLowerCase()] ?? match;
+  });
+}
+
+/**
+ * 把段落类标签换成换行、其余标签换成空格。
+ * 换行留着是为了保住「一段一行」的段落感，而不是把所有段落粘成一行。
+ */
+function stripHtmlTags(text: string): string {
+  return text
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li)\s*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ');
+}
+
+/**
+ * 清洗资源站简介类字段（vod_content / vod_remarks / vod_director / vod_actor）。
+ *
+ * 苹果 CMS 系源站普遍把简介当富文本塞回来：`<p>&nbsp;简介<br/>第二行</p>`、
+ * HTML 实体（`&ldquo;`、`&#39;`、`&hellip;`）乃至二次转义的 `&amp;nbsp;`。
+ * 直接渲染会看见一堆尖括号与 `&nbsp;` 字面量，因此统一在这里收敛成纯文本：
+ *
+ * 1. `<br>` 与 `</p>` `</div>` `</li>` → 换行，其余标签 → 空格；
+ * 2. 解码命名实体与数字实体（十进制 / 十六进制），做两轮以兼容二次转义；
+ * 3. 折叠连续空白与空行，逐行 trim；清洗后为空返回 undefined。
+ *
+ * 纯函数、无副作用，前端可用于兜底本地已缓存的旧脏数据。
+ */
+export function sanitizeVodText(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  if (!raw.trim()) return undefined;
+
+  let text = raw.replace(/\r\n?/g, '\n');
+  // 两轮「剥标签 + 解码」：第一轮处理正常富文本，第二轮兜住 &amp;lt; 这类二次转义
+  for (let pass = 0; pass < 2; pass += 1) {
+    text = decodeHtmlEntities(stripHtmlTags(text));
+  }
+  // 二次转义解出来的标签残影（&amp;lt;b&amp;gt; → <b>）不留在简介里
+  text = text.replace(/<[a-zA-Z/!][^>]*>/g, ' ');
+
+  const lines = text
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  return lines.length > 0 ? lines.join('\n') : undefined;
+}
+
 const UA_HEADERS = {
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
@@ -148,13 +268,14 @@ export function parseDetail(
     videoInfo: {
       title: str(vod.vod_name),
       cover: str(vod.vod_pic),
-      desc: str(vod.vod_content),
+      // 简介 / 备注 / 导演 / 主演在源站常带原始标签与实体，这里统一清洗
+      desc: sanitizeVodText(vod.vod_content),
       typeName: str(vod.type_name),
       year: str(vod.vod_year),
       area: str(vod.vod_area),
-      director: str(vod.vod_director),
-      actor: str(vod.vod_actor),
-      remarks: str(vod.vod_remarks),
+      director: sanitizeVodText(vod.vod_director),
+      actor: sanitizeVodText(vod.vod_actor),
+      remarks: sanitizeVodText(vod.vod_remarks),
       sourceKey: source.key,
       sourceName: source.name,
       sourceUrl: source.url,
@@ -195,7 +316,8 @@ export function parseDetailPageHtml(
     episodes,
     videoInfo: {
       title: titleMatch ? titleMatch[1].trim() : undefined,
-      desc: descMatch ? descMatch[1].replace(/<[^>]+>/g, ' ').trim() : undefined,
+      // 详情页的 .sketch 区块本身就是富文本，交给统一的清洗函数（含实体解码）
+      desc: descMatch ? sanitizeVodText(descMatch[1]) : undefined,
       sourceKey: source.key,
       sourceName: source.name,
       sourceUrl: source.url,

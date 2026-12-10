@@ -262,3 +262,311 @@ body {
     min-width: 40px !important;
   }
 }
+
+/* ==========================================================================
+ * 播放器三套主题：glass-light / cinema-dark / minimal
+ *
+ * 为什么写在全局样式里：ArtPlayer 5.x 运行时把内置样式注入 <head>
+ * （<style id="artplayer-style">），组件内联 <style> 无论权重还是插入顺序都压不住它，
+ * 主题会「看起来没生效」。这里统一用 !important + 精准选择器接管。
+ *
+ * 选择器同时覆盖两个落点：
+ *   1) 外层包裹元素上的 .libretv-player-theme-*（普通播放态）；
+ *   2) 播放器根节点上的 [data-libretv-theme]（「网页全屏」会把 $player 移进 document.body，
+ *      包裹层类名当场失效；原生全屏下也只有它能稳定命中）。
+ *
+ * 铁律：.art-bottom 是 inset:0 的整屏覆盖层，只允许绘制「有限高度的底部渐变」，
+ * 严禁整屏实色或 backdrop-filter，否则整个画面会永久泛白。
+ * ========================================================================== */
+
+/* ---------- 三套主题共用：底部覆盖层回归有限高度渐变 ---------- */
+:is(.libretv-player-theme-glass-light, .libretv-player-theme-cinema-dark, .libretv-player-theme-minimal) .art-bottom,
+.art-video-player[data-libretv-theme] .art-bottom {
+  background-color: transparent !important;
+  border-top: 0 !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 控制栏收起、只留底部细进度条时：不铺渐变，避免画面底部始终挂一条灰带 */
+.libretv-player-theme-glass-light .art-video-player.art-mini-progress-bar .art-bottom,
+.libretv-player-theme-cinema-dark .art-video-player.art-mini-progress-bar .art-bottom,
+.libretv-player-theme-minimal .art-video-player.art-mini-progress-bar .art-bottom,
+.art-video-player[data-libretv-theme='glass-light'].art-mini-progress-bar .art-bottom,
+.art-video-player[data-libretv-theme='cinema-dark'].art-mini-progress-bar .art-bottom,
+.art-video-player[data-libretv-theme='minimal'].art-mini-progress-bar .art-bottom {
+  background-image: none !important;
+}
+
+/* ---------- glass-light：极简磨砂白（悬浮圆角磨砂白控制舱） ---------- */
+.libretv-player-theme-glass-light .art-bottom,
+.art-video-player[data-libretv-theme='glass-light'] .art-bottom {
+  background-image: linear-gradient(
+    to top,
+    rgba(248, 249, 251, 0.92),
+    rgba(248, 249, 251, 0.34) 52%,
+    transparent
+  ) !important;
+  background-size: 100% 128px !important;
+  background-repeat: no-repeat !important;
+  background-position: bottom !important;
+  color: #111315 !important;
+}
+
+.libretv-player-theme-glass-light .art-progress,
+.art-video-player[data-libretv-theme='glass-light'] .art-progress {
+  margin: 0 18px !important;
+}
+
+.libretv-player-theme-glass-light .art-controls,
+.art-video-player[data-libretv-theme='glass-light'] .art-controls {
+  box-sizing: border-box !important;
+  margin: 0 12px 10px !important;
+  padding: 0 8px !important;
+  border-radius: 9999px !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(170%) !important;
+  backdrop-filter: blur(16px) saturate(170%) !important;
+  border: 1px solid rgba(17, 19, 21, 0.07) !important;
+  box-shadow: 0 10px 26px rgba(17, 19, 21, 0.14) !important;
+  color: #111315 !important;
+  /* 只影响控制舱内部；字幕、提示等兄弟节点仍走各自配色 */
+  --art-font-color: #111315;
+  --art-control-opacity: 0.82;
+}
+
+.libretv-player-theme-glass-light .art-controls .art-control,
+.art-video-player[data-libretv-theme='glass-light'] .art-controls .art-control {
+  color: #111315 !important;
+}
+
+.libretv-player-theme-glass-light .art-controls .art-control svg,
+.art-video-player[data-libretv-theme='glass-light'] .art-controls .art-control svg {
+  fill: #111315 !important;
+}
+
+/* 时间文字与图标同色，磨砂白底上对比度 ≥ 4.5:1 */
+.libretv-player-theme-glass-light .art-control-time,
+.art-video-player[data-libretv-theme='glass-light'] .art-control-time {
+  color: #111315 !important;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.libretv-player-theme-glass-light .art-control-progress-inner,
+.art-video-player[data-libretv-theme='glass-light'] .art-control-progress-inner {
+  background-color: rgba(17, 19, 21, 0.14) !important;
+  border-radius: 9999px !important;
+}
+
+.libretv-player-theme-glass-light .art-progress-loaded,
+.art-video-player[data-libretv-theme='glass-light'] .art-progress-loaded {
+  background-color: rgba(17, 19, 21, 0.1) !important;
+}
+
+.libretv-player-theme-glass-light .art-progress-played,
+.art-video-player[data-libretv-theme='glass-light'] .art-progress-played {
+  background-color: #d97706 !important;
+  border-radius: 9999px !important;
+}
+
+.libretv-player-theme-glass-light .art-progress-hover,
+.art-video-player[data-libretv-theme='glass-light'] .art-progress-hover {
+  background-color: rgba(217, 119, 6, 0.18) !important;
+}
+
+/* 拖动指示圆点：JS 会把背景写成 var(--art-theme)，这里补琥珀金 + 白色描边 */
+.libretv-player-theme-glass-light .art-progress-indicator,
+.art-video-player[data-libretv-theme='glass-light'] .art-progress-indicator {
+  background-color: #d97706 !important;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92) !important;
+}
+
+/* 大屏（网页全屏 / 原生全屏）下控制舱加大留白，避免贴着屏幕边缘 */
+.libretv-player-theme-glass-light .art-video-player:is(.art-fullscreen, .art-fullscreen-web) .art-controls,
+.libretv-player-theme-glass-light .art-video-player:fullscreen .art-controls,
+.art-video-player[data-libretv-theme='glass-light']:is(.art-fullscreen, .art-fullscreen-web) .art-controls,
+.art-video-player[data-libretv-theme='glass-light']:fullscreen .art-controls {
+  margin: 0 22px 18px !important;
+}
+
+/* ---------- cinema-dark：暗夜影院（哑光放映厅 + 琥珀金进度） ---------- */
+.libretv-player-theme-cinema-dark .art-bottom,
+.art-video-player[data-libretv-theme='cinema-dark'] .art-bottom {
+  background-image: linear-gradient(
+    to top,
+    rgba(10, 12, 15, 0.88),
+    rgba(10, 12, 15, 0.42) 54%,
+    transparent
+  ) !important;
+  background-size: 100% 120px !important;
+  background-repeat: no-repeat !important;
+  background-position: bottom !important;
+  color: #f4f2ee !important;
+}
+
+.libretv-player-theme-cinema-dark .art-progress,
+.art-video-player[data-libretv-theme='cinema-dark'] .art-progress {
+  margin: 0 18px !important;
+}
+
+.libretv-player-theme-cinema-dark .art-controls,
+.art-video-player[data-libretv-theme='cinema-dark'] .art-controls {
+  box-sizing: border-box !important;
+  margin: 0 12px 10px !important;
+  padding: 0 8px !important;
+  border-radius: 14px !important;
+  background: rgba(28, 30, 35, 0.62) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(130%) !important;
+  backdrop-filter: blur(14px) saturate(130%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4) !important;
+  color: #edeae4 !important;
+  --art-font-color: #edeae4;
+  --art-control-opacity: 0.8;
+}
+
+.libretv-player-theme-cinema-dark .art-controls .art-control,
+.art-video-player[data-libretv-theme='cinema-dark'] .art-controls .art-control {
+  color: #edeae4 !important;
+}
+
+.libretv-player-theme-cinema-dark .art-controls .art-control svg,
+.art-video-player[data-libretv-theme='cinema-dark'] .art-controls .art-control svg {
+  fill: #edeae4 !important;
+}
+
+.libretv-player-theme-cinema-dark .art-control-time,
+.art-video-player[data-libretv-theme='cinema-dark'] .art-control-time {
+  color: #edeae4 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.libretv-player-theme-cinema-dark .art-control-progress-inner,
+.art-video-player[data-libretv-theme='cinema-dark'] .art-control-progress-inner {
+  background-color: rgba(255, 255, 255, 0.18) !important;
+  border-radius: 9999px !important;
+}
+
+.libretv-player-theme-cinema-dark .art-progress-loaded,
+.art-video-player[data-libretv-theme='cinema-dark'] .art-progress-loaded {
+  background-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+.libretv-player-theme-cinema-dark .art-progress-played,
+.art-video-player[data-libretv-theme='cinema-dark'] .art-progress-played {
+  background-color: #eab308 !important;
+  border-radius: 9999px !important;
+}
+
+.libretv-player-theme-cinema-dark .art-progress-hover,
+.art-video-player[data-libretv-theme='cinema-dark'] .art-progress-hover {
+  background-color: rgba(234, 179, 8, 0.2) !important;
+}
+
+.libretv-player-theme-cinema-dark .art-progress-indicator,
+.art-video-player[data-libretv-theme='cinema-dark'] .art-progress-indicator {
+  background-color: #eab308 !important;
+  box-shadow: 0 0 10px rgba(234, 179, 8, 0.55) !important;
+}
+
+.libretv-player-theme-cinema-dark .art-video-player:is(.art-fullscreen, .art-fullscreen-web) .art-controls,
+.libretv-player-theme-cinema-dark .art-video-player:fullscreen .art-controls,
+.art-video-player[data-libretv-theme='cinema-dark']:is(.art-fullscreen, .art-fullscreen-web) .art-controls,
+.art-video-player[data-libretv-theme='cinema-dark']:fullscreen .art-controls {
+  margin: 0 22px 18px !important;
+}
+
+/* ---------- minimal：纯净沉浸（极轻底边渐变 + 超细纯白进度条 + 去冗余装饰） ---------- */
+/* 进度条高度由变量决定（inner = 50%），4px 得到真正的 2px 细线 */
+.libretv-player-theme-minimal .art-video-player,
+.art-video-player[data-libretv-theme='minimal'] {
+  --art-progress-height: 4px;
+}
+
+.libretv-player-theme-minimal .art-bottom,
+.art-video-player[data-libretv-theme='minimal'] .art-bottom {
+  background-image: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.5),
+    rgba(0, 0, 0, 0.12) 46%,
+    transparent
+  ) !important;
+  background-size: 100% 72px !important;
+  background-repeat: no-repeat !important;
+  background-position: bottom !important;
+  color: #ffffff !important;
+}
+
+.libretv-player-theme-minimal .art-progress,
+.art-video-player[data-libretv-theme='minimal'] .art-progress {
+  margin: 0 6px !important;
+}
+
+/* 无舱体、无描边、无阴影：只留进度条与线性图标 */
+.libretv-player-theme-minimal .art-controls,
+.art-video-player[data-libretv-theme='minimal'] .art-controls {
+  box-sizing: border-box !important;
+  margin: 0 6px 2px !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  color: #ffffff !important;
+  --art-font-color: #ffffff;
+  --art-control-opacity: 0.9;
+}
+
+.libretv-player-theme-minimal .art-controls .art-control,
+.art-video-player[data-libretv-theme='minimal'] .art-controls .art-control {
+  color: #ffffff !important;
+}
+
+.libretv-player-theme-minimal .art-controls .art-control svg,
+.art-video-player[data-libretv-theme='minimal'] .art-controls .art-control svg {
+  fill: #ffffff !important;
+}
+
+.libretv-player-theme-minimal .art-control-time,
+.art-video-player[data-libretv-theme='minimal'] .art-control-time {
+  color: rgba(255, 255, 255, 0.92) !important;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.libretv-player-theme-minimal .art-control-progress-inner,
+.art-video-player[data-libretv-theme='minimal'] .art-control-progress-inner {
+  background-color: rgba(255, 255, 255, 0.24) !important;
+  border-radius: 9999px !important;
+}
+
+.libretv-player-theme-minimal .art-progress-loaded,
+.art-video-player[data-libretv-theme='minimal'] .art-progress-loaded {
+  background-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+.libretv-player-theme-minimal .art-progress-played,
+.art-video-player[data-libretv-theme='minimal'] .art-progress-played {
+  background-color: #ffffff !important;
+  border-radius: 9999px !important;
+}
+
+.libretv-player-theme-minimal .art-progress-hover,
+.art-video-player[data-libretv-theme='minimal'] .art-progress-hover {
+  background-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+.libretv-player-theme-minimal .art-progress-indicator,
+.art-video-player[data-libretv-theme='minimal'] .art-progress-indicator {
+  background-color: #ffffff !important;
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* 弱化高亮段与缩略图等冗余装饰，保持沉浸 */
+.libretv-player-theme-minimal .art-progress-highlight,
+.art-video-player[data-libretv-theme='minimal'] .art-progress-highlight {
+  opacity: 0.35 !important;
+}
