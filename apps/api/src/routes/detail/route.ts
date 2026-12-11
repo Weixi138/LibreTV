@@ -7,8 +7,6 @@ import type { SourceConfig, VideoDetail } from '@/lib/types';
 import { resolveServerSources } from '@/lib/source-resolver';
 import { isLegacyClientSourcesAllowed } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /** 详情结果短缓存：换源测速/多人观看同一影片时避免重复打上游 */
 const DETAIL_CACHE_TTL = 60 * 1000;
 

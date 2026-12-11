@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardUserRequest } from '@/lib/api-guard';
+import { getClientIp } from '@/lib/auth';
 import { fetchUpstream } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
 import { readServerStore } from '@/lib/server-store';
@@ -9,8 +10,6 @@ import {
   computeZxzDanmakuId,
   validateDanmakuSendInput,
 } from '@/lib/danmaku-zxz';
-
-export const runtime = 'nodejs';
 
 interface SendDanmakuBody {
   player?: string;
@@ -22,14 +21,6 @@ interface SendDanmakuBody {
   color?: string;
   time?: number;
   type?: 'scroll' | 'top' | 'bottom' | number;
-}
-
-function getClientIp(req: Request): string {
-  const xff = req.headers.get('x-forwarded-for');
-  if (xff) return xff.split(',')[0].trim();
-  const realIp = req.headers.get('x-real-ip');
-  if (realIp) return realIp.trim();
-  return 'unknown';
 }
 
 /**

@@ -32,8 +32,6 @@ import {
   type DandanMatchCandidate,
 } from '@/lib/danmaku-platforms';
 
-export const runtime = 'nodejs';
-
 const DANMAKU_CACHE_TTL_MS = 15 * 60 * 1000;
 /** 空结果只短暂缓存，避免「刚配好源仍返回空」的错觉 */
 const DANMAKU_EMPTY_CACHE_TTL_MS = 30 * 1000;

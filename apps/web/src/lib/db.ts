@@ -588,38 +588,6 @@ export async function clearLiveProbeResultsDb(): Promise<void> {
   await db.liveProbe.clear();
 }
 
-// —— 配置导入导出（兼容旧版 LibreTV-Settings JSON 结构的导出格式） ——
-
-export async function exportConfig(): Promise<string> {
-  // 导出前 flush：把节流缓冲中的最新设置落盘，避免导出的是 800ms 前的旧快照
-  flushPendingPersist();
-  const profileId = activeProfileId;
-  const [history, progress, library, collections, bookmarks] = await Promise.all([
-    getProfileHistory(MAX_HISTORY, profileId),
-    db.progress.toArray().then((rows) => rows.filter((r) => isCurrentProfile(r.profileId, profileId))),
-    getProfileLibrary(profileId),
-    getProfileCollections(profileId),
-    getProfileBookmarks(profileId),
-  ]);
-  const settings = localStorage.getItem(PERSIST_KEY);
-
-  const data: Record<string, unknown> = {
-    viewingHistory: JSON.stringify(history),
-    progress: JSON.stringify(progress),
-    library: JSON.stringify(library),
-    collections: JSON.stringify(collections),
-    bookmarks: JSON.stringify(bookmarks),
-  };
-  if (settings) data[PERSIST_KEY] = settings;
-
-  return JSON.stringify({
-    name: 'LibreTV-Settings',
-    time: Date.now().toString(),
-    cfgVer: '2.1.0',
-    data,
-  });
-}
-
 export async function importConfig(content: string): Promise<void> {
   const config = JSON.parse(content) as {
     name?: string;

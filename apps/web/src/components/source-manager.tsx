@@ -11,6 +11,7 @@ import { applyMergedSyncPayload, collectLocalSyncPayload, syncNow } from '@/lib/
 import { cn } from '@/lib/utils';
 import { Drawer } from './drawer';
 import { Icon } from './icon';
+import { SelectRow, ToggleRow } from './settings-shared';
 import { useAuth } from './auth';
 import { useToast } from './toast';
 
@@ -273,8 +274,8 @@ export function SourceManagerDrawer({
             value={recommendSource === 'bangumi' ? 'hot-list' : recommendSource}
             onChange={(value) => updateSettings({ recommendSource: value as 'douban' | 'hot-list' })}
             options={[
-              ['douban', '豆瓣'],
-              ['hot-list', '影视热榜'],
+              { value: 'douban', label: '豆瓣' },
+              { value: 'hot-list', label: '影视热榜' },
             ]}
           />
           <SelectRow
@@ -282,9 +283,9 @@ export function SourceManagerDrawer({
             value={imageProxyMode}
             onChange={(value) => updateSettings({ imageProxyMode: value as 'direct' | 'proxy' | 'custom' })}
             options={[
-              ['direct', '直连'],
-              ['proxy', '服务端代理'],
-              ['custom', '自定义代理'],
+              { value: 'direct', label: '直连' },
+              { value: 'proxy', label: '服务端代理' },
+              { value: 'custom', label: '自定义代理' },
             ]}
           />
           {imageProxyMode === 'custom' && (
@@ -328,9 +329,9 @@ export function SourceManagerDrawer({
               })
             }
             options={[
-              ['glass-light', '极简磨砂白'],
-              ['cinema-dark', '暗夜影院'],
-              ['minimal', '纯净沉浸'],
+              { value: 'glass-light', label: '极简磨砂白' },
+              { value: 'cinema-dark', label: '暗夜影院' },
+              { value: 'minimal', label: '纯净沉浸' },
             ]}
           />
           <SelectRow
@@ -345,9 +346,9 @@ export function SourceManagerDrawer({
               })
             }
             options={[
-              ['fast', '极速起播'],
-              ['balanced', '均衡'],
-              ['stable', '稳态大缓存'],
+              { value: 'fast', label: '极速起播' },
+              { value: 'balanced', label: '均衡' },
+              { value: 'stable', label: '稳态大缓存' },
             ]}
           />
           <SelectRow
@@ -362,9 +363,9 @@ export function SourceManagerDrawer({
               })
             }
             options={[
-              ['2', '2x'],
-              ['2.5', '2.5x'],
-              ['3', '3x'],
+              { value: '2', label: '2x' },
+              { value: '2.5', label: '2.5x' },
+              { value: '3', label: '3x' },
             ]}
           />
           <SelectRow
@@ -379,8 +380,8 @@ export function SourceManagerDrawer({
               })
             }
             options={[
-              ['fullscreen', '全屏/退出'],
-              ['playpause', '暂停/播放'],
+              { value: 'fullscreen', label: '全屏/退出' },
+              { value: 'playpause', label: '暂停/播放' },
             ]}
           />
           <ToggleRow
@@ -463,47 +464,5 @@ export function SourceManagerDrawer({
         </div>
       )}
     </Drawer>
-  );
-}
-
-export const SettingsDrawer = SourceManagerDrawer;
-
-function ToggleRow({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-line bg-card px-4 py-3 text-sm text-content">
-      <span>{label}</span>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 accent-[var(--c-content)]" />
-    </label>
-  );
-}
-
-function SelectRow({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: Array<[string, string]>;
-}) {
-  return (
-    <label className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-card px-4 py-3 text-sm text-content">
-      <span>{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="rounded-full bg-chip px-3 py-1.5 text-sm text-content">
-        {options.map(([id, text]) => (
-          <option key={id} value={id}>{text}</option>
-        ))}
-      </select>
-    </label>
   );
 }

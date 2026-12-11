@@ -7,8 +7,6 @@ import {
   type ProxyConfig,
 } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /** GET /api/admin/system：系统代理配置或一键脱敏导出 */
 export async function GET(req: Request) {
   const auth = guardAdminRequest(req);

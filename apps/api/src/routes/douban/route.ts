@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
 import { fetchDoubanRecommend, type DoubanSortCode } from '@/lib/douban';
 
-export const runtime = 'nodejs';
-
 const VALID_SORTS = new Set<DoubanSortCode>(['T', 'U', 'R', 'S']);
 
 /** 豆瓣推荐：服务端直连 + 缓存，支持单标签与多维组合标签 + 排序码 */

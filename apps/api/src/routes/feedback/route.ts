@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { guardUserRequest } from '@/lib/api-guard';
 import { addFeedbackItem } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /** POST /api/feedback：成员一键提交「求片 / 报修」直达管理员后台待办队列 */
 export async function POST(req: Request) {
   const auth = guardUserRequest(req);

@@ -1204,18 +1204,6 @@ export function isSourceDisabled(
   return e.permanent === true || (!!e.disabledUntil && e.disabledUntil > now);
 }
 
-/**
- * 读取某「源 + 影片」的画质记录（直接查内存态，不订阅 store）。
- * 结果列表一次可能有十几张卡片 × 十几个来源，订阅整个 map 会让每次探测
- * 结果都触发所有卡片重渲染，因此只在展开面板 / 探测回调时用 getState 读。
- */
-export function readQuality(sourceKey: string, vodId: string): QualityEntry | undefined {
-  const entry = useAppStore.getState().qualityMap[qualityKey(sourceKey, vodId)];
-  // 过期条目按「没有结论」处理：持久化回来后 TTL 只在写入时清理过，
-  // 直接返回会让旧画质一直显示，且因为被认为已有结论而永远不重探
-  return entry && isQualityEntryFresh(entry) ? entry : undefined;
-}
-
 /** 批量读取：一次拿多个「源 + 影片」的画质，避免逐个 getState */
 export function readQualities(pairs: Array<{ sourceKey: string; vodId: string }>): Record<string, QualityEntry> {
   const map = useAppStore.getState().qualityMap;

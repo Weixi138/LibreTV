@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { runWithConcurrency } from '@libretv/shared/utils';
 import {
   detectEpisodeUpdate,
-  runWithConcurrency,
   shouldProbeUpdate,
   UPDATE_PROBE_COOLDOWN_MS,
 } from './library-updates';

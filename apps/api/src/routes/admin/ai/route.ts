@@ -11,8 +11,6 @@ import {
   type AiPolicy,
 } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /** GET /api/admin/ai：返回脱敏后的中转站池、策略与今日统计 */
 export async function GET(req: Request) {
   const auth = guardAdminRequest(req);

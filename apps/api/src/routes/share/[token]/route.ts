@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { checkRateLimit, clearRateLimit } from '@/lib/auth';
 import { readServerStore, verifyUserPassword } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 export async function GET(
   _req: Request,
   context: { params: Promise<{ token: string }> }

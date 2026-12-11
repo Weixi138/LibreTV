@@ -8,8 +8,6 @@ import {
 } from '@/lib/server-store';
 import { runMonitorCycle } from '@/lib/source-monitor';
 
-export const runtime = 'nodejs';
-
 function monitorState() {
   const store = readServerStore();
   return {

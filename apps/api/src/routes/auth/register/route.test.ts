@@ -27,6 +27,7 @@ vi.mock('@/lib/auth', () => ({
   checkRateLimit: () => true,
   clearRateLimit: () => {},
   getClientIp: () => '203.0.113.9',
+  resolveCookieSecure: () => true,
   signSession: () => ({ token: 'test-session-token', expiresAt: Date.now() + 86_400_000 }),
 }));
 

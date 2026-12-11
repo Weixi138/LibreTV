@@ -7,8 +7,6 @@ import {
   toPublicAiRelay,
 } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /** GET /api/admin/overview：管理后台总览统计 */
 export async function GET(req: Request) {
   const auth = guardAdminRequest(req);

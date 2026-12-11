@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { guardUserRequest } from '@/lib/api-guard';
 import { checkUpstreamAllowed, isValidProxyUrl, runWithSSRFProtection } from '@/lib/ssrf';
 
-export const runtime = 'nodejs';
-
 export interface NotifyPayload {
   channel: 'telegram' | 'bark' | 'wecom';
   title: string;

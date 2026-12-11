@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { guardAdminRequest } from '@/lib/api-guard';
 import { readServerStore, updateServerStore, type FeedbackItem } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /** GET /api/admin/feedback */
 export async function GET(req: Request) {
   const auth = guardAdminRequest(req);

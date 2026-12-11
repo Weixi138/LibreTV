@@ -3,8 +3,6 @@ import { guardUserRequest } from '@/lib/api-guard';
 import { testRelayConnection } from '@/lib/ai-relay';
 import { decryptApiKey, readServerStore, updateServerStore } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /**
  * POST /api/ai/test
  * 一键测活 OpenAI 兼容中转站，返回连通状态与延迟 ms（Key 仅服务端解密，永不返回）。

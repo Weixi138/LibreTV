@@ -58,6 +58,11 @@ async function resolveHopVerdict(
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECT_HOPS = 5;
 
+/** 拼接查询串：先去掉地址末尾的斜杠，再按是否已有 ? 选择 & 或 ?（苹果 CMS 的 ac=list 等参数共用） */
+export function appendQuery(url: string, query: string): string {
+  return `${url.replace(/\/+$/, '')}${url.includes('?') ? '&' : '?'}${query}`;
+}
+
 export interface FetchResult {
   res: Response;
   /** 跟随重定向后的最终 URL（manual 模式下 res.url 不可靠，须自行跟踪）。

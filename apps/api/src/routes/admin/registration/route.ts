@@ -9,8 +9,6 @@ import {
   type StoredUser,
 } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 const VALID_MODES = new Set<RegistrationMode>(['closed', 'invite', 'approval', 'open']);
 
 /** 生成形如 LTV-XXXX-XXXX 的邀请码（去掉了易混字符 O/0/I/1） */

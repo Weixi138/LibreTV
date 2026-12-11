@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { guardUserRequest } from '@/lib/api-guard';
 import { readServerStore, revokeSessionById } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /** GET：列出当前登录用户的活跃设备会话 */
 export async function GET(req: Request) {
   const auth = guardUserRequest(req);

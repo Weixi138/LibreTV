@@ -6,9 +6,6 @@ import { getLiveCache, setLiveCache } from '@/lib/live-cache';
 import { currentAndNext, parseXmltv } from '@/lib/xmltv';
 import type { EpgProgram } from '@/lib/types';
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
-
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 /** XMLTV 文件较大，放宽抓取超时 */
 const FETCH_TIMEOUT_MS = 30_000;

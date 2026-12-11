@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { guardRequest, guardUserRequest } from '@/lib/api-guard';
 import { readServerStore, updateServerStore } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /** GET /api/ad-blacklist：读取全局广告域名黑名单（供播放端 m3u8 过滤使用） */
 export async function GET(req: Request) {
   const guarded = guardRequest(req);

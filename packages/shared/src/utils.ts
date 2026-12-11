@@ -92,6 +92,32 @@ export function buildImageCandidates(
   return [...new Set([built, ...mirrors, proxyCandidate])];
 }
 
+/**
+ * 定长并发池：最多 limit 个 worker 同时运行，结果按输入下标保序返回。
+ * - 空数组直接返回 []（不创建任何 lane）；
+ * - limit 夹取为 >= 1，小于 1 时按 1 处理，避免 lane 数为 0 导致任务永不执行；
+ * - worker 抛错原样透传（与 Promise.all 语义一致），由调用方决定是否兜住。
+ */
+export async function runWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const safeLimit = Math.max(1, Math.floor(limit) || 1);
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const lanes = Array.from({ length: Math.min(safeLimit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      results[index] = await worker(items[index], index);
+    }
+  });
+  await Promise.all(lanes);
+  return results;
+}
+
 export function validateSourceUrl(url: string): boolean {
   return /^https?:\/\/.+/.test(url);
 }

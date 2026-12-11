@@ -233,7 +233,8 @@ function isLaterUpdatedAt(candidate?: string, current?: string): boolean {
   return dc.getTime() > cur.getTime();
 }
 
-function pickLaterUpdatedAt(a?: string, b?: string): string | undefined {
+/** 更晚的更新时间（无时间信息的一方不覆盖有值的一方）——本周更新与动漫合并共用 */
+export function pickLaterUpdatedAt(a?: string, b?: string): string | undefined {
   const da = parseUpdatedAt(a);
   const db = parseUpdatedAt(b);
   if (!da) return b;
@@ -241,12 +242,24 @@ function pickLaterUpdatedAt(a?: string, b?: string): string | undefined {
   return db.getTime() > da.getTime() ? b : a;
 }
 
-/** 归一化到 0~1 的时效分：7 天内线性衰减，超出记 0，供综合排序与次级排序使用 */
-function recencyScore(item: WeeklyItem): number {
-  const t = parseUpdatedAt(item.updatedAt)?.getTime();
+/** 「本周更新」综合排序的时效窗口：7 天 */
+const RECENCY_WINDOW_DAYS = 7;
+
+/**
+ * 归一化到 0~1 的时效分：windowDays 内线性衰减，超出记 0。
+ * 窗口长度由调用方指定——本周更新用 7 天，动漫热门排序用 30 天，
+ * 共用同一套算法但各自保留原有排序权重。
+ */
+export function recencyScoreForWindow(updatedAt: string | undefined, windowDays: number): number {
+  const t = parseUpdatedAt(updatedAt)?.getTime();
   if (!t) return 0;
   const ageMs = Math.max(0, Date.now() - t);
-  return Math.max(0, 1 - ageMs / (7 * 24 * 60 * 60 * 1000));
+  return Math.max(0, 1 - ageMs / (windowDays * 24 * 60 * 60 * 1000));
+}
+
+/** 归一化到 0~1 的时效分：7 天内线性衰减，超出记 0，供综合排序与次级排序使用 */
+function recencyScore(item: WeeklyItem): number {
+  return recencyScoreForWindow(item.updatedAt, RECENCY_WINDOW_DAYS);
 }
 
 /**

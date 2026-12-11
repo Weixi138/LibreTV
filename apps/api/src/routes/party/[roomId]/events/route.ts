@@ -1,9 +1,6 @@
 import { guardUserRequest } from '@/lib/api-guard';
 import { partyStore, type PartyEvent } from '@/lib/party';
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
-
 /** SSE：加入即推送房间快照，之后逐条广播状态 / 聊天 / 成员变化 */
 export async function GET(
   req: Request,

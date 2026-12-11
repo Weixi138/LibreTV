@@ -3,8 +3,6 @@ import { guardUserRequest } from '@/lib/api-guard';
 import { fetchRelayModels } from '@/lib/ai-relay';
 import { decryptApiKey, readServerStore } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /**
  * POST /api/ai/models
  * 拉取 OpenAI 兼容中转站的 /v1/models 列表（带 SSRF 防护）。

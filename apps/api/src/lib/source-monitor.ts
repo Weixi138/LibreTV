@@ -3,7 +3,8 @@ import type {
   SourceMonitorConfig,
   SourceMonitorRecord,
 } from '@libretv/shared';
-import { fetchUpstream } from './fetch-utils';
+import { runWithConcurrency } from '@libretv/shared/utils';
+import { appendQuery, fetchUpstream } from './fetch-utils';
 import {
   getAllAdminVodSources,
   normalizeSourceMonitorConfig,
@@ -40,10 +41,6 @@ export function scoreHealth(
   else if (latencyMs <= 2000) latencyScore = 10;
   const sampleScore = !deepProbeM3u8 || samplePlayable ? 20 : 0;
   return Math.min(100, 50 + latencyScore + sampleScore);
-}
-
-function appendQuery(url: string, query: string): string {
-  return `${url.replace(/\/+$/, '')}${url.includes('?') ? '&' : '?'}${query}`;
 }
 
 function firstPlayUrl(raw: unknown): string | null {
@@ -147,20 +144,6 @@ export function applyProbeResult(
     next.autoDisabledReason = `连续 ${next.failStreak} 次巡检失败，已自动熔断降权`;
   }
   return next;
-}
-
-async function runWithConcurrency<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (cursor < items.length) {
-        const index = cursor++;
-        results[index] = await worker(items[index]);
-      }
-    })
-  );
-  return results;
 }
 
 export interface MonitorCycleOptions {

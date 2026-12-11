@@ -3,8 +3,6 @@ import { guardAdminRequest } from '@/lib/api-guard';
 import { getAllAdminVodSources } from '@/lib/server-store';
 import { classifySources } from '@/lib/source-classifier';
 
-export const runtime = 'nodejs';
-
 /** POST /api/admin/sources/classify：AI 智能识别播放源分类，支持预览与一键写入 */
 export async function POST(req: Request) {
   const auth = guardAdminRequest(req);

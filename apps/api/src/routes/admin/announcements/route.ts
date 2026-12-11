@@ -7,8 +7,6 @@ import {
   updateServerStore,
 } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 const VALID_LEVELS = new Set<AnnouncementItem['level']>(['info', 'update', 'warning']);
 const VALID_MODES = new Set<AnnouncementItem['displayMode']>(['banner', 'modal', 'both']);
 

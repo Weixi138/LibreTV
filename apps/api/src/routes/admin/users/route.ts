@@ -10,8 +10,6 @@ import {
   type UserRole,
 } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /** GET /api/admin/users */
 export async function GET(req: Request) {
   const auth = guardAdminRequest(req);

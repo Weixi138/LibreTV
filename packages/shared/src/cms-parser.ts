@@ -168,6 +168,31 @@ export function parseSearchList(
   });
 }
 
+/** 苹果 CMS 分类目录条目（只有 ?ac=list 会返回 class 数组） */
+export interface CmsClassEntry {
+  type_id: string | number;
+  type_name?: string;
+}
+
+/**
+ * 解析 ?ac=list 的分类目录；返回非数组时视为该源不提供目录。
+ * 动漫中心与短剧专场共用：type_id 为字符串或数字都认，type_name 非字符串时留空。
+ */
+export function parseCmsClasses(data: unknown): CmsClassEntry[] {
+  if (!data || typeof data !== 'object') return [];
+  const raw = (data as { class?: unknown }).class;
+  if (!Array.isArray(raw)) return [];
+  const out: CmsClassEntry[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const id = (entry as { type_id?: unknown }).type_id;
+    if (typeof id !== 'string' && typeof id !== 'number') continue;
+    const name = (entry as { type_name?: unknown }).type_name;
+    out.push({ type_id: id, type_name: typeof name === 'string' ? name : undefined });
+  }
+  return out;
+}
+
 /**
  * 从 vod_play_url 中提取分集地址：格式 源1$$$源2，集1$URL1#集2$URL2。
  * 部分源（如量子 lziapi、非凡 ffzy）第一条线路是网页中转页（…/share/xxx，不可播），

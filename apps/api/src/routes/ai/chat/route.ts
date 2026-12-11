@@ -13,8 +13,6 @@ import {
 import { readServerStore, updateServerStore } from '@/lib/server-store';
 import type { AiChatContext } from '@libretv/shared';
 
-export const runtime = 'nodejs';
-
 /**
  * POST /api/ai/chat
  * 服务端强制锁定 System Prompt：丢弃客户端 system 消息、校验场景白名单、

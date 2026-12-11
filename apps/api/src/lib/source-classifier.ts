@@ -4,9 +4,10 @@ import type {
   VodSourceCategory,
 } from '@libretv/shared';
 import { VOD_SOURCE_CATEGORIES, normalizeVodSourceCategory } from '@libretv/shared';
+import { runWithConcurrency } from '@libretv/shared/utils';
 import { buildSystemPrompt, SCENE_LIMITS } from './ai-prompts';
 import { proxyAiChat } from './ai-relay';
-import { fetchUpstreamJson } from './fetch-utils';
+import { appendQuery, fetchUpstreamJson } from './fetch-utils';
 import { getAllAdminVodSources, updateServerStore } from './server-store';
 
 const CONCURRENCY = 4;
@@ -126,10 +127,6 @@ export function heuristicClassify(sample: SourceSample): ClassificationResult {
   };
 }
 
-function appendQuery(url: string, query: string): string {
-  return `${url.replace(/\/+$/, '')}${url.includes('?') ? '&' : '?'}${query}`;
-}
-
 function asStringArray(value: unknown, limit: number): string[] {
   if (!Array.isArray(value)) return [];
   return value
@@ -224,20 +221,6 @@ export interface ClassifyOptions {
   useAi?: boolean;
   fetchJson?: FetchJson;
   aiClassify?: AiClassify;
-}
-
-async function runWithConcurrency<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (cursor < items.length) {
-        const index = cursor++;
-        results[index] = await worker(items[index]);
-      }
-    })
-  );
-  return results;
 }
 
 /** 对目标源执行 AI 优先、启发式兜底的分类，可一键写回后台配置 */

@@ -1,3 +1,4 @@
+import { runWithConcurrency } from '@libretv/shared/utils';
 import { api } from './client-api';
 import { db, type LibraryEntry } from './db';
 import type { SourceConfig } from './types';
@@ -24,22 +25,6 @@ export function detectEpisodeUpdate(
     hasNew,
     latestEpisode: Math.max(prevKnown, fetchedEpisodeCount),
   };
-}
-
-export async function runWithConcurrency<T>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<void>
-): Promise<void> {
-  const safeLimit = Math.max(1, limit);
-  let cursor = 0;
-  const runners = Array.from({ length: Math.min(safeLimit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      await worker(items[idx]);
-    }
-  });
-  await Promise.all(runners);
 }
 
 /**

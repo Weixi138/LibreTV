@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
-import { cmsRequestHeaders, filterAdultResults, filterRelevantResults, normalizeTitle, parseSearchList } from '@/lib/cms-parser';
+import { cmsRequestHeaders, filterAdultResults, filterRelevantResults, normalizeTitle, parseCmsClasses, parseSearchList, type CmsClassEntry } from '@/lib/cms-parser';
 import { fetchUpstream, getCache, setCache } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
 import { getEffectivePrivateSources, getEffectiveVodSources } from '@/lib/server-store';
@@ -14,8 +14,6 @@ import type {
 } from '@/lib/types';
 import { resolveServerSources } from '@/lib/source-resolver';
 import type { VodSourceCategory } from '@libretv/shared';
-
-export const runtime = 'nodejs';
 
 interface SearchBody {
   wd: string;
@@ -39,28 +37,6 @@ const SHORT_CLASS_RE = /短剧|微短剧|竖屏/;
 const SHORT_CLASS_EXCLUDE_RE = /擦边|伦理|福利|里番|无码|有码|成人|情色|自拍/;
 /** 一次最多合并几个短剧子类目：再多只是重复打同一批首屏 */
 const SHORT_MAX_CLASSES = 3;
-
-/** 苹果 CMS 分类目录条目（只有 ?ac=list 会返回 class 数组） */
-interface CmsClassEntry {
-  type_id: string | number;
-  type_name?: string;
-}
-
-/** 解析 ?ac=list 的分类目录；返回非数组时视为该源不提供目录 */
-function parseCmsClasses(data: unknown): CmsClassEntry[] {
-  if (!data || typeof data !== 'object') return [];
-  const raw = (data as { class?: unknown }).class;
-  if (!Array.isArray(raw)) return [];
-  const out: CmsClassEntry[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== 'object') continue;
-    const id = (entry as { type_id?: unknown }).type_id;
-    if (typeof id !== 'string' && typeof id !== 'number') continue;
-    const name = (entry as { type_name?: unknown }).type_name;
-    out.push({ type_id: id, type_name: typeof name === 'string' ? name : undefined });
-  }
-  return out;
-}
 
 /**
  * 挑出全部可用的短剧子类目：

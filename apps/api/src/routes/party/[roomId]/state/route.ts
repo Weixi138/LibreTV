@@ -3,9 +3,6 @@ import { guardUserRequest } from '@/lib/api-guard';
 import { getClientIp } from '@/lib/auth';
 import { partyStore, PartyRateLimiter, type PartyStateInput } from '@/lib/party';
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
-
 const limiter = new PartyRateLimiter();
 
 interface StateBody {

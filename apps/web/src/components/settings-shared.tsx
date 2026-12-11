@@ -1,9 +1,7 @@
 'use client';
 
 import { useCallback, useState, type ReactNode } from 'react';
-import { cn, formatDisableTtl } from '@/lib/utils';
-import { isInDisabledSubscription, useAppStore } from '@/lib/store';
-import { useToast } from './toast';
+import { cn } from '@/lib/utils';
 import { Icon } from './icon';
 import { Dropdown, type DropdownOption } from './dropdown';
 import { Spinner } from './states';
@@ -66,7 +64,8 @@ export function ToggleRow({
   onChange,
 }: {
   label: string;
-  description: string;
+  /** 可选说明文案：设置抽屉的窄行布局不传，后台面板可补一行弱色小字 */
+  description?: string;
   checked: boolean;
   onChange: (v: boolean) => void;
 }) {
@@ -74,7 +73,7 @@ export function ToggleRow({
     <div className="flex items-center justify-between gap-4 py-0.5">
       <div className="min-w-0">
         <div className="text-sm text-content">{label}</div>
-        <div className="text-xs text-faint">{description}</div>
+        {description && <div className="text-xs text-faint">{description}</div>}
       </div>
       <Switch checked={checked} onChange={onChange} label={label} />
     </div>
@@ -215,82 +214,6 @@ export function TestBadge({
       >
         {state?.status === 'loading' ? <Spinner size="sm" /> : <Icon name="bolt" className="w-4 h-4" />}
       </button>
-    </span>
-  );
-}
-
-/** 点播源搜索健康度徽章（随搜索/批量测活滚动更新）；被自动停用的源提供手动恢复入口 */
-export function HealthBadge({ sourceKey }: { sourceKey: string }) {
-  const entry = useAppStore((s) => s.sourceHealth[sourceKey]);
-  const inDisabledSub = useAppStore((s) => isInDisabledSubscription(s, sourceKey));
-  const { toast } = useToast();
-
-  // 订阅被整体关闭时优先说明原因：否则源看起来「勾选正常却搜不到」，用户会以为是源坏了
-  if (inDisabledSub) {
-    return (
-      <span
-        className="text-[10px] px-1.5 py-0.5 rounded bg-warning/15 text-warning shrink-0"
-        title="所属订阅已被停用，该源暂不参与搜索；到「数据源订阅」重新启用即可"
-      >
-        订阅已停用
-      </span>
-    );
-  }
-
-  if (!entry) return null;
-
-  const permanent = entry.permanent === true;
-  const disabled = permanent || (!!entry.disabledUntil && entry.disabledUntil > Date.now());
-  if (disabled) {
-    // 长期停用（阶梯用尽）没有到期时间，展示为红色并提示需手动恢复
-    const remainText = formatDisableTtl((entry.disabledUntil ?? 0) - Date.now());
-    return (
-      <span className="flex items-center gap-1 shrink-0">
-        <span
-          className={cn(
-            'inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded',
-            permanent ? 'bg-danger/15 text-danger' : 'bg-warning/15 text-warning'
-          )}
-          title={
-            permanent
-              ? `已第 ${entry.disableCount} 次被自动停用，暂停参与搜索；点「恢复」重新启用`
-              : `连续 ${entry.failStreak} 次超时/失败，${remainText}后自动恢复`
-          }
-        >
-          <Icon name="clock" className="w-3 h-3" />
-          {permanent ? '已停用' : remainText}
-        </span>
-        <button
-          className="text-[10px] px-1.5 py-0.5 rounded text-muted hover:text-accent hover:bg-hover transition-colors"
-          aria-label="恢复此源"
-          title="清除健康度记录，立即恢复参与搜索"
-          onClick={() => {
-            useAppStore.getState().clearSourceHealth(sourceKey);
-            toast('已恢复，下次搜索重新参与', 'success');
-          }}
-        >
-          恢复
-        </button>
-      </span>
-    );
-  }
-
-  if (entry.ok) {
-    return (
-      <span className="text-[10px] px-1.5 py-0.5 rounded bg-success/15 text-success shrink-0" title={`上次搜索 ${entry.ms}ms`}>
-        ✓ {entry.ms}ms
-      </span>
-    );
-  }
-  return (
-    <span
-      className={cn(
-        'text-[10px] px-1.5 py-0.5 rounded shrink-0',
-        entry.timedOut ? 'bg-warning/15 text-warning' : 'bg-danger/15 text-danger'
-      )}
-      title={entry.error}
-    >
-      连续 {entry.failStreak} 次失败
     </span>
   );
 }

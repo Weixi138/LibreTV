@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { guardAdminRequest } from '@/lib/api-guard';
 import { readServerStore, updateServerStore, type SiteConfig } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 /** 站点资源地址只允许未提交、空值、站内相对路径或 http(s) 绝对地址，挡掉 javascript: 等注入 */
 function isSafeAssetUrl(value: unknown): boolean {
   if (value === undefined) return true;

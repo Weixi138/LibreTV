@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { guardUserRequest } from '@/lib/api-guard';
 import { checkUpstreamAllowed, isValidProxyUrl, runWithSSRFProtection } from '@/lib/ssrf';
 
-export const runtime = 'nodejs';
-
 function buildBasicAuth(username?: string, password?: string): Record<string, string> {
   if (!username && !password) return {};
   const token = Buffer.from(`${username || ''}:${password || ''}`, 'utf8').toString('base64');

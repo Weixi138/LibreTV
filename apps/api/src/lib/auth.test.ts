@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
-import { SESSION_COOKIE, checkPassword, checkRateLimit, clearRateLimit, sessionFromCookieHeader, signSession, verifySession } from './auth';
+import { SESSION_COOKIE, checkPassword, checkRateLimit, clearRateLimit, getClientIp, resolveCookieSecure, sessionFromCookieHeader, signSession, verifySession } from './auth';
 
 /**
  * 会话鉴权单测：HMAC 签名/校验、过期、防篡改、密码恒定时间比较、登录限流。
@@ -93,6 +93,35 @@ describe('sessionFromCookieHeader', () => {
     expect(sessionFromCookieHeader('')).toBe(false);
     expect(sessionFromCookieHeader(`other=1`)).toBe(false);
     expect(sessionFromCookieHeader(`${SESSION_COOKIE}=${token}x`)).toBe(false);
+  });
+});
+
+describe('getClientIp / resolveCookieSecure', () => {
+  function makeRequest(headers: Record<string, string> = {}): Request {
+    return new Request('https://local.test/api/auth', { headers });
+  }
+
+  afterEach(() => {
+    delete process.env.COOKIE_SECURE;
+  });
+
+  it('getClientIp 优先取 x-forwarded-for 首段，其次 x-real-ip，都没有时返回 unknown', () => {
+    expect(getClientIp(makeRequest({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1' }))).toBe('203.0.113.7');
+    expect(getClientIp(makeRequest({ 'x-real-ip': '198.51.100.2' }))).toBe('198.51.100.2');
+    expect(getClientIp(makeRequest())).toBe('unknown');
+  });
+
+  it('COOKIE_SECURE 显式为 true / false 时覆盖协议判定', () => {
+    process.env.COOKIE_SECURE = 'true';
+    expect(resolveCookieSecure(makeRequest({ 'x-forwarded-proto': 'http' }))).toBe(true);
+    process.env.COOKIE_SECURE = 'false';
+    expect(resolveCookieSecure(makeRequest({ 'x-forwarded-proto': 'https' }))).toBe(false);
+  });
+
+  it('未设置 COOKIE_SECURE 时按 x-forwarded-proto 首段判定，缺省视为 http', () => {
+    expect(resolveCookieSecure(makeRequest({ 'x-forwarded-proto': 'https, http' }))).toBe(true);
+    expect(resolveCookieSecure(makeRequest({ 'x-forwarded-proto': 'http' }))).toBe(false);
+    expect(resolveCookieSecure(makeRequest())).toBe(false);
   });
 });
 

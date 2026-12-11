@@ -9,6 +9,7 @@ import {
   getPassword,
   isPasswordConfigured,
   parseSessionFromCookieHeader,
+  resolveCookieSecure,
   signSession,
 } from '@/lib/auth';
 import {
@@ -18,14 +19,6 @@ import {
   updateServerStore,
   verifyUserPassword,
 } from '@/lib/server-store';
-
-export const runtime = 'nodejs';
-
-function resolveCookieSecure(req: Request): boolean {
-  if (process.env.COOKIE_SECURE === 'true') return true;
-  if (process.env.COOKIE_SECURE === 'false') return false;
-  return (req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() ?? 'http') === 'https';
-}
 
 export async function POST(req: Request) {
   if (!isPasswordConfigured()) {

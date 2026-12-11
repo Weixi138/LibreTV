@@ -5,6 +5,7 @@ import {
   checkRateLimit,
   clearRateLimit,
   getClientIp,
+  resolveCookieSecure,
   signSession,
 } from '@/lib/auth';
 import {
@@ -15,16 +16,8 @@ import {
   type StoredUser,
 } from '@/lib/server-store';
 
-export const runtime = 'nodejs';
-
 const USERNAME_RE = /^[a-zA-Z0-9_-]{3,32}$/;
 const RESERVED_USERNAMES = new Set(['admin', 'administrator', 'root', 'system']);
-
-function resolveCookieSecure(req: Request): boolean {
-  if (process.env.COOKIE_SECURE === 'true') return true;
-  if (process.env.COOKIE_SECURE === 'false') return false;
-  return (req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() ?? 'http') === 'https';
-}
 
 interface RegisterBody {
   username?: string;

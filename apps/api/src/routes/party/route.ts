@@ -3,9 +3,6 @@ import { guardUserRequest } from '@/lib/api-guard';
 import { getClientIp } from '@/lib/auth';
 import { partyStore, PartyRateLimiter, type PartyStateInput } from '@/lib/party';
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
-
 /** 创建 / 加入共用一个限流器：按「IP + 动作」分桶 */
 const limiter = new PartyRateLimiter();
 

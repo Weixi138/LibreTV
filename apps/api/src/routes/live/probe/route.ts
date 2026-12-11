@@ -3,9 +3,6 @@ import { guardRequest, jsonError } from '@/lib/api-guard';
 import { fetchUpstreamWithMeta } from '@/lib/fetch-utils';
 import { withHostLimit } from '@/lib/host-gate';
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
-
 /**
  * 直播频道批量测活（分片级）。
  * POST /api/live/probe  body: { urls: string[] }

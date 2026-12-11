@@ -20,12 +20,10 @@ import {
   mergeAnimeItems,
   sortAnimeItems,
 } from '@/lib/anime';
-import { cmsRequestHeaders, parseSearchList } from '@/lib/cms-parser';
+import { cmsRequestHeaders, parseCmsClasses, parseSearchList, type CmsClassEntry } from '@/lib/cms-parser';
 import { fetchUpstream, withSingleflightAndSWR } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
 import { getEffectiveVodSources } from '@/lib/server-store';
-
-export const runtime = 'nodejs';
 
 /** 目录缓存 5 分钟：与本周更新同一节奏，避免每次进页都把几十个源打一遍 */
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -73,12 +71,6 @@ interface AnimeSourcePick {
   mode: 'dedicated' | 'probe';
 }
 
-/** 苹果 CMS 分类目录条目（只有 ?ac=list 会返回 class 数组） */
-interface CmsClassEntry {
-  type_id: string | number;
-  type_name?: string;
-}
-
 /**
  * 挑选本次聚合使用的点播源：
  * 优先 category === 'anime' 的专用动漫源；没有专用源时回退到非成人的综合源，
@@ -104,22 +96,6 @@ function pickAnimeSources(): AnimeSourcePick {
     sources: enabled.filter((source) => source.category !== 'private'),
     mode: 'probe',
   };
-}
-
-/** 解析 ?ac=list 的分类目录；返回非数组时视为该源不提供目录 */
-function parseCmsClasses(data: unknown): CmsClassEntry[] {
-  if (!data || typeof data !== 'object') return [];
-  const raw = (data as { class?: unknown }).class;
-  if (!Array.isArray(raw)) return [];
-  const out: CmsClassEntry[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== 'object') continue;
-    const id = (entry as { type_id?: unknown }).type_id;
-    if (typeof id !== 'string' && typeof id !== 'number') continue;
-    const name = (entry as { type_name?: unknown }).type_name;
-    out.push({ type_id: id, type_name: typeof name === 'string' ? name : undefined });
-  }
-  return out;
 }
 
 /**

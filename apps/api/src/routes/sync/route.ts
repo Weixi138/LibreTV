@@ -3,8 +3,6 @@ import { guardUserRequest } from '@/lib/api-guard';
 import { readServerStore, updateServerStore } from '@/lib/server-store';
 import { emptySyncPayload, mergeSyncPayloads, type UserSyncPayload } from '@/lib/sync';
 
-export const runtime = 'nodejs';
-
 /**
  * 同步内容的稳定签名（忽略 updatedAt）：按主键排序后序列化，
  * 避免数组顺序差异造成「伪变更」。内容未变时跳过写盘——

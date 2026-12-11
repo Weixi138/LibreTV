@@ -9,7 +9,7 @@
 import type { AnimeItem, AnimeSort, AnimeSub, VodSourceCategory } from '@libretv/shared';
 import { normalizeMediaCategory } from '@libretv/shared';
 import { normalizeMediaTitle, scorePosterUrl } from '@libretv/shared/title-normalize';
-import { parseUpdatedAt } from '@libretv/shared/weekly';
+import { parseUpdatedAt, pickLaterUpdatedAt, recencyScoreForWindow } from '@libretv/shared/weekly';
 import { isAdultContent } from '@libretv/shared/cms-parser';
 import { clearCacheByPrefix } from './fetch-utils';
 
@@ -116,12 +116,9 @@ function updatedAtMs(item: { updatedAt?: string }): number {
   return parseUpdatedAt(item.updatedAt)?.getTime() ?? -1;
 }
 
-/** 归一化到 0~1 的时效分：HOT_RECENCY_DAYS 天内线性衰减 */
+/** 归一化到 0~1 的时效分：HOT_RECENCY_DAYS 天内线性衰减（算法与本周更新共用，窗口各自保留） */
 function recencyScore(item: AnimeItem): number {
-  const t = updatedAtMs(item);
-  if (t < 0) return 0;
-  const ageDays = Math.max(0, Date.now() - t) / 86_400_000;
-  return Math.max(0, 1 - ageDays / HOT_RECENCY_DAYS);
+  return recencyScoreForWindow(item.updatedAt, HOT_RECENCY_DAYS);
 }
 
 /** 热门分：多源覆盖 60% + 更新时效 40% */
@@ -146,15 +143,6 @@ export function sortAnimeItems(items: AnimeItem[], sort: AnimeSort): AnimeItem[]
     (a, b) => hotScore(b) - hotScore(a) || updatedAtMs(b) - updatedAtMs(a) || compareByTitle(a, b)
   );
   return out;
-}
-
-/** 更晚的更新时间（无时间信息的一方不覆盖有值的一方） */
-function pickLaterUpdatedAt(a?: string, b?: string): string | undefined {
-  const da = parseUpdatedAt(a);
-  const db = parseUpdatedAt(b);
-  if (!da) return b;
-  if (!db) return a;
-  return db.getTime() > da.getTime() ? b : a;
 }
 
 function isLaterThan(candidate?: string, current?: string): boolean {

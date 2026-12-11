@@ -4,8 +4,6 @@ import { guardUserRequest } from '@/lib/api-guard';
 import { hashUserPassword, updateServerStore } from '@/lib/server-store';
 import type { CollectionItem } from '@/lib/db';
 
-export const runtime = 'nodejs';
-
 export async function POST(req: Request) {
   const guard = guardUserRequest(req);
   if (guard.error) return guard.error;

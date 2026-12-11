@@ -23,8 +23,6 @@ import {
   type WeeklySort,
 } from '@/lib/weekly';
 
-export const runtime = 'nodejs';
-
 /**
  * 缓存节奏：7 天窗口的数据本身变化不快，15 分钟鲜活 / 60 分钟陈旧兜底，
  * 保证用户在星期胶囊之间来回切换时秒开（切换只走内存过滤，不再打上游）。

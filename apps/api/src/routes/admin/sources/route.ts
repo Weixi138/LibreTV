@@ -19,26 +19,12 @@ import {
   type PrivateMediaSource,
 } from '@/lib/server-store';
 import { normalizeVodSourceCategory } from '@libretv/shared';
+import { runWithConcurrency } from '@libretv/shared/utils';
 import { probePrivateSource } from '@/lib/alist-source';
 import { clearWeeklyCache } from '@/lib/weekly';
 import { clearAnimeCache } from '@/lib/anime';
 
-export const runtime = 'nodejs';
-
 const SHORT_SOURCE_RE = /(短剧|微短剧|竖屏|duanju|short)/i;
-
-async function runWithConcurrency<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let cursor = 0;
-  const run = async () => {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      results[idx] = await worker(items[idx]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => run()));
-  return results;
-}
 
 async function probeVodUrl(url: string): Promise<{ ok: boolean; ms: number; error?: string }> {
   const verdict = await checkUpstreamAllowed(url);

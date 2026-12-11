@@ -477,9 +477,6 @@ export function installFetchSSRFProtection(): void {
   };
 }
 
-// 兼容别名
-export const installConnectionSSRFProtection = installFetchSSRFProtection;
-
 // 模块加载时自动安装防护
 installFetchSSRFProtection();
 

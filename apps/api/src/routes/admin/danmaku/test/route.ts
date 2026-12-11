@@ -21,8 +21,6 @@ import {
 import { buildDandanAuthHeaders } from '@/lib/danmaku-sign';
 import { computeZxzDanmakuId } from '@/lib/danmaku-zxz';
 
-export const runtime = 'nodejs';
-
 interface TestBody {
   providerId?: string;
   /** 允许前端直接传入尚未保存的表单配置进行预检 */

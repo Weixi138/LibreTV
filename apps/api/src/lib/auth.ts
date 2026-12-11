@@ -206,6 +206,16 @@ export function getClientIp(req: Request): string {
   return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip') || 'unknown';
 }
 
+/**
+ * 会话 Cookie 是否打 Secure 标记：COOKIE_SECURE 显式设置时优先（true / false 都可强制），
+ * 未设置时按本次请求的 x-forwarded-proto 判定（反代后 req.url 是 http，不能作依据）。
+ */
+export function resolveCookieSecure(req: Request): boolean {
+  if (process.env.COOKIE_SECURE === 'true') return true;
+  if (process.env.COOKIE_SECURE === 'false') return false;
+  return (req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() ?? 'http') === 'https';
+}
+
 // —— 登录速率限制（内存实现，单实例部署足够；多实例可换 Redis） ——
 
 const attemptMap = new Map<string, { count: number; resetAt: number }>();
