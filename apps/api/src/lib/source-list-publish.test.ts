@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { publishSourceList } from './source-list-publish';
 
 /**
@@ -31,6 +31,12 @@ beforeEach(() => {
   state.pasteRs = { status: 201, body: 'https://paste.rs/abc123' };
   state.zeroX0 = { status: 200, body: 'https://0x0.st/xyz.json' };
   state.calls = [];
+});
+
+// 本文件在 api 工程（fileParallelism:false）下与其它测试同进程顺序执行，
+// 顶层 stub 的全局 fetch 必须在本文件结束后还原，避免污染后续用例。
+afterAll(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('publishSourceList', () => {
