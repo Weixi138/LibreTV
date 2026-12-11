@@ -1,9 +1,18 @@
 import { decryptApiKey, readServerStore, type PrivateMediaSource } from './server-store';
-import { checkLiveUrlAllowed, runWithSSRFProtection } from './ssrf';
+import { fetchUpstream } from './fetch-utils';
+import { checkLiveUrlAllowed } from './ssrf';
 import { inferQualityTierFromText, normalizeMediaTitle } from './title-normalize';
 import type { SearchResultItem, SourceSearchOutcome } from './types';
 
 const VIDEO_EXT_RE = /\.(mp4|mkv|avi|mov|wmv|flv|webm|ts|m4v|m3u8)$/i;
+
+/**
+ * 超时判定：fetchUpstream 用 AbortSignal.timeout 限时，触发时 name 为 'TimeoutError'；
+ * 调用方 signal 中断或底层 abort 则是 'AbortError'。两者都按超时上报。
+ */
+function isTimeoutError(err: unknown): boolean {
+  return err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+}
 
 function extractMediaMetaFromFilename(filename: string): {
   title: string;
@@ -69,24 +78,20 @@ export async function searchAlistSource(
     return { sourceKey: src.key, ok: false, list: [], error: verdict.reason, ms: Date.now() - start };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-
   try {
-    const res = await runWithSSRFProtection({ allowPrivate: true }, () =>
-      fetch(`${base}/api/fs/search`, {
-        method: 'POST',
-        headers: buildAlistHeaders(src),
-        body: JSON.stringify({
-          parent: src.rootPath || '/',
-          keywords: wd,
-          scope: 2, // 仅搜文件
-          page: 1,
-          per_page: 30,
-        }),
-        signal: controller.signal,
-      })
-    );
+    const res = await fetchUpstream(`${base}/api/fs/search`, {
+      method: 'POST',
+      headers: buildAlistHeaders(src),
+      timeoutMs: 8_000,
+      allowPrivate: true,
+      body: JSON.stringify({
+        parent: src.rootPath || '/',
+        keywords: wd,
+        scope: 2, // 仅搜文件
+        page: 1,
+        per_page: 30,
+      }),
+    });
 
     if (!res.ok) {
       return { sourceKey: src.key, ok: false, list: [], error: `HTTP ${res.status}`, ms: Date.now() - start };
@@ -135,12 +140,10 @@ export async function searchAlistSource(
       sourceKey: src.key,
       ok: false,
       list: [],
-      error: err instanceof Error ? (err.name === 'AbortError' ? '超时' : err.message) : '请求失败',
-      timedOut: err instanceof Error && err.name === 'AbortError',
+      error: isTimeoutError(err) ? '超时' : err instanceof Error ? err.message : '请求失败',
+      timedOut: isTimeoutError(err),
       ms: Date.now() - start,
     };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -158,17 +161,13 @@ export async function searchWebdavSource(
     return { sourceKey: src.key, ok: false, list: [], error: verdict.reason, ms: Date.now() - start };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-
   try {
-    const res = await runWithSSRFProtection({ allowPrivate: true }, () =>
-      fetch(targetUrl, {
-        method: 'PROPFIND',
-        headers: buildWebdavHeaders(src),
-        signal: controller.signal,
-      })
-    );
+    const res = await fetchUpstream(targetUrl, {
+      method: 'PROPFIND',
+      headers: buildWebdavHeaders(src),
+      timeoutMs: 8_000,
+      allowPrivate: true,
+    });
     if (!res.ok && res.status !== 207) {
       return { sourceKey: src.key, ok: false, list: [], error: `HTTP ${res.status}`, ms: Date.now() - start };
     }
@@ -214,12 +213,10 @@ export async function searchWebdavSource(
       sourceKey: src.key,
       ok: false,
       list: [],
-      error: err instanceof Error ? (err.name === 'AbortError' ? '超时' : err.message) : '请求失败',
-      timedOut: err instanceof Error && err.name === 'AbortError',
+      error: isTimeoutError(err) ? '超时' : err instanceof Error ? err.message : '请求失败',
+      timedOut: isTimeoutError(err),
       ms: Date.now() - start,
     };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -238,27 +235,23 @@ export async function probePrivateSource(
   const verdict = await checkLiveUrlAllowed(base);
   if (!verdict.ok) return { ok: false, ms: 0, error: verdict.reason };
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     if (src.type === 'alist') {
-      const res = await runWithSSRFProtection({ allowPrivate: true }, () =>
-        fetch(`${base}/api/public/settings`, {
-          headers: buildAlistHeaders(src),
-          signal: controller.signal,
-        })
-      );
+      const res = await fetchUpstream(`${base}/api/public/settings`, {
+        headers: buildAlistHeaders(src),
+        timeoutMs: 8_000,
+        allowPrivate: true,
+      });
       const ms = Date.now() - start;
       if (!res.ok) return { ok: false, ms, error: `HTTP ${res.status}` };
       return { ok: true, ms };
     } else {
-      const res = await runWithSSRFProtection({ allowPrivate: true }, () =>
-        fetch(base, {
-          method: 'PROPFIND',
-          headers: buildWebdavHeaders(src),
-          signal: controller.signal,
-        })
-      );
+      const res = await fetchUpstream(base, {
+        method: 'PROPFIND',
+        headers: buildWebdavHeaders(src),
+        timeoutMs: 8_000,
+        allowPrivate: true,
+      });
       const ms = Date.now() - start;
       if (!res.ok && res.status !== 207 && res.status !== 405) {
         return { ok: false, ms, error: `HTTP ${res.status}` };
@@ -269,9 +262,7 @@ export async function probePrivateSource(
     return {
       ok: false,
       ms: Date.now() - start,
-      error: err instanceof Error ? (err.name === 'AbortError' ? '超时' : err.message) : '连接失败',
+      error: isTimeoutError(err) ? '超时' : err instanceof Error ? err.message : '连接失败',
     };
-  } finally {
-    clearTimeout(timer);
   }
 }

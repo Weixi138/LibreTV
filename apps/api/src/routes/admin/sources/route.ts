@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardAdminRequest } from '@/lib/api-guard';
-import { checkLiveUrlAllowed, checkUpstreamAllowed, isValidProxyUrl, runWithSSRFProtection } from '@/lib/ssrf';
+import { checkLiveUrlAllowed, checkUpstreamAllowed, isValidProxyUrl } from '@/lib/ssrf';
 import { fetchUpstream } from '@/lib/fetch-utils';
 import { describeParseStats, parseSubscriptionJson, parseSubscriptionPayload, withSkipped } from '@/lib/tvbox-parser';
 import { normalizeSubscriptionUrl } from '@/lib/source-list';
@@ -26,19 +26,30 @@ import { clearAnimeCache } from '@/lib/anime';
 
 const SHORT_SOURCE_RE = /(短剧|微短剧|竖屏|duanju|short)/i;
 
+/**
+ * 超时判定：fetchUpstream 用 AbortSignal.timeout 限时，触发时 name 为 'TimeoutError'；
+ * 调用方 signal 中断或底层 abort 则是 'AbortError'。两者都按「超时」上报，不把
+ * TimeoutError 的原始文案透给后台用户。
+ */
+function isTimeoutError(err: unknown): boolean {
+  return err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+}
+
 async function probeVodUrl(url: string): Promise<{ ok: boolean; ms: number; error?: string }> {
   const verdict = await checkUpstreamAllowed(url);
   if (!verdict.ok) return { ok: false, ms: 0, error: verdict.reason };
 
   const start = Date.now();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8_000);
   try {
     const sep = url.includes('?') ? '&' : '?';
     const testUrl = `${url}${sep}ac=list&wd=test`;
-    const res = await runWithSSRFProtection({}, () =>
-      fetch(testUrl, { signal: controller.signal, headers: { Accept: 'application/json' } })
-    );
+    // 必须走 fetchUpstream：它按 allowPrivate && allowLivePrivate() 决定连接层权限，
+    // 并逐跳重做 SSRF 校验。裸 fetch + runWithSSRFProtection 会无条件放开内网，
+    // 且默认 redirect:'follow' 让 302 可绕过首跳预检（#980）。
+    const res = await fetchUpstream(testUrl, {
+      timeoutMs: 8_000,
+      headers: { Accept: 'application/json' },
+    });
     const ms = Date.now() - start;
     if (!res.ok) return { ok: false, ms, error: `HTTP ${res.status}` };
     return { ok: true, ms };
@@ -46,10 +57,8 @@ async function probeVodUrl(url: string): Promise<{ ok: boolean; ms: number; erro
     return {
       ok: false,
       ms: Date.now() - start,
-      error: err instanceof Error ? (err.name === 'AbortError' ? '超时' : err.message) : '失败',
+      error: isTimeoutError(err) ? '超时' : err instanceof Error ? err.message : '失败',
     };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -58,12 +67,10 @@ async function probeLiveUrl(url: string): Promise<{ ok: boolean; ms: number; err
   if (!verdict.ok) return { ok: false, ms: 0, error: verdict.reason };
 
   const start = Date.now();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8_000);
   try {
-    const res = await runWithSSRFProtection({ allowPrivate: true }, () =>
-      fetch(url, { signal: controller.signal })
-    );
+    // allowPrivate 只声明「走直播口径的逐跳校验」；连接层是否真放行内网由
+    // fetch-utils 内的 allowLivePrivate() 把关，未设 LIVE_ALLOW_PRIVATE=1 时仍拒绝。
+    const res = await fetchUpstream(url, { timeoutMs: 8_000, allowPrivate: true });
     const ms = Date.now() - start;
     if (!res.ok) return { ok: false, ms, error: `HTTP ${res.status}` };
     return { ok: true, ms };
@@ -71,10 +78,8 @@ async function probeLiveUrl(url: string): Promise<{ ok: boolean; ms: number; err
     return {
       ok: false,
       ms: Date.now() - start,
-      error: err instanceof Error ? (err.name === 'AbortError' ? '超时' : err.message) : '失败',
+      error: isTimeoutError(err) ? '超时' : err instanceof Error ? err.message : '失败',
     };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
