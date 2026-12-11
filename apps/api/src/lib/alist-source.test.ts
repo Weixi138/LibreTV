@@ -43,10 +43,15 @@ vi.mock('node:dns', async (importOriginal) => {
   return { ...actual, lookup, default: { ...(actual.default as object), lookup } };
 });
 
-vi.mock('node:dns/promises', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  const lookup = async () => ({ address: PUBLIC_IP, family: 4 });
-  return { ...actual, lookup, default: { ...(actual.default as object), lookup } };
+/**
+ * 预检解析：ssrf.ts 的 isBlockedByDNS 调用 dns.lookup(hostname, { all: true })
+ * 后执行 `result.some(...)`，**必须返回数组**。返回单对象会在 .some 处抛
+ * TypeError 并被 catch 兜成「解析失败不阻断」，让用例在没有真正校验的情况下
+ * 侥幸通过。
+ */
+vi.mock('node:dns/promises', () => {
+  const lookup = vi.fn(async () => [{ address: PUBLIC_IP, family: 4 }]);
+  return { default: { lookup }, lookup };
 });
 
 /**
