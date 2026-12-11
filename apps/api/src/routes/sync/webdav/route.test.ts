@@ -74,7 +74,9 @@ describe('/api/sync/webdav', () => {
   });
 
   it('upload 正常返回 targetUrl 并带上 Basic Auth', async () => {
-    const fetchMock = vi.fn(async () => new Response('', { status: 201 }));
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
+      async () => new Response('', { status: 201 })
+    );
     vi.stubGlobal('fetch', fetchMock);
 
     const res = await POST(
@@ -92,6 +94,7 @@ describe('/api/sync/webdav', () => {
     expect(body.targetUrl).toBe('https://dav.example.com/backup/libretv-backup.json');
 
     const init = fetchMock.mock.calls[0][1] as { method: string; headers: Record<string, string> };
+    expect(init).toBeDefined();
     expect(init.method).toBe('PUT');
     expect(init.headers.Authorization).toBe(`Basic ${Buffer.from('me:pw').toString('base64')}`);
   });
