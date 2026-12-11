@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addFeedbackItem,
   checkMemberAiQuota,
@@ -359,5 +359,318 @@ describe('updateServerStore 落盘优化', () => {
     expect(readServerStore().siteConfig.siteName).toBe('新名字');
     // 原对象是快照引用，不应被原地改写（缓存已替换为新对象）
     expect(before.siteConfig.siteName).toBe('LibreTV');
+  });
+});
+
+describe('C-02 store 落盘加固', () => {
+  const storePath = () => path.join(tempRoot, 'libretv-store.json');
+
+  /** 列出目录下的临时文件，用于断言「无 .tmp 残留」 */
+  const tmpFiles = () =>
+    fs.readdirSync(tempRoot).filter((name) => name.endsWith('.tmp'));
+  /** 列出损坏备份文件 */
+  const corruptBackups = () =>
+    fs.readdirSync(tempRoot).filter((name) => name.includes('.corrupt.'));
+
+  beforeEach(() => {
+    // 每个用例从干净目录开始：清掉落盘文件与上一轮的备份
+    for (const name of fs.readdirSync(tempRoot)) {
+      fs.rmSync(path.join(tempRoot, name), { force: true, recursive: true });
+    }
+    resetServerStoreCache();
+  });
+
+  describe('损坏文件保护', () => {
+    it('JSON 语法损坏时备份原文件、保留原始字节，并以默认配置继续服务', () => {
+      const brokenText = '{ this is not valid json ::: ';
+      fs.writeFileSync(storePath(), brokenText, 'utf8');
+      resetServerStoreCache();
+
+      const store = readServerStore();
+
+      // 1) 服务没有因单文件损坏彻底 500，仍返回可用的默认配置
+      expect(store.siteConfig.siteName).toBe('LibreTV');
+      expect(Array.isArray(store.sources)).toBe(true);
+
+      // 2) 原始损坏文件仍完整躺在原路径（没有被默认配置覆盖）
+      expect(fs.readFileSync(storePath(), 'utf8')).toBe(brokenText);
+
+      // 3) 生成了 .corrupt.<ts>.<8位> 备份，且内容与原始损坏字节逐字一致
+      const backups = corruptBackups();
+      expect(backups).toHaveLength(1);
+      expect(backups[0]).toMatch(/^libretv-store\.json\.corrupt\.\d+\.[0-9a-f]{8}$/);
+      expect(fs.readFileSync(path.join(tempRoot, backups[0]), 'utf8')).toBe(brokenText);
+    });
+
+    it('顶层解析成数组时同样视为损坏并备份', () => {
+      const brokenText = '[1,2,3]';
+      fs.writeFileSync(storePath(), brokenText, 'utf8');
+      resetServerStoreCache();
+
+      const store = readServerStore();
+
+      expect(store.siteConfig.siteName).toBe('LibreTV');
+      expect(corruptBackups()).toHaveLength(1);
+      expect(fs.readFileSync(path.join(tempRoot, corruptBackups()[0]), 'utf8')).toBe(brokenText);
+    });
+
+    it('顶层解析成 null / 字符串 / 数字等非普通对象时也视为损坏', () => {
+      for (const brokenText of ['null', '"a string"', '42', 'true']) {
+        for (const name of fs.readdirSync(tempRoot)) {
+          fs.rmSync(path.join(tempRoot, name), { force: true, recursive: true });
+        }
+        fs.writeFileSync(storePath(), brokenText, 'utf8');
+        resetServerStoreCache();
+
+        const store = readServerStore();
+        expect(store.siteConfig.siteName).toBe('LibreTV');
+        expect(corruptBackups()).toHaveLength(1);
+        // 原文件未被覆写
+        expect(fs.readFileSync(storePath(), 'utf8')).toBe(brokenText);
+      }
+    });
+
+    it('损坏后首次写盘不会覆盖原文件（原文件已被备份保全）', () => {
+      const brokenText = 'not-json-at-all';
+      fs.writeFileSync(storePath(), brokenText, 'utf8');
+      resetServerStoreCache();
+      readServerStore();
+
+      // 备份已拿到原始内容；此时正常更新一次，落盘文件才被合法内容替换
+      updateServerStore((draft) => {
+        draft.siteConfig.siteName = '恢复后';
+      });
+
+      expect(readServerStore().siteConfig.siteName).toBe('恢复后');
+      const backup = corruptBackups()[0];
+      expect(fs.readFileSync(path.join(tempRoot, backup), 'utf8')).toBe(brokenText);
+    });
+
+    it('文件不存在时返回默认配置且不产生任何 .corrupt 备份', () => {
+      expect(fs.existsSync(storePath())).toBe(false);
+      const store = readServerStore();
+      expect(store.siteConfig.siteName).toBe('LibreTV');
+      expect(corruptBackups()).toHaveLength(0);
+    });
+
+    it('备份失败时抛出错误，阻止后续覆盖原文件', () => {
+      const brokenText = '{bad json';
+      fs.writeFileSync(storePath(), brokenText, 'utf8');
+      resetServerStoreCache();
+
+      // 让 copyFileSync 失败：模拟磁盘满 / 权限异常
+      const spy = vi.spyOn(fs, 'copyFileSync').mockImplementation(() => {
+        throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      try {
+        expect(() => readServerStore()).toThrow(/ENOSPC/);
+        // 原文件必须原封不动
+        expect(fs.readFileSync(storePath(), 'utf8')).toBe(brokenText);
+        // 且确实打了告警日志
+        expect(errSpy).toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+        errSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('并发落盘防临时文件冲突', () => {
+    it('连续多次紧邻调用 updateServerStore，不残留 .tmp 且最终内容正确', () => {
+      for (let i = 1; i <= 20; i++) {
+        updateServerStore((draft) => {
+          draft.siteConfig.siteName = `站点-${i}`;
+        });
+        // 每一轮落盘后都不该留下临时文件
+        expect(tmpFiles()).toEqual([]);
+      }
+      expect(readServerStore().siteConfig.siteName).toBe('站点-20');
+      // 落盘文件仍是合法 JSON
+      expect(() => JSON.parse(fs.readFileSync(storePath(), 'utf8'))).not.toThrow();
+    });
+
+    it('同一毫秒内多次落盘使用互不相同的临时文件名（含 uuid）', () => {
+      // writeServerStore 是纯同步的，顺序调用时上一次 rename 已经把 tmp 移走，
+      // 即便tmp 同名也不会当场冲突——所以这里不能靠「跑完看有没有报错」来验证，
+      // 必须直接观察每次落盘实际使用的临时路径。
+      // 固定 Date.now 与 pid 后，只有 uuid 能保证路径唯一。
+      const fixed = 1_700_000_000_000;
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(fixed);
+      const tmpPaths: string[] = [];
+      const realWrite = fs.writeFileSync.bind(fs);
+      const writeSpy = vi
+        .spyOn(fs, 'writeFileSync')
+        .mockImplementation(((file: fs.PathOrFileDescriptor, data: string, ...rest: unknown[]) => {
+          tmpPaths.push(String(file));
+          return (realWrite as (...a: unknown[]) => void)(file, data, ...rest);
+        }) as unknown as typeof fs.writeFileSync);
+
+      try {
+        for (let i = 1; i <= 4; i++) {
+          updateServerStore((draft) => {
+            draft.siteConfig.footerText = `页脚-${i}`;
+          });
+        }
+      } finally {
+        writeSpy.mockRestore();
+        nowSpy.mockRestore();
+      }
+
+      // 4 次落盘 = 4 个临时文件路径
+      expect(tmpPaths).toHaveLength(4);
+      // 全部是同毫秒、同 pid 的 .tmp，但路径必须互不相同
+      expect(new Set(tmpPaths).size).toBe(4);
+      for (const p of tmpPaths) {
+        expect(p).toMatch(/libretv-store\.json\.\d+\.1700000000000\.[0-9a-f-]{36}\.tmp$/);
+      }
+      // 落盘结束后不残留
+      expect(tmpFiles()).toEqual([]);
+      expect(readServerStore().siteConfig.footerText).toBe('页脚-4');
+    });
+
+    it('writeFileSync 失败时清理临时文件并抛出，且不更新内存缓存', () => {
+      updateServerStore((draft) => {
+        draft.siteConfig.siteName = '写前';
+      });
+      const cachedBefore = readServerStore();
+      expect(cachedBefore.siteConfig.siteName).toBe('写前');
+
+      const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation(() => {
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      });
+      try {
+        expect(() =>
+          updateServerStore((draft) => {
+            draft.siteConfig.siteName = '写后';
+          })
+        ).toThrow(/EACCES/);
+        // 内存缓存仍是失败前的值，未被污染
+        expect(readServerStore().siteConfig.siteName).toBe('写前');
+        // 不留 .tmp 垃圾
+        expect(tmpFiles()).toEqual([]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('renameSync 失败时同样清理临时文件并抛出', () => {
+      updateServerStore((draft) => {
+        draft.siteConfig.siteName = '改名失败前';
+      });
+      const spy = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+        throw Object.assign(new Error('EXDEV: cross-device link'), { code: 'EXDEV' });
+      });
+      try {
+        expect(() =>
+          updateServerStore((draft) => {
+            draft.siteConfig.siteName = '改名失败后';
+          })
+        ).toThrow(/EXDEV/);
+        expect(tmpFiles()).toEqual([]);
+        expect(readServerStore().siteConfig.siteName).toBe('改名失败前');
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
+  describe('isDeepStrictEqual 变更判定', () => {
+    it('纯读取型 updater 不触发写盘（文件内容与 mtime 均不变）', () => {
+      updateServerStore((draft) => {
+        draft.siteConfig.siteName = '基准';
+      });
+      const beforeText = fs.readFileSync(storePath(), 'utf8');
+      const beforeMtime = fs.statSync(storePath()).mtimeMs;
+
+      // 只读不写
+      updateServerStore((draft) => draft.siteConfig.siteName);
+
+      expect(fs.readFileSync(storePath(), 'utf8')).toBe(beforeText);
+      expect(fs.statSync(storePath()).mtimeMs).toBe(beforeMtime);
+    });
+
+    it('纯读取型 updater 不再产生整库 JSON 字符串（变更判定不做双次 stringify）', () => {
+      updateServerStore((draft) => {
+        draft.siteConfig.siteName = '抗序列化基准';
+      });
+
+      // 直接量变更判定的代价：旧实现对 cloned / current 各做一次整库
+      // JSON.stringify，一次纯读取型更新就会多出 2 次全量序列化。
+      // 新实现走 isDeepStrictEqual，不应有任何整库 stringify。
+      const spy = vi.spyOn(JSON, 'stringify');
+      try {
+        updateServerStore((draft) => draft.siteConfig.siteName);
+        const compareCalls = spy.mock.calls.length;
+        expect(compareCalls).toBe(0);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('有变更时也只序列化一次（仅落盘那一次），不再为比对多序列化两次', () => {
+      updateServerStore((draft) => {
+        draft.siteConfig.siteName = '写入基准';
+      });
+
+      const spy = vi.spyOn(JSON, 'stringify');
+      try {
+        updateServerStore((draft) => {
+          draft.siteConfig.siteName = '真正改动';
+        });
+        // 恰好 1 次：writeServerStore 内部那一次落盘序列化
+        expect(spy.mock.calls.length).toBe(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('把字段改回原值视为无变化，不写盘', () => {
+      updateServerStore((draft) => {
+        draft.siteConfig.siteName = '原名';
+      });
+      const beforeMtime = fs.statSync(storePath()).mtimeMs;
+
+      updateServerStore((draft) => {
+        draft.siteConfig.siteName = '临时改名';
+        draft.siteConfig.siteName = '原名';
+      });
+
+      expect(fs.statSync(storePath()).mtimeMs).toBe(beforeMtime);
+    });
+
+    it('嵌套字段变化能被检出并落盘', () => {
+      updateServerStore((draft) => {
+        draft.sourceMonitorConfig.enabled = false;
+      });
+      const beforeText = fs.readFileSync(storePath(), 'utf8');
+
+      updateServerStore((draft) => {
+        draft.sourceMonitorConfig.enabled = true;
+      });
+
+      expect(fs.readFileSync(storePath(), 'utf8')).not.toBe(beforeText);
+      expect(readServerStore().sourceMonitorConfig.enabled).toBe(true);
+    });
+
+    it('数组顺序变化视为有变化并落盘', () => {
+      updateServerStore((draft) => {
+        draft.sourcesConfigured = true;
+        draft.sources = [
+          { key: 'a', name: 'A', url: 'https://a.example.com', category: 'general', tags: [], weight: 50, healthScore: 100, enabled: true },
+          { key: 'b', name: 'B', url: 'https://b.example.com', category: 'general', tags: [], weight: 50, healthScore: 100, enabled: true },
+        ];
+      });
+      const beforeText = fs.readFileSync(storePath(), 'utf8');
+
+      updateServerStore((draft) => {
+        draft.sources = [...draft.sources].reverse();
+      });
+
+      // 用内容变化而非 mtime 判定（mtime 精度可能不足以区分紧邻两次写）
+      expect(fs.readFileSync(storePath(), 'utf8')).not.toBe(beforeText);
+      expect(readServerStore().sources[0].key).toBe('b');
+    });
   });
 });
