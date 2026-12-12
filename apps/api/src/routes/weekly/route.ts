@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
-import { cmsRequestHeaders, filterAdultResults, parseSearchList } from '@/lib/cms-parser';
+import { cmsRequestHeaders, filterAdultResults, parseSearchList } from '@libretv/shared/cms-parser';
 import { fetchHotList } from '@/lib/douban-weekly';
 import { withSingleflightAndSWR, fetchUpstream } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';

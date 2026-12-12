@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeWindow, indexAtTime, VideoPrefetcher } from './video-prefetcher';
 import { buildSegmentCacheKey, clearVideoCache } from './video-cache';
-import { parseM3u8Playlist } from './m3u8-parse';
-import { rewriteM3u8 } from './m3u8';
+import { parseM3u8Playlist } from '@libretv/shared/m3u8-parse';
+import { rewriteM3u8 } from '@libretv/shared/m3u8';
 
 afterEach(async () => {
   vi.unstubAllGlobals();

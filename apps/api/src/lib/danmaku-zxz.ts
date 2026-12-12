@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import { normalizeTitle } from './cms-parser';
-import { intColorToHex, type DanmakuMode } from './danmaku';
+import { normalizeTitle } from '@libretv/shared/cms-parser';
+import { intColorToHex, type DanmakuMode } from '@libretv/shared/danmaku';
 
 /**
  * 为 zxz-danmuku 协议生成稳定的视频弹幕库 ID：

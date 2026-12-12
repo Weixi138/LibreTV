@@ -4,7 +4,7 @@ import { getClientIp } from '@/lib/auth';
 import { fetchUpstream } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
 import { readServerStore } from '@/lib/server-store';
-import { bumpDanmakuCacheEpoch } from '@/lib/danmaku';
+import { bumpDanmakuCacheEpoch } from '@libretv/shared/danmaku';
 import {
   checkDanmakuSendRateLimit,
   computeZxzDanmakuId,

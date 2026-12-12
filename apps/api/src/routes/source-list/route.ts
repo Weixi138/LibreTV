@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
 import { checkLiveUrlAllowed, checkUpstreamAllowed, isValidProxyUrl } from '@/lib/ssrf';
 import { fetchUpstream } from '@/lib/fetch-utils';
-import { describeParseStats, parseSubscriptionJson, parseSubscriptionPayload, withSkipped } from '@/lib/tvbox-parser';
+import { describeParseStats, parseSubscriptionJson, parseSubscriptionPayload, withSkipped } from '@libretv/shared/tvbox-parser';
 import type { SourceListPayload } from '@/lib/types';
 
 /**

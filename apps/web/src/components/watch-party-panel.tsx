@@ -1,6 +1,6 @@
 'use client';
 
-import type { PartyMessage } from '@/lib/party-dto';
+import type { PartyMessage } from '@libretv/shared/party-dto';
 import { cn } from '@/lib/utils';
 import { Icon } from './icon';
 

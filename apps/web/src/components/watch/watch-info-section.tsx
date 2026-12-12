@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/icon';
 import { useToast } from '@/components/toast';
-import { sanitizeVodText } from '@/lib/cms-parser';
+import { sanitizeVodText } from '@libretv/shared/cms-parser';
 import {
   addItemToCollection,
   upsertLibraryEntry,

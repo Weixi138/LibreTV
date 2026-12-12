@@ -1,7 +1,7 @@
 import { decryptApiKey, readServerStore, type PrivateMediaSource } from './server-store';
 import { fetchUpstream } from './fetch-utils';
 import { checkLiveUrlAllowed } from './ssrf';
-import { inferQualityTierFromText, normalizeMediaTitle } from './title-normalize';
+import { inferQualityTierFromText, normalizeMediaTitle } from '@libretv/shared/title-normalize';
 import type { SearchResultItem, SourceSearchOutcome } from './types';
 
 const VIDEO_EXT_RE = /\.(mp4|mkv|avi|mov|wmv|flv|webm|ts|m4v|m3u8)$/i;

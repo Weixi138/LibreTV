@@ -3,12 +3,12 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { QualityEntry, SourceConfig, LiveSourceConfig, SourceSearchOutcome } from './types';
-import { normalizeDoubanCategories, type DoubanCategory } from './douban-categories';
-import { migrateSkipMarks, type SkipMark, type SkipSegment } from './skip-marks';
-import { isQualityEntryFresh, mergeQualityEntries, qualityKey } from './quality';
+import { normalizeDoubanCategories, type DoubanCategory } from '@libretv/shared/douban-categories';
+import { migrateSkipMarks, type SkipMark, type SkipSegment } from '@libretv/shared/skip-marks';
+import { isQualityEntryFresh, mergeQualityEntries, qualityKey } from '@libretv/shared/quality';
 import { clearLiveProbeResultsDb, loadLiveProbeResults, saveLiveProbeResults } from './db';
 import { PERSIST_KEY, createThrottledStorage, subscribePersistChanges } from './persist-storage';
-import { DEFAULT_DANMAKU_SETTINGS, type DanmakuSettings } from './danmaku';
+import { DEFAULT_DANMAKU_SETTINGS, type DanmakuSettings } from '@libretv/shared/danmaku';
 import { DEFAULT_SUBTITLE_SETTINGS, type SubtitleSettings } from './subtitle';
 
 export type PlayerCustomTheme = 'glass-light' | 'cinema-dark' | 'minimal';

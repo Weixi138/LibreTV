@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { guardRequest, jsonError } from '@/lib/api-guard';
 import { checkLiveUrlAllowed } from '@/lib/ssrf';
 import { fetchUpstream } from '@/lib/fetch-utils';
-import { getLiveCache, setLiveCache } from '@/lib/live-cache';
-import { parseM3u } from '@/lib/m3u-parser';
+import { getLiveCache, setLiveCache } from '@libretv/shared/live-cache';
+import { parseM3u } from '@libretv/shared/m3u-parser';
 import type { LivePlaylistResponse } from '@/lib/types';
 
 const CACHE_TTL_MS = 10 * 60 * 1000;

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseM3u8Playlist } from './m3u8-parse';
 import { analyzeM3u8Ads, isProxiedUri, rewriteM3u8, stripAdGroups, stripLeadAdGroup } from './m3u8';
 
@@ -287,6 +287,10 @@ describe('stripAdGroups · 长片间超短中插（phimgood 结构）', () => {
 });
 
 describe('parseM3u8Playlist · 片头广告剔除', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('默认剔除广告段：分片与 totalDuration 均不含广告', async () => {
     const lines = ['#EXTM3U', '#EXT-X-DISCONTINUITY'];
     for (let i = 0; i < 3; i++) lines.push('#EXTINF:5,', `ad${i}.ts`);

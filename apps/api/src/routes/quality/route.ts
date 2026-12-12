@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { runWithConcurrency } from '@libretv/shared/utils';
 import { guardRequest } from '@/lib/api-guard';
 import { getCache, setCache } from '@/lib/fetch-utils';
-import { withHostLimit } from '@/lib/host-gate';
+import { withHostLimit } from '@libretv/shared/host-gate';
 import { probeQuality } from '@/lib/quality-probe';
 import type { QualityProbeItem, QualityProbeResult } from '@/lib/types';
 

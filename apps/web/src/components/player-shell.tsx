@@ -14,7 +14,7 @@ import { CONTROL_SHOW_CLASS, syncMiniProgressBar } from '@/lib/mini-progress-bar
 import { formatTime } from '@/lib/utils';
 import { usePlayerGestures } from './player-gestures';
 import { prefersTouchPointer } from '@/lib/touch-pointer';
-import { DEFAULT_DANMAKU_SETTINGS } from '@/lib/danmaku';
+import { DEFAULT_DANMAKU_SETTINGS } from '@libretv/shared/danmaku';
 import { DEFAULT_PLAYER_CUSTOM_SETTINGS } from '@/lib/store';
 import { DEFAULT_SUBTITLE_SETTINGS } from '@/lib/subtitle';
 import {
@@ -22,7 +22,7 @@ import {
   findCrossedEnding,
   resolveSegments,
   type ResolvedSegment,
-} from '@/lib/skip-marks';
+} from '@libretv/shared/skip-marks';
 import {
   ART_DEFAULT_CONTROL_HIDE_MS,
   DESKTOP_CONTROL_HIDE_MS,

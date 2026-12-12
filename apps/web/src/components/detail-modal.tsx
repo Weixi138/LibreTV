@@ -9,7 +9,7 @@ import type { SearchResultItem, VideoDetail } from '@/lib/types';
 import { buildWatchUrl, cn } from '@/lib/utils';
 import { formatRemarks } from '@/lib/remarks';
 // 简介类字段兜底清洗：接口已清洗，本地缓存的旧详情仍可能是原始富文本
-import { sanitizeVodText } from '@/lib/cms-parser';
+import { sanitizeVodText } from '@libretv/shared/cms-parser';
 import { SmartImage } from './smart-image';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { useToast } from './toast';

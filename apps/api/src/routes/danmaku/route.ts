@@ -9,7 +9,7 @@ import {
   type DanmakuProvider,
   type ServerStoreData,
 } from '@/lib/server-store';
-import { normalizeTitle } from '@/lib/cms-parser';
+import { normalizeTitle } from '@libretv/shared/cms-parser';
 import {
   cleanDanmakuSearchTitle,
   danmakuCacheKey,
@@ -23,7 +23,7 @@ import {
   type DanmakuItem,
   type DanmakuMeta,
   type DandanSearchAnimeRaw,
-} from '@/lib/danmaku';
+} from '@libretv/shared/danmaku';
 import { buildDandanAuthHeaders } from '@/lib/danmaku-sign';
 import { computeZxzDanmakuId } from '@/lib/danmaku-zxz';
 import {
@@ -40,7 +40,7 @@ const DANMAKU_EMPTY_CACHE_TTL_MS = 30 * 1000;
 const MAX_SOURCES_DISPLAYED = 12;
 
 /** 对外复用共享包的弹幕元信息定义，避免前后端各写一份而漂移 */
-export type { DanmakuMeta } from '@/lib/danmaku';
+export type { DanmakuMeta } from '@libretv/shared/danmaku';
 
 export interface DanmakuCommentsResult {
   comments: DanmakuItem[];

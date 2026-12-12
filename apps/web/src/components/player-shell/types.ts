@@ -1,5 +1,5 @@
-import type { DanmakuItem, DanmakuSettings } from '@/lib/danmaku';
-import type { SkipMark, SkipSegment } from '@/lib/skip-marks';
+import type { DanmakuItem, DanmakuSettings } from '@libretv/shared/danmaku';
+import type { SkipMark, SkipSegment } from '@libretv/shared/skip-marks';
 import type { PlayerCustomSettings } from '@/lib/store';
 import type { SubtitleCue, SubtitleSettings } from '@/lib/subtitle';
 

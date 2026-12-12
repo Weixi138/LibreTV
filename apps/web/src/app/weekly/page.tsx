@@ -11,7 +11,7 @@ import { Icon } from '@/components/icon';
 import { useToast } from '@/components/toast';
 import { api } from '@/lib/client-api';
 import { useAppStore } from '@/lib/store';
-import { weekdayOf } from '@/lib/weekly';
+import { weekdayOf } from '@libretv/shared/weekly';
 import { buildWatchUrl, cn } from '@/lib/utils';
 import type { WeeklyChannel, WeeklyItem, WeeklyResponse, WeeklySort } from '@/lib/types';
 

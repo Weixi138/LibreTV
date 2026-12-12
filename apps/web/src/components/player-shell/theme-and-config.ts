@@ -8,7 +8,7 @@ import {
   SEGMENT_LABELS,
   type ResolvedSegment,
   type SkipMark,
-} from '@/lib/skip-marks';
+} from '@libretv/shared/skip-marks';
 import type { ThemedArtPlayer } from './types';
 
 /** 片段时间统一保留 1 位小数：与面板展示保持一致，避免浮点尾巴 */

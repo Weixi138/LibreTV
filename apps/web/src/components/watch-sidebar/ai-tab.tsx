@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../icon';
 import { cn } from '@/lib/utils';
-import type { SkipMark } from '@/lib/skip-marks';
+import type { SkipMark } from '@libretv/shared/skip-marks';
 import { showLiveActivity, updateLiveActivity, dismissLiveActivity } from '@/lib/live-activity';
 import type { ChatItem } from './types';
 

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { guardRequest, jsonError } from '@/lib/api-guard';
 import { fetchUpstreamWithMeta } from '@/lib/fetch-utils';
-import { withHostLimit } from '@/lib/host-gate';
+import { withHostLimit } from '@libretv/shared/host-gate';
 
 /**
  * 直播频道批量测活（分片级）。

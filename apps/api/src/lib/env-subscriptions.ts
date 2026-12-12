@@ -1,4 +1,4 @@
-import { normalizeUrl } from './source-list';
+import { normalizeUrl } from '@libretv/shared/source-list';
 
 /**
  * 部署者通过 DEFAULT_SUBSCRIPTIONS 环境变量预置的 SourceList 订阅链接。

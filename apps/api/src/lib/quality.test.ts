@@ -10,7 +10,7 @@ import {
   mergeQualityEntries,
   qualityLabel,
   summarizeQuality,
-} from './quality';
+} from '@libretv/shared/quality';
 import { parseBestHeight, parseMediaPlaylist } from './quality-probe';
 import type { QualityEntry } from './types';
 

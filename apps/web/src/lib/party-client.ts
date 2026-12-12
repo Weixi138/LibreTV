@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { apiPath } from './client-api';
-import type { PartyEvent, PartyMessage, PartyRoomSnapshot, PartyStateInput } from './party-dto';
+import type { PartyEvent, PartyMessage, PartyRoomSnapshot, PartyStateInput } from '@libretv/shared/party-dto';
 
 /**
  * 一起看客户端：REST 创建/加入/写状态 + SSE 订阅。

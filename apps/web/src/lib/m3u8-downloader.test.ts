@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decryptSegment, PauseResumeController, runDownloadJob, type DownloadJobOptions, type DownloadProgress } from './m3u8-downloader';
-import { parseM3u8Playlist } from './m3u8-parse';
+import { parseM3u8Playlist } from '@libretv/shared/m3u8-parse';
 
 const KEY = crypto.getRandomValues(new Uint8Array(16));
 const asBuf = (v: Uint8Array): BufferSource => v.buffer as ArrayBuffer;

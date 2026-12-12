@@ -1,5 +1,5 @@
 import type HlsType from 'hls.js';
-import { stripAdGroups } from './m3u8';
+import { stripAdGroups } from '@libretv/shared/m3u8';
 import { buildSegmentCacheKey, readCachedSegment, touchMeta } from './video-cache';
 
 /**

@@ -4,9 +4,9 @@ import {
   parseMp4VideoResolution,
   parseTsVideoResolution,
 } from './codec-parse';
-import { cmsRequestHeaders, parseDetail, parseDetailPageHtml } from './cms-parser';
+import { cmsRequestHeaders, parseDetail, parseDetailPageHtml } from '@libretv/shared/cms-parser';
 import { fetchUpstream } from './fetch-utils';
-import { inferHeightFromBitrate } from './quality';
+import { inferHeightFromBitrate } from '@libretv/shared/quality';
 import { checkUpstreamAllowed } from './ssrf';
 import type { QualityProbeItem, QualityProbeResult, SourceConfig } from './types';
 

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardAdminRequest } from '@/lib/api-guard';
-import { bumpDanmakuCacheEpoch } from '@/lib/danmaku';
+import { bumpDanmakuCacheEpoch } from '@libretv/shared/danmaku';
 
 /**
  * DELETE /api/admin/danmaku/cache

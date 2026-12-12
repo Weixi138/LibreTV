@@ -10,8 +10,8 @@ import {
   TV_TAGS,
   normalizeDoubanCategories,
   type DoubanCategory,
-} from '@/lib/douban-categories';
-import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@/lib/recommendation-pages';
+} from '@libretv/shared/douban-categories';
+import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@libretv/shared/recommendation-pages';
 import { DoubanCard } from './video-card';
 import { HeroShowcase } from './hero-showcase';
 import { SkeletonShimmer, SlidingTabs } from './motion';

@@ -1,4 +1,4 @@
-import { parseM3u8Playlist, type ParsedPlaylist } from './m3u8-parse';
+import { parseM3u8Playlist, type ParsedPlaylist } from '@libretv/shared/m3u8-parse';
 import {
   buildSegmentCacheKey,
   loadCacheSettings,

@@ -1,4 +1,4 @@
-import { qualityKey } from './quality';
+import { qualityKey } from '@libretv/shared/quality';
 import type { QualityProbeItem, QualityProbeResult } from './types';
 
 /**

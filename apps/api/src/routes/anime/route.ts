@@ -20,7 +20,7 @@ import {
   mergeAnimeItems,
   sortAnimeItems,
 } from '@/lib/anime';
-import { cmsRequestHeaders, parseCmsClasses, parseSearchList, type CmsClassEntry } from '@/lib/cms-parser';
+import { cmsRequestHeaders, parseCmsClasses, parseSearchList, type CmsClassEntry } from '@libretv/shared/cms-parser';
 import { fetchUpstream, withSingleflightAndSWR } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
 import { getEffectiveVodSources } from '@/lib/server-store';

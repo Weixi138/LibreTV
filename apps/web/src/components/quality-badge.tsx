@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { describeQualityBadge } from '@/lib/quality';
+import { describeQualityBadge } from '@libretv/shared/quality';
 import type { QualityEntry } from '@/lib/types';
 
 /**

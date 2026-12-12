@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
-import { cmsRequestHeaders, filterAdultResults, isRelevant, normalizeTitle, parseCmsClasses, parseSearchList, type CmsClassEntry } from '@/lib/cms-parser';
+import { cmsRequestHeaders, filterAdultResults, isRelevant, normalizeTitle, parseCmsClasses, parseSearchList, type CmsClassEntry } from '@libretv/shared/cms-parser';
 import { fetchUpstream, getCache, setCache } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
 import { getEffectivePrivateSources, getEffectiveVodSources } from '@/lib/server-store';

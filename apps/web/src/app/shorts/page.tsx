@@ -33,7 +33,7 @@ import {
   useAppStore,
 } from '@/lib/store';
 import type { SearchResultItem, SourceSearchOutcome, VideoDetail } from '@/lib/types';
-import type { DanmakuItem } from '@/lib/danmaku';
+import type { DanmakuItem } from '@libretv/shared/danmaku';
 import { cn, validateSourceUrl } from '@/lib/utils';
 import {
   SHORTS_GENRES,
@@ -44,7 +44,7 @@ import {
   parseEpisodeCount,
   stepEpisodeIndex,
   type ShortsGenre,
-} from '@/lib/shorts';
+} from '@libretv/shared/shorts';
 import { aggregateResults } from '@/components/video-card';
 
 const PlayerShell = dynamic(() => import('@/components/player-shell').then((m) => m.PlayerShell), {

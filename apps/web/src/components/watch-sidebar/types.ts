@@ -2,9 +2,9 @@ import type {
   DanmakuDiagnostic,
   DanmakuMeta,
   DanmakuSettings,
-} from '@/lib/danmaku';
+} from '@libretv/shared/danmaku';
 import type { SubtitleCue, SubtitleSettings } from '@/lib/subtitle';
-import type { SkipMark } from '@/lib/skip-marks';
+import type { SkipMark } from '@libretv/shared/skip-marks';
 import type { PlayerCustomSettings } from '@/lib/store';
 
 export type WatchSidebarTab = 'episodes' | 'danmaku' | 'player' | 'ai';

@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { guardAdminRequest } from '@/lib/api-guard';
 import { checkLiveUrlAllowed, checkUpstreamAllowed, isValidProxyUrl } from '@/lib/ssrf';
 import { fetchUpstream } from '@/lib/fetch-utils';
-import { describeParseStats, parseSubscriptionJson, parseSubscriptionPayload, withSkipped } from '@/lib/tvbox-parser';
-import { normalizeSubscriptionUrl } from '@/lib/source-list';
+import { describeParseStats, parseSubscriptionJson, parseSubscriptionPayload, withSkipped } from '@libretv/shared/tvbox-parser';
+import { normalizeSubscriptionUrl } from '@libretv/shared/source-list';
 import {
   encryptApiKey,
   getAllAdminLiveSources,

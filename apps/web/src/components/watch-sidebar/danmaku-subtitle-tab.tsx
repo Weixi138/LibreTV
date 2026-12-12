@@ -6,7 +6,7 @@ import type {
   DanmakuMeta,
   DanmakuSearchAnime,
   DanmakuSettings,
-} from '@/lib/danmaku';
+} from '@libretv/shared/danmaku';
 import type { SubtitleCue, SubtitleSettings } from '@/lib/subtitle';
 import { DanmakuSection } from './danmaku-section';
 import { SubtitleSection } from './subtitle-section';

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Icon } from './icon';
 import { cn } from '@/lib/utils';
-import type { DanmakuMode } from '@/lib/danmaku';
+import type { DanmakuMode } from '@libretv/shared/danmaku';
 
 const DANMAKU_COLORS = [
   { hex: '#FFFFFF', label: '纯白' },

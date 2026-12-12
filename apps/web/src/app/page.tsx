@@ -28,7 +28,7 @@ import {
   matchesQualityTier,
   type QualityTier,
   type SearchSortMode,
-} from '@/lib/title-normalize';
+} from '@libretv/shared/title-normalize';
 import { useToast } from '@/components/toast';
 import { EmptyState } from '@/components/states';
 import { Icon } from '@/components/icon';

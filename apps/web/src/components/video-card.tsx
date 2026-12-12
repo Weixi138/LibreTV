@@ -3,9 +3,9 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { SearchResultItem, SourceConfig } from '@/lib/types';
 import { useAppStore } from '@/lib/store';
-import { qualityKey } from '@/lib/quality';
+import { qualityKey } from '@libretv/shared/quality';
 import { compactRemarks, inferGroupRemarks } from '@/lib/remarks';
-import { normalizeMediaTitle, pickBestPoster } from '@/lib/title-normalize';
+import { normalizeMediaTitle, pickBestPoster } from '@libretv/shared/title-normalize';
 import { cn } from '@/lib/utils';
 import { Icon } from './icon';
 import { SmartImage } from './smart-image';

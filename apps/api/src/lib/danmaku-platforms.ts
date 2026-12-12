@@ -5,7 +5,7 @@ import {
   parseCustomDanmakuPayload,
   type DanmakuDiagnostic,
   type DanmakuItem,
-} from './danmaku';
+} from '@libretv/shared/danmaku';
 
 /**
  * 内置轻量主流平台直链弹幕解析器（无外部侧车时的兜底能力）。

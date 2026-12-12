@@ -24,7 +24,7 @@ import {
   resolveDoubanQueryForFilters,
   serializeDiscoverParams,
   type DiscoverFilterState,
-} from '@/lib/discover-filters';
+} from '@libretv/shared/discover-filters';
 import type { DoubanItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
 

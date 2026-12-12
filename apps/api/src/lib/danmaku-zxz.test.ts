@@ -7,14 +7,14 @@ import {
   DEFAULT_DANMAKU_SETTINGS,
   filterDanmakuBySettings,
   parseCustomDanmakuPayload,
-} from './danmaku';
+} from '@libretv/shared/danmaku';
 import {
   checkDanmakuSendRateLimit,
   computeZxzDanmakuId,
   resetDanmakuSendRateLimit,
   validateDanmakuSendInput,
 } from './danmaku-zxz';
-import { normalizeTitle } from './cms-parser';
+import { normalizeTitle } from '@libretv/shared/cms-parser';
 import { resetServerStoreCache, updateServerStore } from './server-store';
 import { SESSION_COOKIE, signSession } from './auth';
 import * as fetchUtils from './fetch-utils';

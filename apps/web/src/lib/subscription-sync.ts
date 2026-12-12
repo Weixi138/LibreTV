@@ -1,9 +1,9 @@
 'use client';
 
 import { ApiError, api } from './client-api';
-import { normalizeSubscriptionUrl } from './source-list';
+import { normalizeSubscriptionUrl } from '@libretv/shared/source-list';
 import { useAppStore, type SourceSubscription } from './store';
-import { describeParseStats } from './tvbox-parser';
+import { describeParseStats } from '@libretv/shared/tvbox-parser';
 import type { AuthStatusResponse, SubscriptionParseStats } from './types';
 
 /**

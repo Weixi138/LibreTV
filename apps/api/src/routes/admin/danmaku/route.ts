@@ -13,7 +13,7 @@ import {
   type DanmakuProviderType,
   type ServerStoreData,
 } from '@/lib/server-store';
-import { bumpDanmakuCacheEpoch, danmakuProviderTypeLabel } from '@/lib/danmaku';
+import { bumpDanmakuCacheEpoch, danmakuProviderTypeLabel } from '@libretv/shared/danmaku';
 
 const VALID_TYPES = new Set<DanmakuProviderType>(['zxz-danmuku', 'dandan-compat', 'direct-template', 'xml-url']);
 

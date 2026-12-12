@@ -8,7 +8,7 @@ import {
   type DanmakuMeta,
   type DanmakuSearchAnime,
   type DanmakuSettings,
-} from '@/lib/danmaku';
+} from '@libretv/shared/danmaku';
 
 interface DanmakuSectionProps {
   danmakuSettings: DanmakuSettings;

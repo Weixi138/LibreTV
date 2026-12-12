@@ -1,5 +1,5 @@
-import { isProxiedUri, PROXY_BASE } from './m3u8';
-import { parseM3u8Playlist, type ParsedPlaylist } from './m3u8-parse';
+import { isProxiedUri, PROXY_BASE } from '@libretv/shared/m3u8';
+import { parseM3u8Playlist, type ParsedPlaylist } from '@libretv/shared/m3u8-parse';
 import { StreamingTransmuxer } from './mp4-transmuxer';
 
 /**

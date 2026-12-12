@@ -7,8 +7,8 @@ import {
   PlayerDanmakuOverlay,
   PlayerSubtitleOverlay,
 } from '../player-danmaku-overlay';
-import type { DanmakuItem, DanmakuSettings } from '@/lib/danmaku';
-import { SEGMENT_LABELS, type ResolvedSegment } from '@/lib/skip-marks';
+import type { DanmakuItem, DanmakuSettings } from '@libretv/shared/danmaku';
+import { SEGMENT_LABELS, type ResolvedSegment } from '@libretv/shared/skip-marks';
 import type { SubtitleCue, SubtitleSettings } from '@/lib/subtitle';
 import { formatTime } from '@/lib/utils';
 

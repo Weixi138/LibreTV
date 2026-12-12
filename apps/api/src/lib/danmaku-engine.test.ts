@@ -8,7 +8,7 @@ import {
   parseCustomDanmakuPayload,
   parseDandanplayComments,
   pickEpisodeByTitle,
-} from './danmaku';
+} from '@libretv/shared/danmaku';
 import { buildDandanAuthHeaders } from './danmaku-sign';
 
 describe('danmaku engine', () => {

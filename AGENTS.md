@@ -14,7 +14,7 @@ LibreTV v4.0 是基于 **前后端分离 Monorepo（`apps/web` + `apps/api` + `p
 - **共享包（`packages/shared`）**：前后端共享 DTO、内容/播放源六分类归一化、弹幕与字幕解析、标题归一化与剧集对齐等纯算法库。
 - **状态与本地存储**：`zustand`（仅存个人观影与播放器/弹幕偏好）、`dexie`（IndexedDB 个人片库/历史/书签）、`@tanstack/react-query`。
 - **播放引擎**：`artplayer` + `hls.js` + `mpegts.js` + `mux.js`
-- **生产部署（`deploy/` + `docker-compose.yml`）**：三容器编排（`nginx` 统一入口 + `web` 纯前端 + `api` 独立后端），支持一键脚本 `deploy/upload-deploy.ps1`。
+- **生产部署（`deploy/` + `docker-compose.yml`）**：四容器编排（`nginx` + `web` + `api` + `danmu-api` 全网弹幕聚合侧车），支持一键脚本 `deploy/upload-deploy.ps1`。
 - **测试与检查**：`vitest`（分工作区运行）、ESLint 9、`tsc --noEmit`
 
 ---

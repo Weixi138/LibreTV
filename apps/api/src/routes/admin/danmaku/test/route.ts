@@ -17,7 +17,7 @@ import {
   parseCustomDanmakuPayload,
   parseDandanplayComments,
   pickEpisodeByTitle,
-} from '@/lib/danmaku';
+} from '@libretv/shared/danmaku';
 import { buildDandanAuthHeaders } from '@/lib/danmaku-sign';
 import { computeZxzDanmakuId } from '@/lib/danmaku-zxz';
 

@@ -7,7 +7,7 @@ import {
   filterDanmakuBySettings,
   type DanmakuItem,
   type DanmakuSettings,
-} from '@/lib/danmaku';
+} from '@libretv/shared/danmaku';
 import {
   findActiveCues,
   getCueDisplayLines,

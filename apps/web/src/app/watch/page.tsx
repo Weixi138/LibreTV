@@ -26,7 +26,7 @@ import {
   validateSegment,
   withEndingTail,
   type SkipSegment,
-} from '@/lib/skip-marks';
+} from '@libretv/shared/skip-marks';
 import type { PlayerSkipApi } from '@/components/player-shell';
 import { WatchSidebarTabs, type WatchSidebarTab } from '@/components/watch-sidebar-tabs';
 import { DanmakuEmitter } from '@/components/danmaku-emitter';
@@ -36,12 +36,12 @@ import { Icon } from '@/components/icon';
 import { useAuth } from '@/components/auth';
 import { resolveSource, useAppStore } from '@/lib/store';
 import { useShallow } from 'zustand/react/shallow';
-import { qualityKey } from '@/lib/quality';
+import { qualityKey } from '@libretv/shared/quality';
 import { copyToClipboard } from '@/lib/clipboard';
-import { alignEpisodeIndex } from '@/lib/episode-align';
+import { alignEpisodeIndex } from '@libretv/shared/episode-align';
 // 简介类字段兜底清洗：源站返回富文本，本地 IndexedDB 还缓存着历史脏数据
-import { sanitizeVodText } from '@/lib/cms-parser';
-import { normalizeMediaTitle } from '@/lib/title-normalize';
+import { sanitizeVodText } from '@libretv/shared/cms-parser';
+import { normalizeMediaTitle } from '@libretv/shared/title-normalize';
 import {
   clearProgress,
   getLibraryEntry,

@@ -60,18 +60,16 @@ type RouteHandler = (
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
 for (const entry of routeEntries) {
-  const moduleCache = new Map<string, RouteModule>();
+  let cachedMod: RouteModule | undefined;
   app.all(entry.path, async (c) => {
     const method = c.req.method.toUpperCase();
     if (!HTTP_METHODS.includes(method as (typeof HTTP_METHODS)[number])) {
       return c.json({ error: '方法不允许' }, 405);
     }
-    let mod = moduleCache.get(entry.path);
-    if (!mod) {
-      mod = await entry.load();
-      moduleCache.set(entry.path, mod);
+    if (!cachedMod) {
+      cachedMod = await entry.load();
     }
-    const handler = mod[method] as RouteHandler | undefined;
+    const handler = cachedMod[method] as RouteHandler | undefined;
     if (typeof handler !== 'function') {
       return c.json({ error: '方法不允许' }, 405);
     }

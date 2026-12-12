@@ -34,7 +34,7 @@ vi.mock('@/lib/server-store', () => ({
   getFallbackDanmakuApiUrl: vi.fn(() => ''),
 }));
 
-vi.mock('@/lib/danmaku', () => ({
+vi.mock('@libretv/shared/danmaku', () => ({
   bumpDanmakuCacheEpoch: vi.fn(),
   danmakuProviderTypeLabel: vi.fn(() => '弹弹play 兼容'),
 }));

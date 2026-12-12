@@ -8,7 +8,7 @@ import {
   type DanmakuItem,
   type DanmakuMeta,
   type DanmakuMode,
-} from '@/lib/danmaku';
+} from '@libretv/shared/danmaku';
 import {
   detectAndDecodeSubtitle,
   parseSubtitle,

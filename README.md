@@ -19,7 +19,7 @@ LibreTV/
 ├─ deploy/                 Dockerfile.web / Dockerfile.api / nginx.conf / 一键部署脚本
 ├─ docs/                   视觉规范、功能设计稿、部署指南与采集源实测交付物
 ├─ tests/                  全仓库守卫测试（零 Emoji 守卫、订阅交付物校验等）
-└─ docker-compose.yml      三容器编排：nginx + web + api
+└─ docker-compose.yml      四容器编排（nginx + web + api + danmu-api 全网弹幕聚合侧车）
 ```
 
 生产环境由三个容器协同（详见 [`docs/DEPLOY.md`](./docs/DEPLOY.md)）：

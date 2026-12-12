@@ -1,4 +1,4 @@
-import { toSimplifiedChinese } from './title-normalize';
+import { toSimplifiedChinese } from '@libretv/shared/title-normalize';
 
 export interface AiRecommendationCard {
   title: string;

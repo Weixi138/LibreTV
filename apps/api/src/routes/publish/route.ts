@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
-import { MAX_LIVE_SOURCES, MAX_VOD_SOURCES } from '@/lib/source-list';
+import { MAX_LIVE_SOURCES, MAX_VOD_SOURCES } from '@libretv/shared/source-list';
 import { MAX_PUBLISH_BYTES, publishSourceList } from '@/lib/source-list-publish';
 
 /** 单个字段长度上限：源名与地址再长也不该超过这个量级 */

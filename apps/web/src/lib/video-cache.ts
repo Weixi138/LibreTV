@@ -1,5 +1,5 @@
 import { db } from './db';
-import { documentBaseURI } from './m3u8';
+import { documentBaseURI } from '@libretv/shared/m3u8';
 
 /**
  * 视频片段本地缓存层。
