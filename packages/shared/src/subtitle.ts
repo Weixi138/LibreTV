@@ -3,7 +3,7 @@
  * - 本地 .srt / .vtt / .ass(.ssa) 解析与实时转 WebVTT
  * - 自动探测 UTF-8 / UTF-16 / GB18030 / Shift-JIS 编码防乱码
  * - ±0.5s 时间轴微调、多语言显示模式（中英双语 / 简体中文 / English / 日本語）
- * - 调用 /api/ai/chat 分批翻译外语字幕为双语对照字幕并缓存到 IndexedDB
+ * - 提供字幕哈希与 AI 翻译响应的纯函数解析
  */
 
 export interface SubtitleCue {
@@ -304,103 +304,37 @@ export function hashSubtitleCues(cues: SubtitleCue[]): string {
   return `${cues.length}_${(hash >>> 0).toString(16)}`;
 }
 
-const TARGET_LANG_LABEL: Record<Exclude<SubtitleLangMode, 'bilingual'>, string> = {
+export const SUBTITLE_TARGET_LANG_LABEL: Record<Exclude<SubtitleLangMode, 'bilingual'>, string> = {
   zh: '简体中文',
   en: 'English',
   ja: '日本語',
 };
 
-/** 字幕缓存适配器由客户端注入，共享包本身不依赖 IndexedDB 或任何浏览器存储 */
-export interface SubtitleCacheAdapter {
-  get(id: string): Promise<{ cues: SubtitleCue[] } | undefined>;
-  save(entry: { id: string; targetLang: string; cues: SubtitleCue[]; updatedAt: number }): Promise<void>;
-}
-
 /**
- * 通过服务端强锁定场景调用 `/api/ai/chat` 分批翻译字幕。
- * 缓存由调用方注入，System Prompt 完全由后端生成，前端不拼接任何提示词。
+ * 解析 AI 字幕翻译响应文本：
+ * - 优先解析 JSON 字符串数组（兼容 ```json ... ``` 代码块包裹）
+ * - 非 JSON 时按行回退提取 `0: 译文` 格式
  */
-export async function translateSubtitleCuesWithAi(
-  cues: SubtitleCue[],
-  options: {
-    videoKey: string;
-    targetLang?: Exclude<SubtitleLangMode, 'bilingual'>;
-    signal?: AbortSignal;
-    onProgress?: (done: number, total: number) => void;
-    cache?: SubtitleCacheAdapter;
-    apiBase?: string;
+export function parseSubtitleTranslationResponse(rawContent: string): string[] | null {
+  const cleaned = rawContent
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '')
+    .trim();
+  if (!cleaned) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(cleaned);
+    if (Array.isArray(parsed)) {
+      return parsed.map((v) => String(v ?? '').trim());
+    }
+    return null;
+  } catch {
+    // 回退：按行匹配 `0: 译文`
+    const lines = cleaned
+      .split('\n')
+      .map((l) => l.replace(/^\d+[:：.\s]+/, '').trim())
+      .filter(Boolean);
+    return lines.length > 0 ? lines : null;
   }
-): Promise<{ cues: SubtitleCue[]; fromCache: boolean }> {
-  const targetLang = options.targetLang ?? 'zh';
-  const cacheId = `${options.videoKey}:${targetLang}:${hashSubtitleCues(cues)}`;
-
-  const cached = await options.cache?.get(cacheId);
-  if (cached && cached.cues.length === cues.length) {
-    options.onProgress?.(cues.length, cues.length);
-    return { cues: cached.cues, fromCache: true };
-  }
-
-  const batchSize = 25;
-  const translated = cues.map((c) => ({ ...c }));
-  for (let i = 0; i < translated.length; i += batchSize) {
-    if (options.signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-    const batch = translated.slice(i, i + batchSize);
-    const payloadLines = batch.map((c, idx) => `${idx}: ${c.text.replace(/\n+/g, ' / ')}`).join('\n');
-
-    const res = await fetch(`${options.apiBase ?? ''}/api/ai/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: options.signal,
-      body: JSON.stringify({
-        stream: false,
-        scene: 'companion',
-        context: { targetLang: TARGET_LANG_LABEL[targetLang], title: '影视字幕翻译', antiSpoiler: false },
-        messages: [{ role: 'user', content: payloadLines }],
-      }),
-    });
-
-    if (!res.ok) {
-      const err = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(err.error || `AI 翻译请求失败 (${res.status})`);
-    }
-
-    const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const rawContent = data.choices?.[0]?.message?.content?.trim() || '';
-    const cleaned = rawContent.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-
-    let parsedArray: string[] | null = null;
-    try {
-      const parsed = JSON.parse(cleaned);
-      if (Array.isArray(parsed)) {
-        parsedArray = parsed.map((v) => String(v ?? '').trim());
-      }
-    } catch {
-      // 回退：按行匹配 `0: 译文`
-      const lines = cleaned.split('\n').map((l) => l.replace(/^\d+[:：.\s]+/, '').trim()).filter(Boolean);
-      if (lines.length > 0) parsedArray = lines;
-    }
-
-    if (parsedArray) {
-      for (let j = 0; j < batch.length; j++) {
-        if (parsedArray[j]) {
-          translated[i + j].translated = parsedArray[j];
-        }
-      }
-    }
-
-    options.onProgress?.(Math.min(i + batch.length, translated.length), translated.length);
-  }
-
-  await options.cache?.save({
-    id: cacheId,
-    targetLang,
-    cues: translated,
-    updatedAt: Date.now(),
-  });
-
-  return { cues: translated, fromCache: false };
 }
