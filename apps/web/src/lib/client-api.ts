@@ -436,10 +436,10 @@ export const api = {
     }
   },
 
-  /** 订阅导出（.m3u）下载地址 */
+  /** 订阅导出（.m3u）下载地址：必须经 apiPath，分域部署时要指向后端域名 */
   liveExportUrl: (url: string) => {
     const sp = new URLSearchParams({ url, format: 'm3u' });
-    return `/api/live/playlist?${sp.toString()}`;
+    return apiPath(`/api/live/playlist?${sp.toString()}`);
   },
 
   /** 批量测活：分片级探测频道可达性与延迟（单批最多 50 条） */

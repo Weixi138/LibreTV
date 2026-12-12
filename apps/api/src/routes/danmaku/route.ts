@@ -209,10 +209,22 @@ async function fetchFromProvider(
     // 绑定了外部平台链接时，先把链接透传给 danmu_api 的匹配能力：
     // 腾讯视频/爱奇艺/优酷/芒果TV 没有可直连的公开弹幕接口，这条路是主要命中来源
     if (!episodeId && params.mediaUrl) {
+      // 与 fetchDandanJson 同口径：/api/v2/match 同样受弹弹play v2 签名校验约束，
+      // 漏传鉴权头会让配了 appId/AppSecret 的源在这条路径上稳定 401（按片名搜索却正常）。
+      const matchUrl = `${base}/api/v2/match`;
+      const matchHeaders: Record<string, string> = {
+        ...(provider.headers ?? {}),
+        ...buildDandanAuthHeaders(
+          provider.appId,
+          decryptApiKey(provider.appSecretEncrypted ?? '', store),
+          matchUrl,
+          Date.now()
+        ),
+      };
       const matched: DandanMatchCandidate | null = await matchDandanEpisodeByMediaUrl({
         baseUrl: base,
         mediaUrl: params.mediaUrl,
-        headers: provider.headers,
+        headers: matchHeaders,
         timeoutMs: 7000,
       });
       if (matched) {

@@ -141,4 +141,78 @@ describe('handleProxyRequest 响应处理', () => {
     const res = await handleProxyRequest(authedRequest(target), target);
     expect(res.status).toBe(502);
   });
+
+  it('带查询串的 .m3u8 即使上游报 octet-stream 也重写', async () => {
+    const target = 'https://cdn.example.com/live/index.m3u8?token=abc&expire=1999999999';
+    const manifest = '#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:4.0,\nseg-1.ts\n';
+    mockUpstream(
+      new Response(manifest, { status: 200, headers: { 'content-type': 'application/octet-stream' } }),
+      target
+    );
+
+    const res = await handleProxyRequest(authedRequest(target), target);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('mpegurl');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = await res.text();
+    expect(body).toContain('/api/proxy?url=');
+    expect(body).not.toContain('\nseg-1.ts\n');
+  });
+
+  it('带锚点的 .m3u8 与重定向后的清单地址同样按 m3u8 判定', async () => {
+    const target = 'https://cdn.example.com/live/entry?token=abc';
+    const finalUrl = 'https://cdn.example.com/hls/index.m3u8#frag';
+    mockUpstream(
+      new Response('#EXTM3U\n#EXTINF:4.0,\nseg-2.ts\n', {
+        status: 200,
+        headers: { 'content-type': 'text/plain' },
+      }),
+      finalUrl
+    );
+
+    const res = await handleProxyRequest(authedRequest(target), target);
+    expect(res.headers.get('content-type')).toContain('mpegurl');
+    expect(await res.text()).not.toContain('\nseg-2.ts\n');
+  });
+
+  it('上游 403 错误页不伪装成 mpegurl 清单，且禁止缓存', async () => {
+    const target = 'https://cdn.example.com/live/index.m3u8?token=expired';
+    mockUpstream(
+      new Response('Forbidden', {
+        status: 403,
+        headers: { 'content-type': 'text/html' },
+      }),
+      target
+    );
+
+    const res = await handleProxyRequest(authedRequest(target), target);
+    expect(res.status).toBe(403);
+    expect(res.headers.get('content-type')).not.toContain('mpegurl');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.text()).toBe('Forbidden');
+  });
+
+  it('上游 500 的图片错误响应禁止缓存（不下发长缓存）', async () => {
+    const target = 'https://cdn.example.com/poster.jpg';
+    mockUpstream(
+      new Response('oops', { status: 500, headers: { 'content-type': 'image/jpeg' } }),
+      target
+    );
+
+    const res = await handleProxyRequest(authedRequest(target), target);
+    expect(res.status).toBe(500);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('上游 404 的分片响应禁止缓存', async () => {
+    const target = 'https://cdn.example.com/seg-9.ts';
+    mockUpstream(
+      new Response('not found', { status: 404, headers: { 'content-type': 'video/mp2t' } }),
+      target
+    );
+
+    const res = await handleProxyRequest(authedRequest(target), target);
+    expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
 });

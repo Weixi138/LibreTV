@@ -40,3 +40,27 @@ describe('client-api 流式搜索契约', () => {
     expect(result).toEqual({ list: [], failures: [] });
   });
 });
+
+describe('client-api liveExportUrl 分域部署', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  const sub = 'https://sub.example.com/list.m3u';
+  const query = new URLSearchParams({ url: sub, format: 'm3u' }).toString();
+
+  it('未配置 NEXT_PUBLIC_API_BASE 时返回同源相对路径', async () => {
+    vi.stubEnv('NEXT_PUBLIC_API_BASE', '');
+    vi.resetModules();
+    const mod = await import('./client-api');
+    expect(mod.api.liveExportUrl(sub)).toBe(`/api/live/playlist?${query}`);
+  });
+
+  it('配置 NEXT_PUBLIC_API_BASE 时指向后端域名（含尾部斜杠归一）', async () => {
+    vi.stubEnv('NEXT_PUBLIC_API_BASE', 'https://api.example.com/');
+    vi.resetModules();
+    const mod = await import('./client-api');
+    expect(mod.api.liveExportUrl(sub)).toBe(`https://api.example.com/api/live/playlist?${query}`);
+  });
+});

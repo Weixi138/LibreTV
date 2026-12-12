@@ -63,6 +63,15 @@ export function decodePathTarget(encodedUrl: string): string {
 }
 
 /**
+ * 地址本身是否指向 m3u8 清单：先剥掉查询串与锚点再比较后缀。
+ * 直链播放站普遍签发带鉴权的 `xxx.m3u8?token=...&expire=...`，
+ * 直接 endsWith('.m3u8') 会漏判，导致清单被当成二进制分片透传而不重写。
+ */
+function looksLikeM3u8Url(url: string): boolean {
+  return url.split(/[?#]/)[0].toLowerCase().endsWith('.m3u8');
+}
+
+/**
  * 通用流式代理（点播 / 图片）：
  * - 已登录会话（httpOnly cookie）→ m3u8 重写后的分片同源请求自动携带，不再有旧版丢鉴权参数的问题；
  * - 未登录仅放行图片目标（豆瓣封面等），且同样受 SSRF 防护约束；
@@ -113,12 +122,15 @@ export async function handleProxyRequest(req: Request, targetUrl: string): Promi
   }
 
   const contentType = response.headers.get('content-type') || '';
+  // 两处都要看：原始地址可能被 302 到真正的清单地址，反之亦然
   const isM3u8 =
     contentType.includes('mpegurl') || contentType.includes('x-mpegurl') ||
-    targetUrl.toLowerCase().endsWith('.m3u8');
+    looksLikeM3u8Url(targetUrl) || looksLikeM3u8Url(finalUrl);
 
-  // m3u8 文本：重写为代理地址（以重定向后的最终 URL 为 base 解析相对地址）
-  if (isM3u8) {
+  // m3u8 文本：重写为代理地址（以重定向后的最终 URL 为 base 解析相对地址）。
+  // 仅 2xx 才重写：上游 4xx/5xx 返回的是 HTML/JSON 报错页，
+  // 按 mpegurl 重写会把错误页伪装成合法清单，播放器报错信息随之失真。
+  if (isM3u8 && response.ok) {
     const text = await response.text();
     return new NextResponse(rewriteM3u8(text, finalUrl), {
       status: response.status,
@@ -136,11 +148,15 @@ export async function handleProxyRequest(req: Request, targetUrl: string): Promi
     const v = response.headers.get(name);
     if (v) outHeaders.set(name, v);
   }
-  // fetch 会自动解压，转发时必须去掉长度相关头避免浏览器二次解压
-  // 图片基本不变：长缓存交给浏览器与边缘 CDN（分片 / key 仍保守 1 小时）
+  // fetch 会自动解压，转发时必须去掉长度相关头避免浏览器二次解压。
+  // 只有 2xx 才下发长缓存：图片基本不变，长缓存交给浏览器与边缘 CDN
+  // （分片 / key 仍保守 1 小时）；非 2xx（403 签名过期、404、5xx 抖动页）
+  // 一律 no-store，否则一次瞬时故障会被浏览器/CDN 记住并持续放大。
   outHeaders.set(
     'Cache-Control',
-    contentType.startsWith('image/') ? 'public, max-age=2592000' : 'public, max-age=3600'
+    response.ok
+      ? (contentType.startsWith('image/') ? 'public, max-age=2592000' : 'public, max-age=3600')
+      : 'no-store'
   );
   outHeaders.set('Access-Control-Allow-Origin', '*');
 

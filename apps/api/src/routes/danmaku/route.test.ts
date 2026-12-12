@@ -10,6 +10,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import crypto from 'node:crypto';
 import { GET } from './route';
 import type { DanmakuProvider } from '@/lib/server-store';
 import { clearBilibiliCidCache } from '@/lib/danmaku-platforms';
@@ -18,6 +19,7 @@ interface RecordedFetch {
   url: string;
   allowPrivate?: boolean;
   method?: string;
+  headers?: Record<string, string>;
 }
 
 const state = vi.hoisted(() => ({
@@ -61,7 +63,7 @@ vi.mock('@/lib/ssrf', () => ({
 vi.mock('@/lib/fetch-utils', () => ({
   fetchUpstream: async (url: string, options: RecordedFetch = { url }) => {
     state.fetchCalls.push(url);
-    state.fetchOptions.push({ url, allowPrivate: options.allowPrivate, method: options.method });
+    state.fetchOptions.push({ url, allowPrivate: options.allowPrivate, method: options.method, headers: options.headers });
     const route = state.textRoutes.find((item) => url.includes(item.match));
     return new Response(route ? route.body : state.defaultText);
   },
@@ -487,6 +489,76 @@ describe('mediaUrl 透传给 dandan-compat 匹配能力', () => {
     expect(data.comments).toHaveLength(1);
     expect(data.comments[0].text).toBe('腾讯透传');
     expect(data.sources).toContain('Tencent');
+  });
+
+  it('配了 appId + AppSecret 的源，/api/v2/match 必须带弹弹play 鉴权头', async () => {
+    state.providers = [
+      {
+        id: 'dandan-compat',
+        name: 'danmu_api',
+        type: 'dandan-compat',
+        url: 'https://dm.example.com',
+        enabled: true,
+        priority: 0,
+        appId: 'libretv-app',
+        appSecretEncrypted: 'test-app-secret-9f3c',
+      },
+    ];
+    state.textRoutes = [
+      {
+        match: 'api/v2/match',
+        body: JSON.stringify({ isMatched: true, matches: [{ episodeId: 7, animeTitle: '片名', episodeTitle: '第1集' }] }),
+      },
+    ];
+    state.jsonRoutes = [
+      { match: 'api/v2/comment/7', body: { comments: [{ p: '1.0,1,16777215,[Tencent]uid,0', m: '鉴权通过' }] } },
+    ];
+
+    const res = await GET(
+      get(`title=片名&episode=1&mediaUrl=${encodeURIComponent('https://v.qq.com/x/cover/auth.html')}`)
+    );
+    const data = (await res.json()) as CommentsPayload;
+
+    const matched = state.fetchOptions.find((item) => item.url.includes('api/v2/match'));
+    expect(matched).toBeTruthy();
+    const headers = matched?.headers ?? {};
+    expect(headers['X-AppId']).toBe('libretv-app');
+    expect(headers['X-Timestamp']).toMatch(/^\d{10}$/);
+    expect(headers['X-Signature']).toBeTruthy();
+    // 签名必须是明文的 SHA256(AppId+ts+path+secret) base64，漏传密钥或路径会算出不同值
+    const expected = crypto
+      .createHash('sha256')
+      .update(`libretv-app${headers['X-Timestamp']}/api/v2/match${'test-app-secret-9f3c'}`, 'utf8')
+      .digest('base64');
+    expect(headers['X-Signature']).toBe(expected);
+    expect(data.comments).toHaveLength(1);
+    expect(data.comments[0].text).toBe('鉴权通过');
+  });
+
+  it('未配 appId 时不伪造鉴权头（自建 danmu_api 免签兼容）', async () => {
+    state.providers = [
+      {
+        id: 'dandan-compat',
+        name: 'danmu_api',
+        type: 'dandan-compat',
+        url: 'https://dm.example.com',
+        enabled: true,
+        priority: 0,
+      },
+    ];
+    state.textRoutes = [
+      {
+        match: 'api/v2/match',
+        body: JSON.stringify({ isMatched: true, matches: [{ episodeId: 9, animeTitle: '片名', episodeTitle: '第1集' }] }),
+      },
+    ];
+
+    await GET(get(`title=片名&episode=1&mediaUrl=${encodeURIComponent('https://v.qq.com/x/cover/noauth.html')}`));
+
+    const matched = state.fetchOptions.find((item) => item.url.includes('api/v2/match'));
+    const headers = matched?.headers ?? {};
+    expect(headers['X-AppId']).toBeUndefined();
+    expect(headers['X-Signature']).toBeUndefined();
   });
 });
 
