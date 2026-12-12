@@ -1,7 +1,7 @@
 /** 后台 DTO 的前端类型镜像：仅含接口契约，不含任何 Node 依赖或密钥。 */
 import type { LiveSourceConfig } from './types';
-import type { CollectionItem } from './db';
-import type { UserSyncPayload } from './sync';
+import type { CollectionItem } from '@libretv/shared/sync-dto';
+import type { UserSyncPayload } from '@libretv/shared/sync';
 export type UserRole = 'admin' | 'member';
 export type AuthMode = 'single' | 'multi';
 

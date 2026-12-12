@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { guardUserRequest } from '@/lib/api-guard';
 import { readServerStore, updateServerStore } from '@/lib/server-store';
-import { emptySyncPayload, mergeSyncPayloads, type UserSyncPayload } from '@/lib/sync';
+import { emptySyncPayload, mergeSyncPayloads, type UserSyncPayload } from '@libretv/shared/sync';
 
 /**
  * 同步内容的稳定签名（忽略 updatedAt）：按主键排序后序列化，

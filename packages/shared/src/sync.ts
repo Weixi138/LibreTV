@@ -5,7 +5,7 @@ import type {
   LibraryEntry,
   ProgressEntry,
   SyncTombstone,
-} from './db';
+} from './sync-dto';
 
 export interface UserSyncPayload {
   profileId: string;

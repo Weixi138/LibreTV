@@ -10,7 +10,7 @@ import {
   isCurrentProfile,
   MAX_HISTORY,
 } from './db';
-import { mergeSyncPayloads, type UserSyncPayload } from './sync';
+import { mergeSyncPayloads, type UserSyncPayload } from '@libretv/shared/sync';
 import { apiPath } from './client-api';
 
 let syncInFlight: Promise<UserSyncPayload | null> | null = null;

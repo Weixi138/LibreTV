@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { guardUserRequest } from '@/lib/api-guard';
 import { hashUserPassword, updateServerStore } from '@/lib/server-store';
-import type { CollectionItem } from '@/lib/db';
+import type { CollectionItem } from '@libretv/shared/sync-dto';
 
 export async function POST(req: Request) {
   const guard = guardUserRequest(req);

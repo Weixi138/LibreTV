@@ -12,8 +12,8 @@ import type {
   SourceMonitorRecord,
 } from '@libretv/shared';
 import type { LiveSourceConfig } from '../types';
-import type { CollectionItem } from '../db';
-import type { UserSyncPayload } from '../sync';
+import type { CollectionItem } from '@libretv/shared/sync-dto';
+import type { UserSyncPayload } from '@libretv/shared/sync';
 
 export type UserRole = 'admin' | 'member';
 export type AuthMode = 'single' | 'multi';

@@ -41,7 +41,7 @@ vi.mock('./db', () => ({
 }));
 
 import { syncNow, syncPayloadsEqual, scheduleIdleSync } from './sync-client';
-import { emptySyncPayload, type UserSyncPayload } from './sync';
+import { emptySyncPayload, type UserSyncPayload } from '@libretv/shared/sync';
 
 const libraryRow = (id: string, updatedAt: number) => ({
   id,

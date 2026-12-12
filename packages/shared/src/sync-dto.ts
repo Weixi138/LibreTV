@@ -1,5 +1,6 @@
 /** 同步与分享接口所需的最小数据契约，避免后端依赖前端 Dexie 模型。 */
 export interface HistoryEntry {
+  /** 主键：默认账号 `${sourceKey}_${vodId}`，多账号 `${profileId}:${sourceKey}_${vodId}` */
   id: string;
   profileId?: string;
   sourceKey: string;
@@ -15,7 +16,7 @@ export interface HistoryEntry {
 }
 
 export interface ProgressEntry {
-  key: string;
+  key: string; // 默认 `${sourceKey}_${vodId}_${episodeIndex}`，多账号 `${profileId}:${sourceKey}_${vodId}_${episodeIndex}`
   profileId?: string;
   position: number;
   duration: number;
@@ -25,6 +26,7 @@ export interface ProgressEntry {
 export type LibraryStatus = 'watching' | 'wish' | 'watched';
 
 export interface LibraryEntry {
+  /** 主键：`${profileId}:${sourceKey}_${vodId}` */
   id: string;
   profileId: string;
   sourceKey: string;

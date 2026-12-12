@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { VOD_SOURCE_CATEGORY_LABELS, type VodSourceCategory } from '@libretv/shared';
 import { api, apiPath, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { useAppStore } from '@/lib/store';
-import { emptySyncPayload, mergeSyncPayloads, type UserSyncPayload } from '@/lib/sync';
+import { emptySyncPayload, mergeSyncPayloads, type UserSyncPayload } from '@libretv/shared/sync';
 import { applyMergedSyncPayload, collectLocalSyncPayload, syncNow } from '@/lib/sync-client';
 import { cn } from '@/lib/utils';
 import { Drawer } from './drawer';
