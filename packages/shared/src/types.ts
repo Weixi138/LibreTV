@@ -478,25 +478,6 @@ export interface AnnouncementItem {
 
 export type DanmakuProviderType = 'dandan-compat' | 'direct-template' | 'xml-url' | 'zxz-danmuku';
 
-/** 弹幕源配置（含服务端专用凭据字段，前端只接收 PublicDanmakuProvider 视图） */
-export interface DanmakuProvider {
-  id: string;
-  name: string;
-  type: DanmakuProviderType;
-  url: string;
-  appId?: string;
-  appSecretEncrypted?: string;
-  appSecretMasked?: string;
-  headers?: Record<string, string>;
-  priority: number;
-  enabled: boolean;
-  lastCheckedAt?: number;
-  lastOk?: boolean;
-  lastCount?: number;
-  latencyMs?: number;
-  lastError?: string;
-}
-
 // —— AI 场景化调用协议 ——
 
 export type AiScene =

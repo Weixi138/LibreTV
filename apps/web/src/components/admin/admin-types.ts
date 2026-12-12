@@ -7,10 +7,10 @@ import type {
   AiPolicy,
   AiUsageState,
   AuthMode,
-  DanmakuConfig,
   FeedbackItem,
   ProxyConfig,
   PublicAiRelay,
+  PublicDanmakuConfig,
   PublicPrivateMediaSource,
   PublicUser,
   SiteConfig,
@@ -82,7 +82,7 @@ export interface SiteData {
 }
 
 export interface DanmakuData {
-  danmakuConfig: DanmakuConfig;
+  danmakuConfig: PublicDanmakuConfig;
   adBlacklist: string[];
 }
 

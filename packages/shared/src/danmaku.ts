@@ -7,7 +7,7 @@
  * - 进度条「弹幕高能曲线」采样与 SVG 路径生成
  */
 
-import type { DanmakuProvider } from './types';
+import type { DanmakuProviderType } from './types';
 
 export type DanmakuMode = 'scroll' | 'top' | 'bottom';
 
@@ -492,7 +492,7 @@ export function normalizeDandanSearchResponse(raw: unknown): DandanSearchAnimeRa
 }
 
 /** 弹幕源按其协议生成显示标签 */
-export function danmakuProviderTypeLabel(type: DanmakuProvider['type']): string {
+export function danmakuProviderTypeLabel(type: DanmakuProviderType): string {
   if (type === 'zxz-danmuku') return 'zxz 公共弹幕库';
   if (type === 'direct-template') return 'URL 模板';
   if (type === 'xml-url') return 'B站 XML';

@@ -1,26 +1,26 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { DanmakuConfig, DanmakuProvider, DanmakuProviderType } from '@/lib/admin-dto';
+import type { DanmakuProviderType, PublicDanmakuConfig, PublicDanmakuProvider } from '@/lib/admin-dto';
 import { Icon } from '@/components/icon';
 import { useToast } from '@/components/toast';
 import { adminJson } from './admin-types';
 import { cn } from '@/lib/utils';
 
 /** 提交弹幕源时可携带一次性的明文 AppSecret，服务端收到后立即加密落库 */
-type ProviderDraft = DanmakuProvider & { appSecret?: string };
+type ProviderDraft = Omit<PublicDanmakuProvider, 'hasSecret'> & { hasSecret?: boolean; appSecret?: string };
 
 export function DanmakuPanel({
   danmakuConfig,
   adBlacklist,
   onReload,
 }: {
-  danmakuConfig: DanmakuConfig;
+  danmakuConfig: PublicDanmakuConfig;
   adBlacklist: string[];
   onReload: () => void;
 }) {
   const { toast } = useToast();
-  const [providers, setProviders] = useState<DanmakuProvider[]>(danmakuConfig.providers);
+  const [providers, setProviders] = useState<PublicDanmakuProvider[]>(danmakuConfig.providers);
   const [wordsText, setWordsText] = useState(danmakuConfig.blockedWords.join(', '));
   const [adText, setAdText] = useState(adBlacklist.join('\n'));
   const [saving, setSaving] = useState(false);
@@ -40,7 +40,7 @@ export function DanmakuPanel({
     setProviders(danmakuConfig.providers);
   }, [danmakuConfig.providers]);
 
-  const saveProviders = async (next: DanmakuProvider[], extra?: { words?: string; ad?: string }) => {
+  const saveProviders = async (next: ProviderDraft[], extra?: { words?: string; ad?: string }) => {
     setSaving(true);
     try {
       await adminJson('/api/admin/danmaku', {
@@ -86,7 +86,7 @@ export function DanmakuPanel({
     if (!formName.trim()) setFormName(name);
   };
 
-  const startEdit = (p: DanmakuProvider) => {
+  const startEdit = (p: PublicDanmakuProvider) => {
     setEditingId(p.id);
     setFormName(p.name);
     setFormType(p.type);
