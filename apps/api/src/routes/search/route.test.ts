@@ -8,7 +8,7 @@ import { SESSION_COOKIE, signSession } from '@/lib/auth';
 import { resetServerStoreCache, updateServerStore } from '@/lib/server-store';
 
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'libretv-search-test-'));
-import type { SearchResponse, SearchStreamEvent, SourceConfig } from '@/lib/types';
+import type { SearchResponse, SearchResultItem, SearchStreamEvent, SourceConfig } from '@/lib/types';
 
 /**
  * 聚合搜索接口单测：跨源聚合、同源去重、精确命中置顶、成人内容过滤、
@@ -62,10 +62,11 @@ function mockUpstream(): void {
   vi.stubGlobal('fetch', fn);
 }
 
-function makeRequest(body: unknown, stream = false): Request {
+function makeRequest(body: unknown, stream = false, signal?: AbortSignal): Request {
   const { token } = signSession();
   return new Request(`https://local.test/api/search${stream ? '?stream=1' : ''}`, {
     method: 'POST',
+    signal,
     headers: {
       'Content-Type': 'application/json',
       cookie: `${SESSION_COOKIE}=${token}`,
@@ -375,5 +376,197 @@ describe('POST /api/search（短剧专场 mode=short）', () => {
     expect(requested.every((url) => !url.includes('t=4') && !url.includes('t=5'))).toBe(true);
     // 分类目录命中后不再回落关键词搜索
     expect(requested.some((url) => url.includes('wd='))).toBe(false);
+  });
+});
+
+describe('POST /api/search（AI 多别名限流与客户端断开）', () => {
+  /**
+   * 生成一组公网源；suffix 用于拼出不同的源 URL，
+   * 以便同一用例组里的多个请求落到不同的搜索缓存槽位。
+   */
+  function aiSources(suffix: string, hosts = ['ai-a', 'ai-b', 'ai-c', 'ai-d']): SourceConfig[] {
+    return hosts.map((host) => ({
+      key: host,
+      name: `源${host}`,
+      url: `https://${host}.example.com/api.php/${suffix}`,
+    }));
+  }
+
+  const AI_ALIASES = ['别名一', '别名二', '别名三', '别名四', '别名五', '别名六'];
+
+  /** 每个 (源, 检索词) 组合返回一条以检索词命名的条目，并统计在途上游请求峰值 */
+  function mockConcurrencyProbe(delayMs = 5): { fetchSpy: ReturnType<typeof vi.fn>; peak: () => number } {
+    let inFlight = 0;
+    let peak = 0;
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        const url = new URL(String(input));
+        const wd = url.searchParams.get('wd') ?? '';
+        return new Response(
+          cmsList([{ vod_id: `${url.hostname}-${wd}`, vod_name: wd, type_name: '国产剧' }])
+        );
+      } finally {
+        inFlight -= 1;
+      }
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+    return { fetchSpy, peak: () => peak };
+  }
+
+  /** 上游请求一律挂起，直到被中止（用于观察断连行为） */
+  function mockHangingUpstream(): {
+    started: string[];
+    aborted: boolean[];
+  } {
+    const started: string[] = [];
+    const aborted: boolean[] = [];
+    const fetchSpy = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const index = started.length;
+      started.push(String(input));
+      aborted.push(false);
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborted[index] = true;
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+    return { started, aborted };
+  }
+
+  it('AI 多别名模式的在途上游请求不超过并发上限，且结果按别名排名聚合', async () => {
+    const { fetchSpy, peak } = mockConcurrencyProbe();
+    const res = await POST(
+      makeRequest({
+        wd: '主名剧',
+        aliases: AI_ALIASES,
+        sources: aiSources('ai-limit'),
+        mode: 'ai',
+        filterAdult: true,
+      })
+    );
+    const data = (await res.json()) as SearchResponse;
+
+    // 7 个检索词（主名 + 6 别名）× 4 个源 = 28 个任务，全部都要发出去
+    expect(fetchSpy).toHaveBeenCalledTimes(28);
+    expect(data.failures).toHaveLength(0);
+
+    // 惰性任务 + 限流：同时在途的上游请求不超过 AI_SEARCH_CONCURRENCY（12），但确实是并行的
+    expect(peak()).toBeGreaterThan(1);
+    expect(peak()).toBeLessThanOrEqual(12);
+
+    // 聚合顺序按别名排名：主名（rank 0）的 4 条在前，随后 rank 1..6 各 4 条
+    const ranks = data.list.map((item) => item.matchRank ?? -1);
+    expect(ranks).toEqual([...ranks].sort((a, b) => (a ?? 0) - (b ?? 0)));
+    for (let rank = 0; rank <= AI_ALIASES.length; rank++) {
+      expect(ranks.filter((value) => value === rank)).toHaveLength(4);
+    }
+  });
+
+  it('AI 模式的流式输出与非流式结果一致：逐源 source 事件 + 末尾单个 done', async () => {
+    const jsonBody = {
+      wd: '主名剧',
+      aliases: ['别名一', '别名二'],
+      sources: aiSources('ai-json', ['ai-a', 'ai-b']),
+      mode: 'ai',
+      filterAdult: true,
+    };
+    // 换一段源 URL，避免命中刚刚写入的搜索缓存
+    const streamBody = {
+      ...jsonBody,
+      sources: aiSources('ai-stream', ['ai-a', 'ai-b']),
+    };
+
+    mockConcurrencyProbe(1);
+    const json = (await (await POST(makeRequest(jsonBody))).json()) as SearchResponse;
+    const res = await POST(makeRequest(streamBody, true));
+    const events = (await res.text())
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as SearchStreamEvent);
+
+    // 3 个检索词 × 2 个源 = 6 条 source 事件，最后恰好一条 done
+    expect(events.filter((event) => event.type === 'source')).toHaveLength(6);
+    expect(events.filter((event) => event.type === 'done')).toHaveLength(1);
+    expect(events.at(-1)?.type).toBe('done');
+
+    const done = events.at(-1);
+    if (done?.type !== 'done') throw new Error('缺少 done 事件');
+    // sourceUrl 只是回显入参源地址（两轮用了不同源 URL），与结果聚合无关，比较时剔除
+    const stripSourceUrl = (list: SearchResultItem[]) =>
+      list.map((item) => {
+        const copy = { ...item };
+        delete copy.sourceUrl;
+        return copy;
+      });
+    expect(stripSourceUrl(done.list)).toEqual(stripSourceUrl(json.list));
+    expect(done.failures).toEqual(json.failures);
+  });
+
+  it('客户端断开（req.signal 中止）时中止在途请求、不再发起排队任务、不写缓存', async () => {
+    const controller = new AbortController();
+    const { started, aborted } = mockHangingUpstream();
+    const body = {
+      wd: '主名剧',
+      aliases: AI_ALIASES,
+      sources: aiSources('ai-abort', ['ai-a', 'ai-b']),
+      mode: 'ai',
+      filterAdult: true,
+    };
+
+    const res = await POST(makeRequest(body, true, controller.signal));
+    // 7 个检索词 × 2 个源 = 14 个任务，限流后第一波只应发起 12 个
+    await vi.waitFor(() => expect(started.length).toBe(12), { timeout: 5000 });
+    controller.abort();
+    const text = await res.text();
+    const events = text
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as SearchStreamEvent);
+
+    // 在途请求都收到 abort，剩余 2 个排队任务一根请求都不发
+    expect(aborted).toHaveLength(12);
+    expect(aborted.every(Boolean)).toBe(true);
+    expect(started).toHaveLength(12);
+    // 断连不冒充超时，也不推 done
+    expect(events.every((event) => event.type === 'source')).toBe(true);
+    expect(events.every((event) => event.type === 'source' && event.error === '客户端已断开')).toBe(true);
+    expect(events.some((event) => event.type === 'done')).toBe(false);
+
+    // 半途结果绝不能进缓存：同参数再请求必须重新发起上游请求
+    const { fetchSpy: retrySpy } = mockConcurrencyProbe(1);
+    const retry = (await (await POST(makeRequest(body))).json()) as SearchResponse;
+    expect(retrySpy).toHaveBeenCalledTimes(14);
+    expect(retry.list).toHaveLength(14);
+  });
+
+  it('取消 stream（消费方 cancel）时同样中止在途请求且不写缓存', async () => {
+    const { started, aborted } = mockHangingUpstream();
+    const body = {
+      wd: '测试剧',
+      sources: aiSources('ai-cancel', ['ai-a', 'ai-b']),
+      filterAdult: true,
+    };
+
+    const res = await POST(makeRequest(body, true));
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error('缺少可读流');
+    await vi.waitFor(() => expect(started).toHaveLength(2), { timeout: 5000 });
+    await reader.cancel();
+    // cancel 之后 start() 仍会跑完收尾（含缓存写入路径），
+    // 必须等它落定再验证缓存，否则断言只是抢在中止链完成前读了一次空缓存
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(aborted.every(Boolean)).toBe(true);
+    expect(started).toHaveLength(2);
+
+    const { fetchSpy: retrySpy } = mockConcurrencyProbe(1);
+    const retry = (await (await POST(makeRequest(body))).json()) as SearchResponse;
+    expect(retrySpy).toHaveBeenCalledTimes(2);
+    expect(retry.list).toHaveLength(2);
   });
 });

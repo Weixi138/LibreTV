@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
-import { cmsRequestHeaders, filterAdultResults, filterRelevantResults, normalizeTitle, parseCmsClasses, parseSearchList, type CmsClassEntry } from '@/lib/cms-parser';
+import { cmsRequestHeaders, filterAdultResults, isRelevant, normalizeTitle, parseCmsClasses, parseSearchList, type CmsClassEntry } from '@/lib/cms-parser';
 import { fetchUpstream, getCache, setCache } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
 import { getEffectivePrivateSources, getEffectiveVodSources } from '@/lib/server-store';
@@ -13,6 +13,7 @@ import type {
   SourceSearchOutcome,
 } from '@/lib/types';
 import { resolveServerSources } from '@/lib/source-resolver';
+import { runWithConcurrency } from '@libretv/shared/utils';
 import type { VodSourceCategory } from '@libretv/shared';
 
 interface SearchBody {
@@ -106,6 +107,16 @@ const SEARCH_SOURCE_TIMEOUT_MS = (() => {
   return Math.min(60000, Math.max(3000, n));
 })();
 
+/**
+ * AI 多别名模式的并发上限。
+ * AI 搜索的任务量是 terms.length × sources.length（最多 7 × N），
+ * 不限流时会在限流器介入前瞬间打出几十上百个上游请求；普通模式仍是全源并行，不受此限制。
+ */
+const AI_SEARCH_CONCURRENCY = 12;
+
+/** 客户端主动断开（req.signal / stream cancel）时统一的任务结果口径，不参与 timedOut 统计 */
+const CANCELED_ERROR = '客户端已断开';
+
 /** AbortSignal.timeout / 源级死线中断均以 TimeoutError 语义呈现（直接抛出或挂在 cause 上） */
 function isTimeoutError(err: unknown): boolean {
   const candidates: unknown[] = [err, err instanceof Error ? err.cause : undefined];
@@ -117,17 +128,25 @@ function isTimeoutError(err: unknown): boolean {
  * 每个源先取第一页并读取 pagecount，再并行抓取后续页（上限 SEARCH_MAX_PAGES），
  * 整源受 SEARCH_SOURCE_TIMEOUT_MS 总死线约束。
  * 旧版在浏览器里打满 N 个请求（暴露用户 IP、无法缓存、超时失控），现全部上移。
+ *
+ * parentSignal 为客户端断连信号：它只中止在途请求，不影响已有的超时/失败语义。
  */
 async function searchSource(
   source: SourceConfig,
   wd: string,
-  mode: 'search' | 'short' = 'search'
+  mode: 'search' | 'short' = 'search',
+  parentSignal?: AbortSignal
 ): Promise<SourceSearchOutcome> {
   const start = Date.now();
   const finish = (outcome: Omit<SourceSearchOutcome, 'ms'>): SourceSearchOutcome => ({
     ...outcome,
     ms: Date.now() - start,
   });
+
+  // 客户端已断开：排队中的任务不再发起任何上游请求
+  if (parentSignal?.aborted) {
+    return finish({ sourceKey: source.key, ok: false, list: [], error: CANCELED_ERROR });
+  }
 
   if (!/^https?:\/\//.test(source.url || '')) {
     return finish({ sourceKey: source.key, ok: false, list: [], error: '无效的源地址' });
@@ -155,6 +174,18 @@ async function searchSource(
       );
     }, SEARCH_SOURCE_TIMEOUT_MS);
   });
+
+  // 客户端断连与单源死线共用同一个 controller：任何一方中止都立即切断该源在途请求；
+  // 单独结算一个 canceled 分支，避免断连被误记为「超时」（isTimeoutError 含 AbortError）。
+  let resolveCanceled: ((outcome: SourceSearchOutcome) => void) | undefined;
+  const canceled = parentSignal
+    ? new Promise<SourceSearchOutcome>((resolve) => { resolveCanceled = resolve; })
+    : undefined;
+  const onParentAbort = (): void => {
+    controller.abort(new DOMException(CANCELED_ERROR, 'AbortError'));
+    resolveCanceled?.(finish({ sourceKey: source.key, ok: false, list: [], error: CANCELED_ERROR }));
+  };
+  parentSignal?.addEventListener('abort', onParentAbort, { once: true });
 
   const base = source.url.replace(/\/+$/, '');
   const fetchPage = async (page: number) => {
@@ -261,7 +292,7 @@ async function searchSource(
           timedOut: isTimeoutError(err),
         })
       );
-    return await Promise.race([runPromise, deadline]);
+    return await Promise.race(canceled ? [runPromise, deadline, canceled] : [runPromise, deadline]);
   } catch (err) {
     return finish({
       sourceKey: source.key,
@@ -272,6 +303,8 @@ async function searchSource(
     });
   } finally {
     if (deadlineTimer) clearTimeout(deadlineTimer);
+    // 监听器必须摘掉，否则短命 signal 会一直持有 searchSource 的闭包
+    parentSignal?.removeEventListener('abort', onParentAbort);
   }
 }
 
@@ -295,7 +328,9 @@ function aggregateOutcomes(
   // 常规搜索按标题相关性过滤；短剧分类模式返回的是真实短剧目录，标题通常不含「短剧」字样，不做标题硬过滤
   if (mode !== 'short') {
     const terms = keywords.length > 0 ? keywords : [wd];
-    list = list.filter((item) => terms.some((term) => filterRelevantResults([item], term).length > 0));
+    // isRelevant 与 filterRelevantResults（长度 > 0）完全等价：查询预处理为空时两边都放行，
+    // 否则都是对同一个准备好的查询调 isRelevantPrepared。不再为每条结果分配单元素数组。
+    list = list.filter((item) => terms.some((term) => isRelevant(item.name || '', term)));
   }
 
   // 私有 NAS/Alist 源优先，其次 AI 别名相关度、精确命中，最后按名称稳定排序
@@ -320,6 +355,28 @@ function aggregateOutcomes(
     .map((o) => ({ sourceKey: o.sourceKey, error: o.error || '请求失败', timedOut: o.timedOut }));
 
   return { list, failures };
+}
+
+/**
+ * 客户端断连信号汇合：req.signal（客户端断开）与流 cancel()（消费方主动取消）
+ * 汇成一个 signal 交给搜索任务。父 signal 只挂一个 once 监听器，用完统一摘除。
+ */
+function createCancelBridge(parent: AbortSignal): {
+  signal: AbortSignal;
+  cancel: (reason?: unknown) => void;
+  dispose: () => void;
+} {
+  const controller = new AbortController();
+  const onParentAbort = (): void => controller.abort(parent.reason);
+  if (parent.aborted) controller.abort(parent.reason);
+  else parent.addEventListener('abort', onParentAbort, { once: true });
+  return {
+    signal: controller.signal,
+    cancel: (reason?: unknown) => {
+      if (!controller.signal.aborted) controller.abort(reason);
+    },
+    dispose: () => parent.removeEventListener('abort', onParentAbort),
+  };
 }
 
 /**
@@ -378,14 +435,6 @@ export async function POST(req: Request) {
     ...outcome,
     list: outcome.list.map((item) => ({ ...item, matchRank: rank })),
   });
-  /** AI 模式下的所有检索任务（私有源 + 各别名×各公网源），每个任务结算时带上别名排名 */
-  const aiTasks = (): Array<Promise<SourceSearchOutcome>> => [
-    ...privateSources.map(async (priv) => withRank(await searchPrivateSource(priv, wd), 0)),
-    ...terms.flatMap((term, rank) =>
-      sources.map(async (source) => withRank(await searchSource(source, term, 'search'), rank))
-    ),
-  ];
-  const runAiOutcomes = async (): Promise<SourceSearchOutcome[]> => Promise.all(aiTasks());
 
   const cacheKey = searchCacheKey(
     terms.join('|'),
@@ -407,17 +456,76 @@ export async function POST(req: Request) {
   }
 
   const isStream = new URL(req.url).searchParams.get('stream') === '1';
+  const cancelBridge = createCancelBridge(req.signal);
+  const parentSignal = cancelBridge.signal;
+
+  /** 排队中的任务在客户端断开后直接短路，不再发起任何上游请求 */
+  const lazyTask = (
+    sourceKey: string,
+    run: () => Promise<SourceSearchOutcome>
+  ): (() => Promise<SourceSearchOutcome>) => async () =>
+    parentSignal.aborted
+      ? { sourceKey, ok: false, list: [], error: CANCELED_ERROR, ms: 0 }
+      : run();
+
+  /**
+   * 惰性任务表：返回「调用时才发起请求」的函数数组。
+   * 之前 aiTasks() 直接返回已触发的 Promise[]，在限流器介入前就把
+   * terms.length × sources.length 个请求全发了出去。
+   */
+  const buildTasks = (): Array<() => Promise<SourceSearchOutcome>> =>
+    mode === 'ai'
+      ? [
+          ...privateSources.map((priv) =>
+            lazyTask(priv.key, async () => withRank(await searchPrivateSource(priv, wd), 0))
+          ),
+          ...terms.flatMap((term, rank) =>
+            sources.map((source) =>
+              lazyTask(source.key, async () =>
+                withRank(await searchSource(source, term, 'search', parentSignal), rank)
+              )
+            )
+          ),
+        ]
+      : [
+          ...privateSources.map((priv) => lazyTask(priv.key, () => searchPrivateSource(priv, wd))),
+          ...sources.map((source) =>
+            lazyTask(source.key, () => searchSource(source, wd, sourceMode, parentSignal))
+          ),
+        ];
+
+  /**
+   * 流式与非流式、AI 与普通模式共用同一套执行逻辑：
+   * 逐任务结算即回调（流式据此推 source 事件）；AI 模式按 AI_SEARCH_CONCURRENCY 限流，
+   * 普通模式并发上限取任务总数（保持原有全源并行，不改变普通搜索的延迟特征）。
+   */
+  const executeTasks = async (
+    tasks: Array<() => Promise<SourceSearchOutcome>>,
+    onOutcome?: (outcome: SourceSearchOutcome) => void
+  ): Promise<SourceSearchOutcome[]> => {
+    const limit = mode === 'ai' ? AI_SEARCH_CONCURRENCY : Math.max(1, tasks.length);
+    const outcomes = new Array<SourceSearchOutcome>(tasks.length);
+    await runWithConcurrency(tasks, limit, async (task, index) => {
+      const outcome = await task();
+      // outcomes 按下标回填，聚合顺序与任务构造顺序一致
+      outcomes[index] = outcome;
+      // 中间结果与最终结果共用去重和过滤规则，避免无关/成人条目短暂出现在页面上
+      onOutcome?.(outcome);
+      return outcome;
+    });
+    return outcomes;
+  };
+
   if (!isStream) {
-    const outcomes =
-      mode === 'ai'
-        ? await runAiOutcomes()
-        : await Promise.all([
-            ...privateSources.map((p) => searchPrivateSource(p, wd)),
-            ...sources.map((source) => searchSource(source, wd, sourceMode)),
-          ]);
-    const payload = aggregateOutcomes(outcomes, wd, filterAdult, sourceMode, terms);
-    setCache(cacheKey, payload, SEARCH_CACHE_TTL);
-    return NextResponse.json(payload);
+    try {
+      const outcomes = await executeTasks(buildTasks());
+      const payload = aggregateOutcomes(outcomes, wd, filterAdult, sourceMode, terms);
+      // 客户端已断开时不写缓存：半途结果不能污染 60 秒搜索缓存
+      if (!parentSignal.aborted) setCache(cacheKey, payload, SEARCH_CACHE_TTL);
+      return NextResponse.json(payload);
+    } finally {
+      cancelBridge.dispose();
+    }
   }
 
   const encoder = new TextEncoder();
@@ -433,54 +541,30 @@ export async function POST(req: Request) {
         }
       };
 
-      // AI 多别名模式：边搜边推，任一源（含任一等价别名）完成即推送，不等待全部别名×全部源结算
-      if (mode === 'ai') {
-        const tasks = aiTasks();
-        const outcomes = new Array<SourceSearchOutcome>(tasks.length);
-        await Promise.all(
-          tasks.map(async (task, index) => {
-            const outcome = await task;
-            outcomes[index] = outcome;
-            const { list } = aggregateOutcomes([outcome], wd, filterAdult, sourceMode, terms);
-            send({ type: 'source', ...outcome, list });
-          })
-        );
+      try {
+        // AI 多别名与普通多源走同一套：任一任务结算即推送，不等待全部结算
+        const outcomes = await executeTasks(buildTasks(), (outcome) => {
+          const { list } = aggregateOutcomes([outcome], wd, filterAdult, sourceMode, terms);
+          send({ type: 'source', ...outcome, list });
+        });
         const payload = aggregateOutcomes(outcomes, wd, filterAdult, sourceMode, terms);
-        setCache(cacheKey, payload, SEARCH_CACHE_TTL);
-        send({ type: 'done', list: payload.list, failures: payload.failures });
+        // 客户端主动断开时严禁写缓存：不完整的半途结果会被下个请求当成完整结果
+        if (!parentSignal.aborted) {
+          setCache(cacheKey, payload, SEARCH_CACHE_TTL);
+          send({ type: 'done', list: payload.list, failures: payload.failures });
+        }
+      } finally {
         closed = true;
+        cancelBridge.dispose();
         try {
           controller.close();
         } catch { /* 已断开 */ }
-        return;
       }
-
-      // 逐源结算即推送（私有 NAS 源与公网源并行）；outcomes 按下标回填保证聚合顺序稳定
-      const total = privateSources.length + sources.length;
-      const outcomes: SourceSearchOutcome[] = new Array(total);
-      await Promise.all([
-        ...privateSources.map(async (priv, idx) => {
-          const outcome = await searchPrivateSource(priv, wd);
-          outcomes[idx] = outcome;
-          const { list } = aggregateOutcomes([outcome], wd, filterAdult, sourceMode);
-          send({ type: 'source', ...outcome, list });
-        }),
-        ...sources.map(async (source, i) => {
-          const outcome = await searchSource(source, wd, sourceMode);
-          outcomes[privateSources.length + i] = outcome;
-          // 中间结果与最终结果共用去重和过滤规则，避免无关/成人条目短暂出现在页面上。
-          const { list } = aggregateOutcomes([outcome], wd, filterAdult, sourceMode);
-          send({ type: 'source', ...outcome, list });
-        }),
-      ]);
-
-      const payload = aggregateOutcomes(outcomes, wd, filterAdult, sourceMode);
-      setCache(cacheKey, payload, SEARCH_CACHE_TTL);
-      send({ type: 'done', list: payload.list, failures: payload.failures });
-      closed = true;
-      try {
-        controller.close();
-      } catch { /* 已断开 */ }
+    },
+    cancel() {
+      // 客户端断开（消费方取消 stream）：立即中止所有在途搜索并停止后续排队任务
+      cancelBridge.cancel(new DOMException(CANCELED_ERROR, 'AbortError'));
+      cancelBridge.dispose();
     },
   });
 
