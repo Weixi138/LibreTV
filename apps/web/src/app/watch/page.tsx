@@ -43,21 +43,6 @@ import { alignEpisodeIndex } from '@/lib/episode-align';
 import { sanitizeVodText } from '@/lib/cms-parser';
 import { normalizeMediaTitle } from '@/lib/title-normalize';
 import {
-  explainDanmakuMeta,
-  type DanmakuDiagnostic,
-  type DanmakuItem,
-  type DanmakuMeta,
-  type DanmakuMode,
-} from '@/lib/danmaku';
-import {
-  detectAndDecodeSubtitle,
-  parseSubtitle,
-  translateSubtitleCuesWithAi,
-  type SubtitleCue,
-} from '@/lib/subtitle';
-import {
-  addBookmark,
-  addItemToCollection,
   clearProgress,
   getLibraryEntry,
   getProfileCollections,
@@ -65,7 +50,6 @@ import {
   getProfileLibrary,
   MAX_HISTORY,
   progressKeyOf,
-  removeBookmark,
   removeLibraryEntry,
   restoreLibraryEntry,
   saveProgress,
@@ -73,18 +57,19 @@ import {
   upsertHistory,
   upsertLibraryEntry,
   db,
-  type LibraryStatus,
 } from '@/lib/db';
 import { scheduleSync } from '@/lib/sync-client';
-import { findSeriesNeighbors, parsePeopleTags } from '@/lib/series-link';
+import { findSeriesNeighbors } from '@/lib/series-link';
 import { buildWatchUrl, cn, formatTime } from '@/lib/utils';
 import { buildHandoffUrl, buildCompactHandoffUrl } from '@/lib/handoff';
-import { LiveActivityBridge } from '@/lib/live-activity-bridge';
 import { HandoffPopover } from '@/components/handoff-popover';
 import { WatchPartyPanel } from '@/components/watch-party-panel';
-import { useWatchParty, createPartyRoom, joinPartyRoom, postPartyState, postPartyChat } from '@/lib/party-client';
 import { showLiveActivity, dismissLiveActivity } from '@/lib/live-activity';
-
+import { WatchInfoSection, BackButton, HomeButton } from '@/components/watch/watch-info-section';
+import { WatchBookmarkModal, type BookmarkDraft } from '@/components/watch/watch-bookmark-modal';
+import { useWatchPartyRoom } from '@/components/watch/use-watch-party';
+import { useWatchMediaSession } from '@/components/watch/use-watch-media-session';
+import { useWatchDanmakuSubtitle } from '@/components/watch/use-watch-danmaku-subtitle';
 
 /**
  * 播放页（唯一入口，替代旧版 watch.html → player.html 跳转链）。
@@ -134,61 +119,28 @@ function WatchContent() {
   const directUrl = searchParams.get('url') || '';
   const titleParam = searchParams.get('title') || '';
   const indexParam = parseInt(searchParams.get('index') || '0', 10) || 0;
+  const roomParam = searchParams.get('room') || '';
 
   const [reversed, setReversed] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [skipPanelOpen, setSkipPanelOpen] = useState(false);
   const [bookmarkModalOpen, setBookmarkModalOpen] = useState(false);
-  const [bookmarkDraft, setBookmarkDraft] = useState<{
-    timeSeconds: number;
-    screenshotDataUrl?: string;
-    note: string;
-    subtitleText: string;
-  } | null>(null);
+  const [bookmarkDraft, setBookmarkDraft] = useState<BookmarkDraft | null>(null);
   const [colMenuOpen, setColMenuOpen] = useState(false);
   const [seriesEndPrompt, setSeriesEndPrompt] = useState(false);
 
-  // Milestone 4 状态：右侧 3-Tab、预载秒数、弹幕、字幕、外部播放器、进阶工具
+  // Milestone 4 状态：右侧 Tab、预载秒数、广告黑名单、外部播放器、进阶工具
   const [sidebarTab, setSidebarTab] = useState<WatchSidebarTab>('episodes');
   const [prefetchedSeconds, setPrefetchedSeconds] = useState(0);
   const [adBlacklist, setAdBlacklist] = useState<string[]>([]);
-  const [danmakuComments, setDanmakuComments] = useState<DanmakuItem[]>([]);
-  const [danmakuSources, setDanmakuSources] = useState<string[]>([]);
-  const [danmakuMatchedTitle, setDanmakuMatchedTitle] = useState<string | undefined>(undefined);
-  const [danmakuDiagnostics, setDanmakuDiagnostics] = useState<DanmakuDiagnostic[]>([]);
-  const [danmakuMeta, setDanmakuMeta] = useState<DanmakuMeta | null>(null);
-  const [danmakuLoading, setDanmakuLoading] = useState(false);
-  const [zxzVideoId, setZxzVideoId] = useState<string | undefined>(undefined);
-  const [boundMediaUrl, setBoundMediaUrl] = useState('');
-  const [danmakuSending, setDanmakuSending] = useState(false);
-  const [manualDanmakuEpId, setManualDanmakuEpId] = useState<{ episodeId: number; label: string } | null>(null);
-  const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
-  const [subtitleFileName, setSubtitleFileName] = useState<string | undefined>(undefined);
-  const [translatingSubtitles, setTranslatingSubtitles] = useState(false);
-  const [translateProgress, setTranslateProgress] = useState<{ done: number; total: number } | null>(null);
   const [externalMenuOpen, setExternalMenuOpen] = useState(false);
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [nightDrc, setNightDrc] = useState(false);
   const [audioOnlyMode, setAudioOnlyMode] = useState(false);
   const [abLoop, setAbLoop] = useState<{ a: number | null; b: number | null }>({ a: null, b: null });
   const [sleepTimer, setSleepTimer] = useState<'off' | 'episode' | 15 | 30 | 60>('off');
-  const stallSwitchingRef = useRef(false);
-  // —— Milestone 6：跨屏接力 / 投屏 / 一起看 ——
-  const roomParam = searchParams.get('room') || '';
   const [handoffOpen, setHandoffOpen] = useState(false);
-  const [partyPanelOpen, setPartyPanelOpen] = useState(false);
-  const [partyChatOpen, setPartyChatOpen] = useState(false);
-  const [partyChatText, setPartyChatText] = useState('');
-  const [partyCreating, setPartyCreating] = useState(false);
-  const [partyHostKey, setPartyHostKey] = useState('');
-  const [partyMemberId, setPartyMemberId] = useState('');
-
-  const [partyError, setPartyError] = useState('');
-  const partySyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastPartySeqRef = useRef(0);
-  const applyingRemoteStateRef = useRef(false);
-
 
   const libraryEntry = useLiveQuery(
     () => (vodId ? getLibraryEntry(sourceKey, vodId, profileId) : Promise.resolve(undefined)),
@@ -305,6 +257,42 @@ function WatchContent() {
   // 换集清空中段两步态：起点属于上一集，不能和新集的位置拼成区间
   useEffect(() => setPendingStart(null), [sourceKey, vodId, currentIndex]);
 
+  // —— 一起看（Watch Party）：房主创建房间 / 访客加入 ——
+  const partyName = user?.displayName || user?.username || user?.id || '观众';
+  const goEpisodeRef = useRef<(index: number) => void>(() => {});
+  const {
+    party,
+    partyPanelOpen,
+    setPartyPanelOpen,
+    partyChatOpen,
+    setPartyChatOpen,
+    partyChatText,
+    setPartyChatText,
+    partyCreating,
+    partyHostKey,
+    partyError,
+    pushPartyState,
+    syncHostEpisode,
+    syncHostOnPlayerReady,
+    handleSendPartyChat,
+    handleCreateRoom,
+    handleCopyPartyInvite,
+    handleLeaveParty,
+  } = useWatchPartyRoom({
+    roomParam,
+    verified,
+    partyName,
+    sourceKey,
+    vodId,
+    videoTitle,
+    currentIndex,
+    playerApiRef,
+    goEpisodeRef,
+    router,
+    searchParams,
+    toast,
+  });
+
   const goEpisode = useCallback(
     (index: number) => {
       const sp = new URLSearchParams(searchParams.toString());
@@ -313,19 +301,11 @@ function WatchContent() {
       sp.delete('position');
       router.replace(`/watch?${sp.toString()}`, { scroll: false });
       // 一起看房主切集：立刻把新集同步给房间（进度从 0 开始）
-      if (partyHostKey) {
-        void postPartyState(roomParam, partyHostKey, {
-          title: videoTitle,
-          sourceKey,
-          vodId,
-          index,
-          position: 0,
-          playing: true,
-        }).catch(() => {});
-      }
+      syncHostEpisode(index);
     },
-    [router, searchParams, episodes, directUrl, partyHostKey, roomParam, videoTitle, sourceKey, vodId]
+    [router, searchParams, episodes, directUrl, syncHostEpisode]
   );
+  goEpisodeRef.current = goEpisode;
 
   // 进度恢复优先级：URL position 参数 > IndexedDB 记录
   const getRestorePosition = useCallback(async () => {
@@ -387,120 +367,55 @@ function WatchContent() {
     [sourceKey, vodId, currentIndex, currentUrl]
   );
 
-  // —— 超级岛：断流自动换源状态映射（进入/离开该分支时各推一次） ——
-  useEffect(() => {
-    return () => {
-      // 未完成的换源在离开本集时收起，避免超级岛残留旧集信息
-      if (stallSwitchingRef.current) dismissLiveActivity('source-switch');
-    };
-  }, [videoTitle, currentIndex]);
+  // —— Media Session / HyperOS 超级岛桥接（含断流换源状态清理） ——
+  const { mediaBridgeRef, stallSwitchingRef } = useWatchMediaSession({
+    videoTitle,
+    currentIndex,
+    episodesLength: episodes.length,
+    sourceName: source?.name,
+    cover: detailQuery.data?.videoInfo?.cover,
+    goEpisode,
+    playerApiRef,
+  });
 
-
-  // —— 一起看（Watch Party）：房主创建房间 / 访客加入 ——
-  const partyName = user?.displayName || user?.username || user?.id || '观众';
-  const party = useWatchParty(roomParam || null, partyName);
-  const partySnapshot = party.snapshot;
-
-  // 访客进入房间：自动注册成员（本地记录 memberId，刷新后重新加入）
-  useEffect(() => {
-    if (!roomParam || !verified) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await joinPartyRoom(roomParam, partyName);
-        if (cancelled) return;
-        setPartyMemberId(res.memberId);
-        setPartyError('');
-      } catch (err) {
-        if (cancelled) return;
-        setPartyError(err instanceof Error ? err.message : '加入房间失败');
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [roomParam, verified, partyName]);
-
-  // 访客首次拿到快照：跟随房主的片源与集数跳转（仅一次，避免来回拉扯）
-  const partyFollowedRef = useRef(false);
-  useEffect(() => {
-    if (!roomParam || !partySnapshot || partyHostKey) return;
-    if (partyFollowedRef.current) return;
-    const st = partySnapshot.state;
-    if (!st.sourceKey) return;
-    partyFollowedRef.current = true;
-    if (st.sourceKey !== sourceKey || st.vodId !== vodId) {
-      const sp = new URLSearchParams();
-      sp.set('source', st.sourceKey);
-      if (st.vodId) sp.set('id', st.vodId);
-      sp.set('index', String(st.index || 0));
-      if (st.title) sp.set('title', st.title);
-      sp.set('room', roomParam);
-      router.replace(`/watch?${sp.toString()}`, { scroll: false });
-    }
-  }, [roomParam, partySnapshot, partyHostKey, sourceKey, vodId, router]);
-
-  // 房主：播放状态/进度变化 → 节流上报（800ms 内合并，避免每 5s 一次也过频）
-  const pushPartyState = useCallback(
-    (position: number, playing: boolean) => {
-      if (!roomParam || !partyHostKey) return;
-      if (partySyncTimerRef.current) clearTimeout(partySyncTimerRef.current);
-      partySyncTimerRef.current = setTimeout(() => {
-        partySyncTimerRef.current = null;
-        void postPartyState(roomParam, partyHostKey, {
-          title: videoTitle,
-          sourceKey,
-          vodId,
-          index: currentIndex,
-          position,
-          playing,
-        }).catch(() => {});
-      }, 800);
+  // —— 跨站聚合弹幕与外挂字幕 ——
+  const handleUpdateSubtitleSettings = useCallback(
+    (next: typeof store.subtitleSettings) => {
+      store.updateSettings({ subtitleSettings: next });
     },
-    [roomParam, partyHostKey, videoTitle, sourceKey, vodId, currentIndex]
+    [store]
   );
-
-  // 房主：接收自身状态（SSE 广播也会回到自己，只记录 seq 防止回放）
-  useEffect(() => {
-    if (!partySnapshot || !partyHostKey) return;
-    lastPartySeqRef.current = partySnapshot.state.seq;
-  }, [partySnapshot, partyHostKey]);
-
-  // 访客：收到房主新状态 → 对齐进度/播放态（只在暂停或偏差 >2s 时 seek）
-  useEffect(() => {
-    if (!roomParam || partyHostKey || !partySnapshot) return;
-    const st = partySnapshot.state;
-    if (!st.seq || st.seq === lastPartySeqRef.current) return;
-    lastPartySeqRef.current = st.seq;
-    if (st.sourceKey !== sourceKey) return;
-    if (st.index !== currentIndex) {
-      goEpisode(st.index);
-      return;
-    }
-    const player = playerApiRef.current;
-    if (!player) return;
-    const current = player.getCurrentTime();
-    if (Math.abs(current - st.position) > 2) {
-      applyingRemoteStateRef.current = true;
-      player.seek(st.position);
-      player.showHint?.(`跟随房主跳转到 ${formatTime(st.position)}`);
-    }
-    const paused = player.isPaused();
-    if (st.playing && paused) {
-      (
-        document.querySelector('.art-video-player video') as HTMLVideoElement | null
-      )?.play().catch(() => {});
-    } else if (!st.playing && !paused) {
-      player.pause();
-    }
-  }, [partySnapshot, partyHostKey, roomParam, sourceKey, currentIndex, goEpisode]);
-
-  // 房主：暂停/进度变化同步到房间
-  useEffect(() => {
-    if (!roomParam || !partyHostKey) return;
-    pushPartyState(playerApiRef.current?.getCurrentTime() ?? 0, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentIndex]);
+  const {
+    danmakuComments,
+    danmakuSources,
+    danmakuMatchedTitle,
+    danmakuDiagnostics,
+    danmakuMeta,
+    danmakuLoading,
+    danmakuSending,
+    boundMediaUrl,
+    setBoundMediaUrl,
+    setManualDanmakuEpId,
+    danmakuHint,
+    handleSendDanmaku,
+    subtitleCues,
+    subtitleFileName,
+    translatingSubtitles,
+    translateProgress,
+    handleLoadSubtitleFile,
+    handleTranslateSubtitles,
+  } = useWatchDanmakuSubtitle({
+    verified,
+    sourceKey,
+    vodId,
+    currentIndex,
+    videoTitle,
+    markKey,
+    playerApiRef,
+    subtitleSettings: store.subtitleSettings,
+    onUpdateSubtitleSettings: handleUpdateSubtitleSettings,
+    toast,
+  });
 
   // 自动连播的 800ms 延迟切集要在卸载时取消，避免离开页面后跳转
   const autoNextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -568,120 +483,12 @@ function WatchContent() {
       .catch(() => {});
   }, [verified]);
 
-  // 换集时重置手动弹幕匹配、AB 循环与预载计数
+  // 换集时重置 AB 循环、预载计数与断流切换标记
   useEffect(() => {
-    setManualDanmakuEpId(null);
-    setBoundMediaUrl('');
-    setZxzVideoId(undefined);
-    setDanmakuMeta(null);
     setAbLoop({ a: null, b: null });
     setPrefetchedSeconds(0);
     stallSwitchingRef.current = false;
-  }, [sourceKey, vodId, currentIndex]);
-
-  // 自动拉取跨站聚合弹幕
-  useEffect(() => {
-    if (!verified || !videoTitle || videoTitle === '未知视频') return;
-    const controller = new AbortController();
-    setDanmakuLoading(true);
-    const params = new URLSearchParams();
-    if (manualDanmakuEpId) {
-      params.set('episodeId', String(manualDanmakuEpId.episodeId));
-    } else {
-      params.set('title', videoTitle);
-      params.set('episode', String(currentIndex + 1));
-    }
-    if (boundMediaUrl) {
-      params.set('mediaUrl', boundMediaUrl);
-    }
-    fetch(`/api/danmaku?${params.toString()}`, { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then(
-        (
-          data: {
-            comments?: DanmakuItem[];
-            sources?: string[];
-            matchedAnimeTitle?: string;
-            matchedEpisodeTitle?: string;
-            zxzVideoId?: string;
-            diagnostics?: DanmakuDiagnostic[];
-            meta?: DanmakuMeta;
-          } | null
-        ) => {
-          if (!data) return;
-          setDanmakuComments(data.comments ?? []);
-          setDanmakuSources(data.sources ?? []);
-          setDanmakuDiagnostics(data.diagnostics ?? []);
-          // 后台弹幕源配置与「缺哪一路」的结论随响应下发，用于解释空弹幕的真实原因
-          setDanmakuMeta(data.meta ?? null);
-          setZxzVideoId(data.zxzVideoId);
-          setDanmakuMatchedTitle(
-            manualDanmakuEpId?.label ||
-              [data.matchedAnimeTitle, data.matchedEpisodeTitle].filter(Boolean).join(' · ') ||
-              undefined
-          );
-        }
-      )
-      .catch(() => {})
-      .finally(() => {
-        if (!controller.signal.aborted) setDanmakuLoading(false);
-      });
-    return () => controller.abort();
-  }, [verified, videoTitle, currentIndex, manualDanmakuEpId, boundMediaUrl]);
-
-  /**
-   * 空弹幕的原因说明：
-   * hint 为 no_catalog_provider / bind_media_url 且一条都没拿到时，明确告诉用户
-   * 「只有站内公共弹幕库」以及两条出路（绑定官方链接 / 管理员接入 danmu_api），
-   * 而不是含糊地显示「暂无弹幕」。
-   */
-  const danmakuHint = explainDanmakuMeta(danmakuMeta, danmakuComments.length);
-
-  // 发送弹幕到公共弹幕库（乐观上屏 + POST /api/danmaku/send）
-  const handleSendDanmaku = useCallback(
-    async (payload: { text: string; color: string; mode: DanmakuMode }): Promise<boolean> => {
-      if (danmakuSending) return false;
-      const currentTime = Math.max(0, Math.round((playerApiRef.current?.getCurrentTime() ?? 0) * 100) / 100);
-      const optimisticItem: DanmakuItem = {
-        time: currentTime,
-        text: payload.text,
-        color: payload.color,
-        mode: payload.mode,
-        source: '我',
-        isSelf: true,
-      };
-      setDanmakuComments((prev) => [...prev, optimisticItem]);
-      setDanmakuSending(true);
-      try {
-        const res = await fetch('/api/danmaku/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            player: zxzVideoId,
-            title: videoTitle,
-            episode: currentIndex + 1,
-            mediaUrl: boundMediaUrl || undefined,
-            text: payload.text,
-            color: payload.color,
-            time: currentTime,
-            type: payload.mode,
-          }),
-        });
-        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-        if (!res.ok || !data.ok) {
-          throw new Error(data.error || '发送弹幕失败');
-        }
-        return true;
-      } catch (err) {
-        setDanmakuComments((prev) => prev.filter((item) => item !== optimisticItem));
-        toast(err instanceof Error ? err.message : '发送弹幕失败', 'error');
-        return false;
-      } finally {
-        setDanmakuSending(false);
-      }
-    },
-    [boundMediaUrl, currentIndex, danmakuSending, toast, videoTitle, zxzVideoId]
-  );
+  }, [sourceKey, vodId, currentIndex, stallSwitchingRef]);
 
   // 睡眠定时（定时渐弱停止）
   useEffect(() => {
@@ -710,58 +517,6 @@ function WatchContent() {
       playerApiRef.current?.setAudioVolumeFactor?.(1);
     };
   }, [sleepTimer, toast]);
-
-  // 加载本地字幕（自动编码探测防乱码）
-  const handleLoadSubtitleFile = useCallback(
-    async (file: File) => {
-      try {
-        const buffer = await file.arrayBuffer();
-        const { text, encoding } = detectAndDecodeSubtitle(buffer);
-        const cues = parseSubtitle(text);
-        if (cues.length === 0) {
-          toast('未识别到有效字幕条，请检查文件格式', 'error');
-          return;
-        }
-        setSubtitleCues(cues);
-        setSubtitleFileName(file.name);
-        store.updateSettings({
-          subtitleSettings: { ...store.subtitleSettings, enabled: true },
-        });
-        toast(`已加载字幕 ${file.name}（${encoding.toUpperCase()} · ${cues.length} 条）`, 'success');
-      } catch {
-        toast('读取字幕文件失败', 'error');
-      }
-    },
-    [store, toast]
-  );
-
-  // AI 分批翻译字幕并缓存到 IndexedDB
-  const handleTranslateSubtitles = useCallback(async () => {
-    if (subtitleCues.length === 0 || translatingSubtitles) return;
-    setTranslatingSubtitles(true);
-    setTranslateProgress({ done: 0, total: subtitleCues.length });
-    try {
-      const targetLang =
-        store.subtitleSettings.langMode === 'en' || store.subtitleSettings.langMode === 'ja'
-          ? store.subtitleSettings.langMode
-          : 'zh';
-      const { cues, fromCache } = await translateSubtitleCuesWithAi(subtitleCues, {
-        videoKey: `${markKey}:${currentIndex}`,
-        targetLang,
-        onProgress: (done, total) => setTranslateProgress({ done, total }),
-      });
-      setSubtitleCues(cues);
-      store.updateSettings({
-        subtitleSettings: { ...store.subtitleSettings, enabled: true, langMode: 'bilingual' },
-      });
-      toast(fromCache ? '已命中本地 AI 翻译缓存' : 'AI 双语字幕翻译完成', 'success');
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'AI 翻译字幕失败', 'error');
-    } finally {
-      setTranslatingSubtitles(false);
-      setTranslateProgress(null);
-    }
-  }, [subtitleCues, translatingSubtitles, store, markKey, currentIndex, toast]);
 
   // 断流/卡死超 5 秒无感自动热换源（按正片集数智能对齐 + 保留当前秒数续接）
   const handleStallSwitchSource = useCallback(
@@ -859,7 +614,7 @@ function WatchContent() {
         setSwitchOpen(true);
       }
     },
-    [videoTitle, store, sourceKey, episodes, currentIndex, router, toast, episodeLabels]
+    [videoTitle, store, sourceKey, episodes, currentIndex, router, toast, episodeLabels, stallSwitchingRef]
   );
 
   // 外部播放器唤起
@@ -975,41 +730,6 @@ function WatchContent() {
     },
     [markKey, toast]
   );
-
-  // —— Media Session / HyperOS 超级岛桥接（点播） ——
-  const mediaBridgeRef = useRef<LiveActivityBridge | null>(null);
-  useEffect(() => {
-    const bridge = new LiveActivityBridge();
-    mediaBridgeRef.current = bridge;
-    bridge.setMetadata({
-      title: videoTitle,
-      artist: `第 ${currentIndex + 1} 集${episodes.length > 0 ? ` / 共 ${episodes.length} 集` : ''}`,
-      album: source?.name || 'LibreTV',
-      artwork: detailQuery.data?.videoInfo?.cover,
-    });
-    bridge.setActionHandlers({
-      play: () => {
-        const video = document.querySelector('.art-video-player video') as HTMLVideoElement | null;
-        void video?.play();
-      },
-      pause: () => playerApiRef.current?.pause(),
-      seekto: (details) => {
-        const seconds = typeof details.seekTime === 'number' ? details.seekTime : 0;
-        playerApiRef.current?.seek(seconds);
-      },
-      previoustrack: () => {
-        if (currentIndex > 0) goEpisode(currentIndex - 1);
-      },
-      nexttrack: () => {
-        if (currentIndex < episodes.length - 1) goEpisode(currentIndex + 1);
-      },
-    });
-    return () => {
-      bridge.clear();
-      mediaBridgeRef.current = null;
-    };
-    // 播放地址变化即刷新元数据与回调，下一次起播由 onPlaybackStateChange 续写位置
-  }, [videoTitle, currentIndex, episodes.length, source?.name, detailQuery.data?.videoInfo?.cover, goEpisode]);
 
   // Alt+←/→ 集数切换快捷键
   useEffect(() => {
@@ -1227,17 +947,7 @@ function WatchContent() {
                   onPendingStart={setPendingStart}
                   onPlayerApi={(api) => {
                     playerApiRef.current = api;
-                    if (api && roomParam && partyHostKey) {
-                      // 房主进入房间后立刻对齐一次状态，访客首屏就能跟上
-                      void postPartyState(roomParam, partyHostKey, {
-                        title: videoTitle,
-                        sourceKey,
-                        vodId,
-                        index: currentIndex,
-                        position: api.getCurrentTime(),
-                        playing: !api.isPaused(),
-                      }).catch(() => {});
-                    }
+                    syncHostOnPlayerReady(api);
                   }}
                   onRecordSegment={handleRecordSegment}
                   episodeKey={`${sourceKey}:${vodId}:${currentIndex}`}
@@ -1590,14 +1300,14 @@ function WatchContent() {
               onPendingStart={setPendingStart}
               mobileMaxHeight={sheetMaxHeight}
               getPlayerClock={() => {
-                const api = playerApiRef.current;
-                if (!api) return null;
+                const apiInst = playerApiRef.current;
+                if (!apiInst) return null;
                 return {
-                  currentTime: api.getCurrentTime(),
-                  duration: api.getDuration(),
-                  seek: (s) => api.seek(s),
-                  pause: () => api.pause(),
-                  isPaused: () => api.isPaused(),
+                  currentTime: apiInst.getCurrentTime(),
+                  duration: apiInst.getDuration(),
+                  seek: (s) => apiInst.seek(s),
+                  pause: () => apiInst.pause(),
+                  isPaused: () => apiInst.isPaused(),
                 };
               }}
             />
@@ -1840,148 +1550,28 @@ function WatchContent() {
           onToggleChat={() => setPartyChatOpen((v) => !v)}
           chatText={partyChatText}
           onChatTextChange={setPartyChatText}
-          onSendChat={async () => {
-            const text = partyChatText.trim();
-            if (!text) return;
-            try {
-              await postPartyChat(roomParam, partyMemberId, partyName, text);
-              setPartyChatText('');
-            } catch (err) {
-              toast(err instanceof Error ? err.message : '发送失败', 'error');
-            }
-          }}
+          onSendChat={handleSendPartyChat}
           creating={partyCreating}
-          onCreate={async () => {
-            setPartyCreating(true);
-            try {
-              const res = await createPartyRoom({
-                hostName: partyName,
-                state: {
-                  title: videoTitle,
-                  sourceKey,
-                  vodId,
-                  index: currentIndex,
-                  position: playerApiRef.current?.getCurrentTime() ?? 0,
-                  playing: !(playerApiRef.current?.isPaused() ?? true),
-                },
-              });
-              setPartyHostKey(res.hostKey);
-              const sp = new URLSearchParams(searchParams.toString());
-              sp.set('room', res.roomId);
-              router.replace(`/watch?${sp.toString()}`, { scroll: false });
-              toast('房间已创建，把链接发给好友即可一起看', 'success');
-            } catch (err) {
-              toast(err instanceof Error ? err.message : '创建房间失败', 'error');
-            } finally {
-              setPartyCreating(false);
-            }
-          }}
-          onCopyInvite={async () => {
-            const invite = roomParam ? `${window.location.origin}/watch?room=${encodeURIComponent(roomParam)}` : '';
-            if (!invite) return;
-            const ok = await copyToClipboard(invite);
-            toast(ok ? '邀请链接已复制' : '复制失败', ok ? 'success' : 'error');
-          }}
-          onLeave={() => {
-            setPartyPanelOpen(false);
-            const sp = new URLSearchParams(searchParams.toString());
-            sp.delete('room');
-            router.replace(`/watch?${sp.toString()}`, { scroll: false });
-            setPartyHostKey('');
-          }}
+          onCreate={handleCreateRoom}
+          onCopyInvite={handleCopyPartyInvite}
+          onLeave={handleLeaveParty}
           onClose={() => setPartyPanelOpen(false)}
         />
       )}
 
-      {bookmarkModalOpen && bookmarkDraft && (
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/35 backdrop-blur-sm p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setBookmarkModalOpen(false);
-          }}
-        >
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const saved = await addBookmark({
-                profileId,
-                sourceKey,
-                sourceUrl: source?.url,
-                vodId: vodId || currentUrl,
-                title: videoTitle,
-                episodeIndex: currentIndex,
-                timeSeconds: bookmarkDraft.timeSeconds,
-                screenshotDataUrl: bookmarkDraft.screenshotDataUrl,
-                subtitleText: bookmarkDraft.subtitleText.trim() || undefined,
-                note: bookmarkDraft.note.trim() || undefined,
-              });
-              scheduleSync(profileId);
-              setBookmarkModalOpen(false);
-              toast(`已保存高光影记（${formatTime(saved.timeSeconds)}）`, 'success', {
-                duration: 5000,
-                action: {
-                  label: '撤销',
-                  onClick: () => {
-                    void removeBookmark(saved.id).then(() => scheduleSync(profileId));
-                  },
-                },
-              });
-            }}
-            className="w-full max-w-md bg-surface rounded-2xl border border-line shadow-2xl p-5 space-y-3.5"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-content">
-                保存高光影记 · {formatTime(bookmarkDraft.timeSeconds)}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setBookmarkModalOpen(false)}
-                className="p-1 rounded-full text-muted hover:text-content"
-              >
-                <Icon name="close" className="w-4 h-4" />
-              </button>
-            </div>
-            {bookmarkDraft.screenshotDataUrl && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={bookmarkDraft.screenshotDataUrl}
-                alt="当前帧截图"
-                className="w-full aspect-video object-cover rounded-xl bg-black"
-              />
-            )}
-            <input
-              className="input w-full text-xs"
-              placeholder="可选：摘录一句台词或字幕..."
-              value={bookmarkDraft.subtitleText}
-              onChange={(e) =>
-                setBookmarkDraft((prev) => (prev ? { ...prev, subtitleText: e.target.value } : prev))
-              }
-            />
-            <textarea
-              rows={2}
-              className="input w-full text-sm resize-none"
-              placeholder="记录此刻随感..."
-              value={bookmarkDraft.note}
-              onChange={(e) =>
-                setBookmarkDraft((prev) => (prev ? { ...prev, note: e.target.value } : prev))
-              }
-              autoFocus
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                className="btn-ghost btn-sm rounded-full"
-                onClick={() => setBookmarkModalOpen(false)}
-              >
-                取消
-              </button>
-              <button type="submit" className="btn-primary btn-sm rounded-full">
-                保存影记
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      <WatchBookmarkModal
+        open={bookmarkModalOpen}
+        draft={bookmarkDraft}
+        setDraft={setBookmarkDraft}
+        onClose={() => setBookmarkModalOpen(false)}
+        profileId={profileId}
+        sourceKey={sourceKey}
+        sourceUrl={source?.url}
+        vodId={vodId}
+        currentUrl={currentUrl}
+        videoTitle={videoTitle}
+        currentIndex={currentIndex}
+      />
 
       {switchOpen && (
         <SwitchSourceModal
@@ -2000,241 +1590,5 @@ function WatchContent() {
         />
       )}
     </div>
-  );
-}
-
-function WatchInfoSection({
-  videoTitle,
-  sourceKey,
-  sourceUrl,
-  vodId,
-  profileId,
-  info,
-  libraryEntry,
-  collections,
-  colMenuOpen,
-  setColMenuOpen,
-  seriesNeighbors,
-  onToggleLibrary,
-}: {
-  videoTitle: string;
-  sourceKey: string;
-  sourceUrl?: string;
-  vodId: string;
-  episodesCount: number;
-  currentIndex: number;
-  profileId: string;
-  info?: import('@/lib/types').VideoInfo;
-  libraryEntry?: import('@/lib/db').LibraryEntry;
-  collections: import('@/lib/db').CollectionEntry[];
-  colMenuOpen: boolean;
-  setColMenuOpen: (v: boolean | ((prev: boolean) => boolean)) => void;
-  seriesNeighbors: ReturnType<typeof findSeriesNeighbors>;
-  onToggleLibrary: (status: LibraryStatus) => Promise<void>;
-}) {
-  const router = useRouter();
-  const { toast } = useToast();
-  const [descRevealed, setDescRevealed] = useState(false);
-
-  // 兜底清洗：接口已清洗过，但本地缓存的旧详情/旧片库记录可能仍是原始富文本
-  const desc = sanitizeVodText(info?.desc);
-  const directors = parsePeopleTags(sanitizeVodText(info?.director));
-  const actors = parsePeopleTags(sanitizeVodText(info?.actor));
-  const antiSpoiler = Boolean(libraryEntry?.status === 'watching' && (libraryEntry.antiSpoiler ?? true));
-
-  return (
-    <section className="mt-4 rounded-2xl bg-surface border border-line/80 p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { key: 'watching', label: '在看' },
-              { key: 'wish', label: '想看' },
-              { key: 'watched', label: '已看' },
-            ] as { key: LibraryStatus; label: string }[]
-          ).map((opt) => {
-            const active = libraryEntry?.status === opt.key;
-            return (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => void onToggleLibrary(opt.key)}
-                className={cn(
-                  'px-3 py-1 rounded-full text-xs font-medium transition-colors',
-                  active ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content'
-                )}
-              >
-                {active ? `✓ ${opt.label}` : opt.label}
-              </button>
-            );
-          })}
-
-          {vodId && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setColMenuOpen((v) => !v)}
-                className="px-3 py-1 rounded-full text-xs font-medium bg-chip text-muted hover:text-content transition-colors"
-              >
-                + 加入片单
-              </button>
-              {colMenuOpen && (
-                <div className="absolute left-0 bottom-full mb-1.5 w-52 rounded-2xl bg-surface-raised border border-line shadow-xl p-2 z-20 space-y-1">
-                  {collections.length > 0 ? (
-                    collections.map((col) => (
-                      <button
-                        key={col.id}
-                        type="button"
-                        onClick={async () => {
-                          await addItemToCollection(col.id, {
-                            sourceKey,
-                            sourceUrl,
-                            vodId,
-                            title: videoTitle,
-                            pic: info?.cover,
-                            typeName: info?.typeName,
-                            year: info?.year,
-                          });
-                          scheduleSync(profileId);
-                          setColMenuOpen(false);
-                          toast(`已加入片单「${col.name}」`, 'success');
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-hover truncate"
-                      >
-                        {col.name}
-                      </button>
-                    ))
-                  ) : (
-                    <div className="px-2 py-1.5 text-xs text-faint">请先在片库中新建片单</div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {libraryEntry?.status === 'watching' && (
-          <button
-            type="button"
-            onClick={async () => {
-              await upsertLibraryEntry({ ...libraryEntry, antiSpoiler: !antiSpoiler });
-              scheduleSync(profileId);
-              toast(!antiSpoiler ? '已开启剧透防火墙' : '已关闭剧透防火墙', 'info');
-            }}
-            className={cn(
-              'px-2.5 py-1 rounded-full text-xs transition-colors',
-              antiSpoiler ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content'
-            )}
-          >
-            {antiSpoiler ? '防剧透已开' : '防剧透已关'}
-          </button>
-        )}
-      </div>
-
-      {(directors.length > 0 || actors.length > 0) && (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          {directors.map((d) => (
-            <button
-              key={`d-${d}`}
-              type="button"
-              onClick={() => router.push(`/?s=${encodeURIComponent(d)}`)}
-              className="px-2.5 py-0.5 rounded-full bg-chip text-content hover:bg-hover transition-colors"
-              title={`搜索导演「${d}」`}
-            >
-              导演 · {d}
-            </button>
-          ))}
-          {actors.map((a) => (
-            <button
-              key={`a-${a}`}
-              type="button"
-              onClick={() => router.push(`/?s=${encodeURIComponent(a)}`)}
-              className="px-2.5 py-0.5 rounded-full bg-chip text-muted hover:text-content hover:bg-hover transition-colors"
-              title={`搜索主演「${a}」`}
-            >
-              {a}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {desc && (
-        <p
-          onClick={() => antiSpoiler && setDescRevealed((v) => !v)}
-          className={cn(
-            'text-xs text-muted leading-relaxed line-clamp-3 transition-all',
-            antiSpoiler && !descRevealed && 'blur-[3px] hover:blur-none cursor-pointer select-none'
-          )}
-        >
-          {desc}
-        </p>
-      )}
-
-      {(seriesNeighbors.prev || seriesNeighbors.next) && (
-        <div className="pt-2 border-t border-line/70 flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-faint">同系列串联：</span>
-          {seriesNeighbors.prev && (
-            <Link
-              href={buildWatchUrl({
-                sourceKey: seriesNeighbors.prev.sourceKey,
-                sourceUrl: seriesNeighbors.prev.sourceUrl,
-                vodId: seriesNeighbors.prev.vodId,
-                index: 0,
-                title: seriesNeighbors.prev.title,
-              })}
-              className="px-2.5 py-1 rounded-full bg-chip text-content hover:bg-hover"
-            >
-              ← 上一部：{seriesNeighbors.prev.title}
-            </Link>
-          )}
-          {seriesNeighbors.next && (
-            <Link
-              href={buildWatchUrl({
-                sourceKey: seriesNeighbors.next.sourceKey,
-                sourceUrl: seriesNeighbors.next.sourceUrl,
-                vodId: seriesNeighbors.next.vodId,
-                index: 0,
-                title: seriesNeighbors.next.title,
-              })}
-              className="px-2.5 py-1 rounded-full bg-accent text-on-accent"
-            >
-              下一部：{seriesNeighbors.next.title} →
-            </Link>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function BackButton() {
-  const router = useRouter();
-  return (
-    <button
-      className="p-2 -ml-2 rounded-md text-muted hover:text-content hover:bg-hover transition-colors"
-      onClick={() => {
-        if (window.history.length > 1) router.back();
-        else router.push('/');
-      }}
-      aria-label="返回"
-    >
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-      </svg>
-    </button>
-  );
-}
-
-/** 首页按钮：直达首页，避免从外链进入时逐级 back */
-function HomeButton() {
-  return (
-    <Link
-      href="/"
-      className="p-2 rounded-md text-muted hover:text-content hover:bg-hover transition-colors"
-      aria-label="回首页"
-      title="回首页"
-    >
-      <Icon name="home" className="w-5 h-5" />
-    </Link>
   );
 }
