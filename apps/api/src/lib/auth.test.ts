@@ -1,6 +1,21 @@
 import crypto from 'node:crypto';
-import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
-import { SESSION_COOKIE, checkPassword, checkRateLimit, clearRateLimit, getClientIp, resolveCookieSecure, sessionFromCookieHeader, signSession, verifySession } from './auth';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeAll, beforeEach, afterAll, describe, expect, it, vi } from 'vitest';
+import {
+  SESSION_COOKIE,
+  checkPassword,
+  checkRateLimit,
+  clearRateLimit,
+  getClientIp,
+  parseSession,
+  resolveCookieSecure,
+  sessionFromCookieHeader,
+  signSession,
+  verifySession,
+} from './auth';
+import { resetServerStoreCache, updateServerStore } from './server-store';
 
 /**
  * 会话鉴权单测：HMAC 签名/校验、过期、防篡改、密码恒定时间比较、登录限流。
@@ -111,6 +126,14 @@ describe('getClientIp / resolveCookieSecure', () => {
     expect(getClientIp(makeRequest())).toBe('unknown');
   });
 
+  it('getClientIp 对 x-real-ip 同样去除首尾空白', () => {
+    // Headers 规范会自动裁掉收到的首尾空白，但 getClientIp 的入参并不保证
+    // 总是标准 Headers：这里用桩对象直接喂入脏值，锁定 trim 行为本身，
+    // 防止把 "1.2.3.4 " 与 "1.2.3.4" 拆成两个限流桶绕过登录限流
+    const dirty = { headers: { get: (name: string) => (name === 'x-real-ip' ? '  198.51.100.9 \t' : null) } };
+    expect(getClientIp(dirty as unknown as Request)).toBe('198.51.100.9');
+  });
+
   it('COOKIE_SECURE 显式为 true / false 时覆盖协议判定', () => {
     process.env.COOKIE_SECURE = 'true';
     expect(resolveCookieSecure(makeRequest({ 'x-forwarded-proto': 'http' }))).toBe(true);
@@ -122,6 +145,128 @@ describe('getClientIp / resolveCookieSecure', () => {
     expect(resolveCookieSecure(makeRequest({ 'x-forwarded-proto': 'https, http' }))).toBe(true);
     expect(resolveCookieSecure(makeRequest({ 'x-forwarded-proto': 'http' }))).toBe(false);
     expect(resolveCookieSecure(makeRequest())).toBe(false);
+  });
+});
+
+describe('parseSession 多账号：用户被删除后会话立即失效', () => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'libretv-auth-parse-'));
+
+  beforeEach(() => {
+    process.env.LIBRETV_DATA_DIR = dataRoot;
+    resetServerStoreCache();
+    const filePath = path.join(dataRoot, 'libretv-store.json');
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  });
+
+  afterEach(() => {
+    delete process.env.LIBRETV_DATA_DIR;
+    delete process.env.COOKIE_SECURE;
+    resetServerStoreCache();
+  });
+
+  afterAll(() => {
+    fs.rmSync(dataRoot, { recursive: true, force: true });
+  });
+
+  function seedMultiUser(id = 'usr_kept'): void {
+    updateServerStore((draft) => {
+      draft.authMode = 'multi';
+      draft.users = [
+        {
+          id,
+          username: 'alice',
+          displayName: '爱丽丝',
+          role: 'member',
+          passwordHash: 'scrypt:placeholder',
+          teenMode: false,
+          disabled: false,
+          createdAt: Date.now(),
+        },
+      ];
+    });
+  }
+
+  it('用户被删除且 sid 未进入撤销列表时，旧 token 仍必须失效', () => {
+    seedMultiUser('usr_gone');
+    const { token } = signSession({
+      sid: 'sid_of_deleted_user',
+      uid: 'usr_gone',
+      username: 'alice',
+      displayName: '爱丽丝',
+      role: 'member',
+      teenMode: false,
+    });
+    // 前提确认：该会话从未被写入撤销列表（模拟删除时撤销步骤遗漏 /
+    // 会话记录已过期被清理，导致 isSessionRevokedInStore 无从判定）
+    expect(parseSession(token).valid).toBe(true);
+
+    // 删除用户，但不触碰 sessions
+    updateServerStore((draft) => {
+      draft.users = draft.users.filter((u) => u.id !== 'usr_gone');
+    });
+
+    const parsed = parseSession(token);
+    expect(parsed.valid).toBe(false);
+    expect(parsed.userId).toBe('');
+    expect(verifySession(token)).toBe(false);
+    expect(sessionFromCookieHeader(`${SESSION_COOKIE}=${token}`)).toBe(false);
+  });
+
+  it('内置 single-admin 兜底会话在多账号模式下仍然有效', () => {
+    seedMultiUser('usr_kept');
+    const { token } = signSession({
+      sid: 'sid_builtin_admin',
+      uid: 'single-admin',
+      username: 'admin',
+      displayName: '管理员',
+      role: 'admin',
+      teenMode: false,
+    });
+    const parsed = parseSession(token);
+    expect(parsed.valid).toBe(true);
+    expect(parsed.userId).toBe('single-admin');
+    expect(parsed.role).toBe('admin');
+  });
+
+  it('单密码模式（authMode=single）下未知 uid 保持放行，兼容 .env 兜底', () => {
+    // 单密码模式没有 users 表，历史 token 里的 uid 可能对不上任何账号，
+    // 此时不能因为「查不到用户」就整站锁死
+    updateServerStore((draft) => {
+      draft.authMode = 'single';
+      draft.users = [];
+    });
+    const { token } = signSession({ sid: 'sid_single_mode', uid: 'legacy-uid', username: 'admin', role: 'admin' });
+    const parsed = parseSession(token);
+    expect(parsed.valid).toBe(true);
+    expect(parsed.userId).toBe('legacy-uid');
+  });
+
+  it('已停用账号即使未被删除也立即失效', () => {
+    seedMultiUser('usr_disabled_later');
+    const { token } = signSession({ sid: 'sid_disabled', uid: 'usr_disabled_later', username: 'alice', role: 'member' });
+    expect(parseSession(token).valid).toBe(true);
+
+    updateServerStore((draft) => {
+      draft.users[0].disabled = true;
+    });
+    expect(parseSession(token).valid).toBe(false);
+  });
+
+  it('账号存在时角色与青少年模式以服务端最新值为准', () => {
+    seedMultiUser('usr_role_sync');
+    const { token } = signSession({ sid: 'sid_role', uid: 'usr_role_sync', username: 'alice', role: 'member', teenMode: false });
+
+    updateServerStore((draft) => {
+      draft.users[0].role = 'admin';
+      draft.users[0].teenMode = true;
+      draft.users[0].displayName = '新显示名';
+    });
+
+    const parsed = parseSession(token);
+    expect(parsed.valid).toBe(true);
+    expect(parsed.role).toBe('admin');
+    expect(parsed.teenMode).toBe(true);
+    expect(parsed.displayName).toBe('新显示名');
   });
 });
 

@@ -9,9 +9,9 @@ import {
   signSession,
 } from '@/lib/auth';
 import {
+  appendSessionToDraft,
   hashUserPassword,
   readServerStore,
-  recordSession,
   updateServerStore,
   type StoredUser,
 } from '@/lib/server-store';
@@ -65,25 +65,52 @@ export async function POST(req: Request) {
   if (password.length < 6) {
     return NextResponse.json({ success: false, error: '密码至少 6 位' }, { status: 400 });
   }
-  if (config.maxUsers > 0 && store.users.length >= config.maxUsers) {
-    return NextResponse.json({ success: false, error: '本站注册人数已达上限' }, { status: 403 });
-  }
 
+  // 以下全部校验与写入都在同一个 updateServerStore 回调内以最新数据完成，
+  // 消除「先读快照校验、后落盘」之间的 TOCTOU 竞态：
+  // 旧实现把邀请码位置（inviteIndex）从快照里带进回调，若两步之间
+  // 邀请码列表被并发改动（新增/删除/排序变化），会核销到错误条目。
   const lower = username.toLowerCase();
-  if (store.users.some((u) => u.username.toLowerCase() === lower)) {
-    return NextResponse.json({ success: false, error: '该账号名已被使用' }, { status: 409 });
-  }
-  if (config.pendingRegistrations.some((p) => p.username.toLowerCase() === lower)) {
-    return NextResponse.json({ success: false, error: '该账号名正在审批中' }, { status: 409 });
-  }
+  const sid = crypto.randomUUID();
+  const newUserId = crypto.randomUUID();
+  const ttlMs = remember ? 90 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+  // 会话 token 只签一次：签名里的 exp 必须与落盘会话的 expiresAt 完全一致，
+  // 若在落盘回调内再签一次，两次 Date.now() 会产生毫秒级差异。
+  const { token, expiresAt } = signSession({
+    sid,
+    uid: newUserId,
+    username,
+    displayName,
+    role: 'member',
+    teenMode: store.registrationConfig.defaultTeenMode,
+    ttlMs,
+  });
 
-  // 审批模式：写入待审队列，不创建账号
-  if (config.mode === 'approval') {
-    if (config.requireReason && !reason) {
-      return NextResponse.json({ success: false, error: '请填写申请说明' }, { status: 400 });
+  const { result } = updateServerStore<
+    | { ok: true; pending?: boolean; user?: StoredUser }
+    | { ok: false; status: number; error: string }
+  >((draft) => {
+    const reg = draft.registrationConfig;
+
+    if (reg.mode === 'closed') {
+      return { ok: false, status: 403, error: '本站暂未开放注册' };
     }
-    updateServerStore((draft) => {
-      draft.registrationConfig.pendingRegistrations.push({
+    if (reg.maxUsers > 0 && draft.users.length >= reg.maxUsers) {
+      return { ok: false, status: 403, error: '本站注册人数已达上限' };
+    }
+    if (draft.users.some((u) => u.username.toLowerCase() === lower)) {
+      return { ok: false, status: 409, error: '该账号名已被使用' };
+    }
+    if (reg.pendingRegistrations.some((p) => p.username.toLowerCase() === lower)) {
+      return { ok: false, status: 409, error: '该账号名正在审批中' };
+    }
+
+    // 审批模式：写入待审队列，不创建账号
+    if (reg.mode === 'approval') {
+      if (reg.requireReason && !reason) {
+        return { ok: false, status: 400, error: '请填写申请说明' };
+      }
+      reg.pendingRegistrations.push({
         id: crypto.randomUUID(),
         username,
         displayName,
@@ -92,76 +119,69 @@ export async function POST(req: Request) {
         ip,
         createdAt: Date.now(),
       });
+      return { ok: true, pending: true };
+    }
+
+    // 邀请码模式：在回调内按 code 重新查找并复核，核销直接作用于查到的对象
+    let invite: (typeof reg.inviteCodes)[number] | undefined;
+    if (reg.mode === 'invite') {
+      if (!inviteCode) {
+        return { ok: false, status: 400, error: '请输入邀请码' };
+      }
+      invite = reg.inviteCodes.find((c) => c.code.toLowerCase() === inviteCode.toLowerCase());
+      if (!invite || invite.disabled) {
+        return { ok: false, status: 403, error: '邀请码无效' };
+      }
+      if (invite.expiresAt && invite.expiresAt <= Date.now()) {
+        return { ok: false, status: 403, error: '邀请码已过期' };
+      }
+      if (invite.maxUses !== 0 && invite.usedCount >= invite.maxUses) {
+        return { ok: false, status: 403, error: '邀请码已用完' };
+      }
+    }
+
+    const newUser: StoredUser = {
+      id: newUserId,
+      username,
+      displayName,
+      role: 'member',
+      passwordHash: hashUserPassword(password),
+      teenMode: reg.defaultTeenMode,
+      disabled: false,
+      createdAt: Date.now(),
+      lastLoginAt: Date.now(),
+    };
+
+    // 新增用户、核销邀请码、切换多账号模式、写入设备会话：单次原子落盘
+    draft.users.push(newUser);
+    if (invite) invite.usedCount += 1;
+    // 任何注册成功都切换到多账号模式，保证新成员能登录
+    draft.authMode = 'multi';
+
+    appendSessionToDraft(draft, {
+      id: sid,
+      userId: newUser.id,
+      username: newUser.username,
+      displayName: newUser.displayName,
+      role: 'member',
+      teenMode: newUser.teenMode,
+      userAgent: req.headers.get('user-agent') || '',
+      ip,
+      expiresAt,
     });
+
+    return { ok: true, user: newUser };
+  });
+
+  if (!result.ok) {
+    return NextResponse.json({ success: false, error: result.error }, { status: result.status });
+  }
+  if (result.pending) {
     return NextResponse.json({ success: true, pending: true, message: '申请已提交，请等待管理员审批' });
   }
 
-  // 邀请码模式：核销邀请码后直接创建
-  let inviteIndex = -1;
-  if (config.mode === 'invite') {
-    if (!inviteCode) {
-      return NextResponse.json({ success: false, error: '请输入邀请码' }, { status: 400 });
-    }
-    inviteIndex = config.inviteCodes.findIndex((c) => c.code.toLowerCase() === inviteCode.toLowerCase());
-    const code = inviteIndex >= 0 ? config.inviteCodes[inviteIndex] : undefined;
-    if (!code || code.disabled) {
-      return NextResponse.json({ success: false, error: '邀请码无效' }, { status: 403 });
-    }
-    if (code.expiresAt && code.expiresAt <= Date.now()) {
-      return NextResponse.json({ success: false, error: '邀请码已过期' }, { status: 403 });
-    }
-    if (code.maxUses !== 0 && code.usedCount >= code.maxUses) {
-      return NextResponse.json({ success: false, error: '邀请码已用完' }, { status: 403 });
-    }
-  }
-
-  const newUser: StoredUser = {
-    id: crypto.randomUUID(),
-    username,
-    displayName,
-    role: 'member',
-    passwordHash: hashUserPassword(password),
-    teenMode: config.defaultTeenMode,
-    disabled: false,
-    createdAt: Date.now(),
-    lastLoginAt: Date.now(),
-  };
-
-  const sid = crypto.randomUUID();
-  const ttlMs = remember ? 90 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
-  const { token, expiresAt } = signSession({
-    sid,
-    uid: newUser.id,
-    username: newUser.username,
-    displayName: newUser.displayName,
-    role: 'member',
-    teenMode: newUser.teenMode,
-    ttlMs,
-  });
-
-  updateServerStore((draft) => {
-    draft.users.push(newUser);
-    // 邀请码核销
-    if (inviteIndex >= 0) {
-      const code = draft.registrationConfig.inviteCodes[inviteIndex];
-      if (code) code.usedCount += 1;
-    }
-    // 任何注册成功都切换到多账号模式，保证新成员能登录
-    draft.authMode = 'multi';
-  });
-
+  const newUser = result.user!;
   clearRateLimit(ip);
-  recordSession({
-    id: sid,
-    userId: newUser.id,
-    username: newUser.username,
-    displayName: newUser.displayName,
-    role: 'member',
-    teenMode: newUser.teenMode,
-    userAgent: req.headers.get('user-agent') || '',
-    ip,
-    expiresAt,
-  });
 
   const res = NextResponse.json({
     success: true,

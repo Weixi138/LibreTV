@@ -5,6 +5,9 @@
  * isValidProxyUrl / checkUpstreamAllowed 校验。
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // 仅桩掉 DNS 解析（返回固定公网 IP），保留真实的 isValidProxyUrl /
@@ -16,13 +19,17 @@ vi.mock('node:dns/promises', () => {
 
 import { POST } from './route';
 import { SESSION_COOKIE, signSession } from '@/lib/auth';
+import { resetServerStoreCache } from '@/lib/server-store';
 
 const TEST_PASSWORD = 'monitor-route-password';
+// 隔离数据目录：避免读到仓库真实 store（authMode 可能为 multi）而把
+// 伪造 uid 的会话判成已删除账号（C-03）。
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'libretv-webdav-route-'));
 
 function request(body: unknown, authed = true): Request {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (authed) {
-    const { token } = signSession({ role: 'member', uid: 'member-1', username: 'member' });
+    const { token } = signSession({ role: 'member', uid: 'single-admin', username: 'member' });
     headers.cookie = `${SESSION_COOKIE}=${token}`;
   }
   return new Request('https://local.test/api/sync/webdav', {
@@ -33,7 +40,9 @@ function request(body: unknown, authed = true): Request {
 }
 
 beforeEach(() => {
+  process.env.LIBRETV_DATA_DIR = tempRoot;
   process.env.PASSWORD = TEST_PASSWORD;
+  resetServerStoreCache();
 });
 
 afterEach(() => {
@@ -41,7 +50,10 @@ afterEach(() => {
 });
 
 afterAll(() => {
+  delete process.env.LIBRETV_DATA_DIR;
   delete process.env.PASSWORD;
+  resetServerStoreCache();
+  fs.rmSync(tempRoot, { recursive: true, force: true });
 });
 
 describe('/api/sync/webdav', () => {

@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DELETE, GET, POST } from './route';
 import { SESSION_COOKIE } from '@/lib/auth';
@@ -62,6 +62,22 @@ afterAll(() => {
   resetServerStoreCache();
   fs.rmSync(tempRoot, { recursive: true, force: true });
 });
+
+/** 统计一次操作真正提交落盘的次数（writeServerStore 每次 renameSync 提交一次） */
+function spyStoreCommits(): { count: () => number; restore: () => void } {
+  const real = fs.renameSync.bind(fs);
+  const calls: string[] = [];
+  const spy = vi
+    .spyOn(fs, 'renameSync')
+    .mockImplementation(((src: fs.PathOrFileDescriptor, dest: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      calls.push(String(dest));
+      return (real as (...a: unknown[]) => void)(src, dest, ...rest);
+    }) as unknown as typeof fs.renameSync);
+  return {
+    count: () => calls.filter((p) => p.includes('libretv-store.json')).length,
+    restore: () => spy.mockRestore(),
+  };
+}
 
 describe('POST /api/auth 单密码模式', () => {
   it('正确密码登录成功并下发 httpOnly 会话 Cookie', async () => {
@@ -195,6 +211,10 @@ describe('GET /api/auth 会话查询', () => {
 });
 
 describe('DELETE /api/auth 登出', () => {
+  afterEach(() => {
+    delete process.env.COOKIE_SECURE;
+  });
+
   it('登出清除 Cookie 并撤销服务端会话', async () => {
     const loginRes = await POST(loginRequest({ password: TEST_PASSWORD }, freshHeaders()));
     const setCookie = extractCookie(loginRes, SESSION_COOKIE) ?? '';
@@ -214,5 +234,97 @@ describe('DELETE /api/auth 登出', () => {
 
     const after = readServerStore().sessions;
     expect(after.some((s) => s.revoked)).toBe(true);
+  });
+
+  it('HTTPS 下登出清除 Cookie 带 SameSite=Lax 与 Secure', async () => {
+    const loginRes = await POST(loginRequest({ password: TEST_PASSWORD }, freshHeaders()));
+    const setCookie = extractCookie(loginRes, SESSION_COOKIE) ?? '';
+    const token = setCookie.slice(`${SESSION_COOKIE}=`.length).split(';')[0];
+
+    const res = await DELETE(
+      new Request('https://local.test/api/auth', {
+        method: 'DELETE',
+        headers: { cookie: `${SESSION_COOKIE}=${token}`, 'x-forwarded-proto': 'https' },
+      })
+    );
+    expect(res.status).toBe(200);
+    const cleared = extractCookie(res, SESSION_COOKIE) ?? '';
+    // 清除 Cookie 的属性与签发时对齐：缺 Secure/SameSite 时部分浏览器会
+    // 拒绝清掉带 Secure 的旧 Cookie，导致登出后旧会话残留
+    expect(cleared).toContain('Max-Age=0');
+    expect(cleared).toContain('SameSite=Lax');
+    expect(cleared).toContain('Secure');
+    expect(cleared).toContain('HttpOnly');
+  });
+
+  it('COOKIE_SECURE=true 时登出清除 Cookie 强制带 Secure（即使请求是 http）', async () => {
+    process.env.COOKIE_SECURE = 'true';
+    const loginRes = await POST(loginRequest({ password: TEST_PASSWORD }, freshHeaders()));
+    const setCookie = extractCookie(loginRes, SESSION_COOKIE) ?? '';
+    const token = setCookie.slice(`${SESSION_COOKIE}=`.length).split(';')[0];
+
+    const res = await DELETE(
+      new Request('https://local.test/api/auth', {
+        method: 'DELETE',
+        headers: { cookie: `${SESSION_COOKIE}=${token}` },
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(extractCookie(res, SESSION_COOKIE) ?? '').toContain('Secure');
+  });
+
+  it('无有效会话时登出也返回成功，仅清除 Cookie', async () => {
+    const res = await DELETE(new Request('https://local.test/api/auth', { method: 'DELETE' }));
+    expect(res.status).toBe(200);
+    const cleared = extractCookie(res, SESSION_COOKIE) ?? '';
+    expect(cleared).toContain('Max-Age=0');
+  });
+});
+
+describe('登录 / 注册合并落盘（C-03）', () => {
+  it('单密码模式一次成功登录只提交 1 次落盘', async () => {
+    const spy = spyStoreCommits();
+    try {
+      const res = await POST(loginRequest({ password: TEST_PASSWORD }, freshHeaders()));
+      expect(res.status).toBe(200);
+      expect(spy.count()).toBe(1);
+      // 会话确实已写入
+      expect(readServerStore().sessions.some((s) => s.userId === 'single-admin')).toBe(true);
+    } finally {
+      spy.restore();
+    }
+  });
+
+  it('多账号登录 lastLoginAt 与会话合并为 1 次落盘', async () => {
+    updateServerStore((draft) => {
+      draft.authMode = 'multi';
+      draft.users = [
+        {
+          id: 'usr_merge',
+          username: 'alice',
+          displayName: '爱丽丝',
+          role: 'member',
+          passwordHash: hashUserPassword('alice-pass'),
+          teenMode: true,
+          disabled: false,
+          createdAt: Date.now(),
+        },
+      ];
+    });
+
+    const spy = spyStoreCommits();
+    try {
+      const res = await POST(loginRequest({ username: 'alice', password: 'alice-pass' }, freshHeaders()));
+      expect(res.status).toBe(200);
+      // 旧实现是 2 次：先写 lastLoginAt，再由 recordSession 写会话
+      expect(spy.count()).toBe(1);
+
+      const store = readServerStore();
+      const user = store.users.find((u) => u.id === 'usr_merge');
+      expect(user?.lastLoginAt).toBeGreaterThan(0);
+      expect(store.sessions.some((s) => s.userId === 'usr_merge')).toBe(true);
+    } finally {
+      spy.restore();
+    }
   });
 });

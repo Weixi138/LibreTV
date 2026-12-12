@@ -147,6 +147,12 @@ export function parseSession(token: string | undefined | null): ParsedSession {
         role = user.role;
         teenMode = user.teenMode;
         displayName = user.displayName;
+      } else if (store.authMode === 'multi') {
+        // 多账号模式下账号已被删除：即使该 sid 不在撤销列表里（例如删除时
+        // 会话记录已过期被清理、或撤销步骤未覆盖），旧 token 也必须立刻失效，
+        // 不能继续以「查不到用户就当合法」放行。
+        // 单密码模式（authMode === 'single'）仍放行，兼容 .env PASSWORD 兜底。
+        return INVALID_SESSION;
       }
     }
 
@@ -203,7 +209,11 @@ export function parseSessionFromCookieHeader(cookieHeader: string | null): Parse
 }
 
 export function getClientIp(req: Request): string {
-  return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip') || 'unknown';
+  return (
+    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    req.headers.get('x-real-ip')?.trim() ||
+    'unknown'
+  );
 }
 
 /**

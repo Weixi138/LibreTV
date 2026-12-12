@@ -31,7 +31,14 @@ function request(
 ): Request {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (role !== 'none') {
-    const { token } = signSession({ role, uid: `${role}-1`, username: role });
+    // admin 使用生产真实的内置兜底 uid：多账号模式下 uid 必须能在 users 里
+    // 找到账号，或等于内置 'single-admin'，否则会话会被判定失效（C-03）。
+    // member 用例由 seedMember 建出真实账号后再签 token。
+    const { token } = signSession({
+      role,
+      uid: role === 'admin' ? 'single-admin' : 'usr_1',
+      username: role,
+    });
     headers.cookie = `${SESSION_COOKIE}=${token}`;
   }
   return new Request('https://local.test/api/admin/users', {
@@ -149,7 +156,7 @@ describe('POST /api/admin/users 新增成员', () => {
   });
 
   it('请求体非法 JSON 返回 400', async () => {
-    const { token } = signSession({ role: 'admin', uid: 'admin-1', username: 'admin' });
+    const { token } = signSession({ role: 'admin', uid: 'single-admin', username: 'admin' });
     const req = new Request('https://local.test/api/admin/users', {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: `${SESSION_COOKIE}=${token}` },

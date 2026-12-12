@@ -978,7 +978,7 @@ export function parseDeviceName(ua: string): string {
   return 'Web 浏览器';
 }
 
-export function recordSession(params: {
+export interface SessionRecordParams {
   id: string;
   userId: string;
   username: string;
@@ -988,7 +988,19 @@ export function recordSession(params: {
   userAgent: string;
   ip: string;
   expiresAt: number;
-}): StoredSession {
+}
+
+/**
+ * 把一条设备会话追加进给定的 draft（本函数不落盘）。
+ *
+ * 抽出来是为了让「登录 / 注册」能在同一个 updateServerStore 回调里，把
+ * 「更新 lastLoginAt、新增用户、核销邀请码、切换 authMode、写会话」合并成
+ * 单次原子落盘，避免一次请求触发多次全库写盘。
+ */
+export function appendSessionToDraft(
+  draft: ServerStoreData,
+  params: SessionRecordParams
+): StoredSession {
   const now = Date.now();
   const session: StoredSession = {
     id: params.id,
@@ -1006,15 +1018,17 @@ export function recordSession(params: {
     revoked: false,
   };
 
-  updateServerStore((draft) => {
-    // 清理过期与被踢下线的旧记录，控制数组上限
-    draft.sessions = draft.sessions
-      .filter((item) => !item.revoked && item.expiresAt > now)
-      .slice(-(MAX_SESSIONS - 1));
-    draft.sessions.push(session);
-  });
+  // 清理过期与被踢下线的旧记录，控制数组上限
+  draft.sessions = draft.sessions
+    .filter((item) => !item.revoked && item.expiresAt > now)
+    .slice(-(MAX_SESSIONS - 1));
+  draft.sessions.push(session);
 
   return session;
+}
+
+export function recordSession(params: SessionRecordParams): StoredSession {
+  return updateServerStore((draft) => appendSessionToDraft(draft, params)).result;
 }
 
 export function isSessionRevokedInStore(sessionId: string | undefined): boolean {

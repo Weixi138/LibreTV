@@ -7,6 +7,9 @@
  * URL 字面量校验（isValidProxyUrl）保持真实实现。
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/fetch-utils', async (importOriginal) => {
@@ -17,8 +20,12 @@ vi.mock('@/lib/fetch-utils', async (importOriginal) => {
 import { handleProxyRequest } from './proxy-handlers';
 import { fetchWithSafeRedirects } from '@/lib/fetch-utils';
 import { SESSION_COOKIE, signSession } from '@/lib/auth';
+import { resetServerStoreCache } from '@/lib/server-store';
 
 const TEST_PASSWORD = 'test-password-123';
+// 隔离数据目录：否则 readServerStore 会读到仓库真实的 data/libretv-store.json，
+// 其 authMode 可能是 multi，导致 signSession 伪造的 uid 被判为已删除账号（C-03）。
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'libretv-proxy-handlers-'));
 
 function anonRequest(target: string, init: RequestInit = {}): Request {
   const url = `https://local.test/api/proxy?url=${encodeURIComponent(target)}`;
@@ -26,7 +33,7 @@ function anonRequest(target: string, init: RequestInit = {}): Request {
 }
 
 function authedRequest(target: string, init: RequestInit = {}): Request {
-  const { token } = signSession({ role: 'admin', uid: 'admin-1', username: 'admin' });
+  const { token } = signSession({ role: 'admin', uid: 'single-admin', username: 'admin' });
   const url = `https://local.test/api/proxy?url=${encodeURIComponent(target)}`;
   return new Request(url, {
     ...init,
@@ -39,12 +46,17 @@ function mockUpstream(res: Response, finalUrl: string): void {
 }
 
 beforeEach(() => {
+  process.env.LIBRETV_DATA_DIR = tempRoot;
   process.env.PASSWORD = TEST_PASSWORD;
+  resetServerStoreCache();
   vi.mocked(fetchWithSafeRedirects).mockReset();
 });
 
 afterAll(() => {
+  delete process.env.LIBRETV_DATA_DIR;
   delete process.env.PASSWORD;
+  resetServerStoreCache();
+  fs.rmSync(tempRoot, { recursive: true, force: true });
 });
 
 describe('handleProxyRequest 鉴权边界', () => {

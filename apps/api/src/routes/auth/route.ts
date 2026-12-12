@@ -13,8 +13,8 @@ import {
   signSession,
 } from '@/lib/auth';
 import {
+  appendSessionToDraft,
   readServerStore,
-  recordSession,
   revokeSessionById,
   updateServerStore,
   verifyUserPassword,
@@ -65,6 +65,8 @@ export async function POST(req: Request) {
   let displayName = '管理员';
   let role: 'admin' | 'member' = 'admin';
   let teenMode = false;
+  // 需要在落盘时同步 lastLoginAt 的多账号用户 id；单密码 / 内置 admin 兜底登录为 null
+  let trackLoginUserId: string | null = null;
 
   const useMulti = mode === 'multi' || (mode !== 'single' && store.authMode === 'multi' && username.length > 0);
 
@@ -87,10 +89,7 @@ export async function POST(req: Request) {
       displayName = targetUser.displayName;
       role = targetUser.role;
       teenMode = targetUser.teenMode;
-      updateServerStore((draft) => {
-        const u = draft.users.find((x) => x.id === targetUser.id);
-        if (u) u.lastLoginAt = Date.now();
-      });
+      trackLoginUserId = targetUser.id;
     } else if (username.toLowerCase() === 'admin' && getPassword() && checkPassword(password)) {
       // 多账号模式下仍允许内置 admin 使用 .env PASSWORD 兜底登录，防止锁死
       userId = 'single-admin';
@@ -119,17 +118,36 @@ export async function POST(req: Request) {
     ttlMs,
   });
 
-  recordSession({
-    id: sid,
-    userId,
-    username: resolvedUsername,
-    displayName,
-    role,
-    teenMode,
-    userAgent,
-    ip,
-    expiresAt,
+  // lastLoginAt 与设备会话在同一次 updateServerStore 中原子落盘：
+  // 旧实现先写一次 lastLoginAt、再由 recordSession 写一次会话，
+  // 一次登录要整库序列化两遍。
+  let userGone = false;
+  updateServerStore((draft) => {
+    if (trackLoginUserId) {
+      const u = draft.users.find((x) => x.id === trackLoginUserId);
+      if (u) {
+        u.lastLoginAt = Date.now();
+      } else {
+        // 多账号用户在读取与落盘之间被删除：不再签发会话
+        userGone = true;
+        return;
+      }
+    }
+    appendSessionToDraft(draft, {
+      id: sid,
+      userId,
+      username: resolvedUsername,
+      displayName,
+      role,
+      teenMode,
+      userAgent,
+      ip,
+      expiresAt,
+    });
   });
+  if (userGone) {
+    return NextResponse.json({ success: false, error: '账号或密码错误' }, { status: 401 });
+  }
 
   const res = NextResponse.json({
     success: true,
@@ -176,6 +194,14 @@ export async function DELETE(req: Request) {
     revokeSessionById(parsed.sid);
   }
   const res = NextResponse.json({ success: true });
-  res.cookies.set(SESSION_COOKIE, '', { httpOnly: true, maxAge: 0, path: '/' });
+  // 清除 Cookie 的属性与签发时对齐：缺失 Secure / SameSite 时部分浏览器会
+  // 在 HTTPS 站点上拒绝清掉一个带 Secure 的旧 Cookie，导致登出后仍带旧会话
+  res.cookies.set(SESSION_COOKIE, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: resolveCookieSecure(req),
+    maxAge: 0,
+    path: '/',
+  });
   return res;
 }
