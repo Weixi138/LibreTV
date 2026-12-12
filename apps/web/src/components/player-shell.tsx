@@ -1,118 +1,52 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import Artplayer from 'artplayer';
-import Hls, { type HlsConfig } from 'hls.js';
+import Hls from 'hls.js';
 
 import { PlaybackRecovery, describeHlsError } from '@/lib/playback-recovery';
-import { createHlsLoader } from '@/lib/hls-loader';
 import {
   getVideoPrefetcher,
   getNextEpisodePrefetcher,
 } from '@/lib/video-prefetcher';
 import { attachVolumeBoost, type VolumeBoostHandle } from '@/lib/volume-boost';
 import { CONTROL_SHOW_CLASS, syncMiniProgressBar } from '@/lib/mini-progress-bar';
-import { loadCacheSettings } from '@/lib/video-cache';
 import { formatTime } from '@/lib/utils';
 import { usePlayerGestures } from './player-gestures';
-import { Icon } from './icon';
 import { prefersTouchPointer } from '@/lib/touch-pointer';
-import {
-  DEFAULT_DANMAKU_SETTINGS,
-  type DanmakuItem,
-  type DanmakuSettings,
-} from '@/lib/danmaku';
-import {
-  DEFAULT_PLAYER_CUSTOM_SETTINGS,
-  type PlayerCustomSettings,
-  type PlayerCustomTheme,
-} from '@/lib/store';
-import {
-  DEFAULT_SUBTITLE_SETTINGS,
-  findActiveCues,
-  getCueDisplayLines,
-  type SubtitleCue,
-  type SubtitleSettings,
-} from '@/lib/subtitle';
-import {
-  DanmakuEnergyCurveBar,
-  PlayerDanmakuOverlay,
-  PlayerSubtitleOverlay,
-} from './player-danmaku-overlay';
+import { DEFAULT_DANMAKU_SETTINGS } from '@/lib/danmaku';
+import { DEFAULT_PLAYER_CUSTOM_SETTINGS } from '@/lib/store';
+import { DEFAULT_SUBTITLE_SETTINGS } from '@/lib/subtitle';
 import {
   findActiveSegment,
   findCrossedEnding,
   resolveSegments,
-  SEGMENT_COLORS,
-  SEGMENT_LABELS,
   type ResolvedSegment,
-  type SkipMark,
-  type SkipSegment,
 } from '@/lib/skip-marks';
 import {
   ART_DEFAULT_CONTROL_HIDE_MS,
   DESKTOP_CONTROL_HIDE_MS,
   TOUCH_CONTROL_HIDE_MS,
 } from '@/lib/control-hide';
+import type {
+  PlayerShellProps,
+  PlayerShellRuntimeProps,
+  PlayerSkipApi,
+  ThemedArtPlayer,
+} from './player-shell/types';
+import {
+  applyPlayerTheme,
+  buildHlsConfig,
+  danmakuToggleHtml,
+  playerThemeColor,
+  renderSkipMarksOnProgress,
+  segmentKey,
+} from './player-shell/theme-and-config';
+import { createPlayerSkipApi } from './player-shell/player-api';
+import { bindPlayerInteractions } from './player-shell/interaction-bindings';
+import { PlayerOverlays } from './player-shell/player-overlays';
 
-/** 片段时间统一保留 1 位小数：与面板展示保持一致，避免浮点尾巴 */
-const round1 = (v: number) => Math.round(v * 10) / 10;
-
-/**
- * 三套播放器主题的主色。
- * 进度条已播段、拖动指示圆点、设置面板选中项都由 ArtPlayer 的 --art-theme 驱动，
- * 因此这里给出的是「主题色」而不是普通 UI 的语义 token。
- */
-const PLAYER_THEME_COLORS: Record<PlayerCustomTheme, string> = {
-  'glass-light': '#D97706',
-  'cinema-dark': '#EAB308',
-  minimal: '#FFFFFF',
-};
-
-/** 主题常量兜底：调用方传入未知值时按默认影院暗场处理 */
-function playerThemeColor(theme: PlayerCustomTheme | undefined): string {
-  return PLAYER_THEME_COLORS[theme ?? 'cinema-dark'] ?? PLAYER_THEME_COLORS['cinema-dark'];
-}
-
-/**
- * 底栏弹幕开关按钮的配色（ArtPlayer 控件 html 是内联样式，优先级高于任何内置规则，
- * 必须自己跟着主题走）：glass-light 是磨砂白控制舱，白字会彻底隐形，
- * 因此该主题下改用深墨黑字 + 浅灰底；其余主题保持白字半透底。
- */
-function danmakuToggleHtml(enabled: boolean, theme: PlayerCustomTheme | undefined): string {
-  const light = theme === 'glass-light';
-  const background = light
-    ? 'rgba(17,19,21,0.08)'
-    : enabled
-      ? 'rgba(255,255,255,0.22)'
-      : 'rgba(255,255,255,0.08)';
-  const color = light ? '#111315' : '#FFFFFF';
-  return `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:9999px;font-size:12px;font-weight:500;background:${background};color:${color};">弹幕 ${enabled ? '开' : '关'}</span>`;
-}
-
-/** 主题同步所需的最小 ArtPlayer 形状（避免为一行赋值引入 any） */
-interface ThemedArtPlayer {
-  theme?: string;
-  template?: { $player?: HTMLElement | null };
-}
-
-/**
- * 把主题落到播放器实例上：
- * - `art.theme` / `--art-theme` 决定已播进度、指示圆点、选中项颜色；
- * - 根节点 `data-libretv-theme` 供 globals.css 的三套主题样式命中。
- *
- * 必须落在 `$player` 而不是外层包裹元素：网页全屏会把 `$player` 移到 document.body，
- * 包裹层上的类名当场失效，主题会在全屏里退回默认蓝。
- */
-function applyPlayerTheme(art: ThemedArtPlayer | null | undefined, theme: PlayerCustomTheme | undefined): void {
-  const player = art?.template?.$player;
-  if (!player) return;
-  const color = playerThemeColor(theme);
-  player.dataset.libretvTheme = theme ?? 'cinema-dark';
-  player.style.setProperty('--art-theme', color);
-  if (art.theme !== color) art.theme = color;
-}
+export type { PlayerSkipApi };
 
 /**
  * 播放器外壳：ArtPlayer + hls.js（旧版 player.js 的 React 化）。
@@ -123,131 +57,6 @@ function applyPlayerTheme(art: ThemedArtPlayer | null | undefined, theme: Player
  * 而不销毁重建。否则在「网页全屏（页面全屏）」下整实例重建会丢失全屏上下文、
  * 重建 <video> 元素，触发「黑屏有声」的渲染竞态。
  */
-
-/** 暴露给播放页的读取接口：「记录当前」需要比 5s 节流进度回调更精确的位置 */
-export interface PlayerSkipApi {
-  getCurrentTime(): number;
-  getDuration(): number;
-  /** 跳转到指定位置（「试跳」/标记片段起点用） */
-  seek(seconds: number): void;
-  /** 暂停播放：记录标记前先定格，避免点击到读取之间视频继续走 */
-  pause(): void;
-  /** 当前是否处于暂停状态 */
-  isPaused(): boolean;
-  /** 截取当前播放帧（用于高光影记，跨域受限时返回 undefined） */
-  captureFrame?: () => string | undefined;
-  /** 截取当前播放帧并合成当下字幕台词（导出剧照用） */
-  captureFrameWithSubtitle?: () => string | undefined;
-  /** 设置播放倍速 */
-  setPlaybackRate?: (rate: number) => void;
-  /** 读取当前时间点正在显示的字幕文本 */
-  getCurrentSubtitleText?: () => string;
-  /** 睡眠定时渐弱音量系数（0 ~ 1） */
-  setAudioVolumeFactor?: (factor: number) => void;
-  /** 跳过指定秒数（用于「这段是广告」一键跳过） */
-  skipForwardSeconds?: (seconds: number) => void;
-  /** 继续播放（Media Session / 一起看 远端唤醒） */
-  play?: () => void;
-  /**
-   * Remote Playback API：弹出投屏设备选择器（AirPlay / 部分电视浏览器）。
-   * 不支持时返回 false，由页面提示降级方式。
-   */
-  promptRemotePlayback?: () => Promise<boolean>;
-  /** 播放器内轻提示（一起看远端跳转等场景复用同一 UI） */
-  showHint?: (text: string) => void;
-}
-
-interface PlayerShellProps {
-  url: string;
-  title: string;
-  adFilter: boolean;
-  autoplayNext: boolean;
-  /** 当前剧的跳过片段标记（父级按归一化剧名查好后传入，换集/换源不变） */
-  skipMark?: SkipMark;
-  /**
-   * 自动跳过标记的片段：片头/中段跳到片段末尾，片尾（连续播放越过起点）结束本集。
-   * 是否连播下一集仍由 autoplayNext 决定。
-   */
-  autoSkipSegments: boolean;
-  /**
-   * 音量放大（Web Audio 增益链）：默认 false。
-   * 关闭时完全不接入音频链路；播放中改开关由 setBoost 走「直通/增益」切换。
-   */
-  volumeBoost: boolean;
-  /**
-   * 底部细进度条（默认 true）：控制栏收起后是否在画面底边常驻一条 3px 进度线。
-   * 关闭后收起即完全隐藏。类名同步见 lib/mini-progress-bar.ts。
-   */
-  miniProgressBar?: boolean;
-  /** 中段两步态的起点：由页面层持有，面板与快捷键共用同一份状态 */
-  pendingStart: number | null;
-  /** 更新中段起点；null 表示取消或已消费 */
-  onPendingStart: (start: number | null) => void;
-  /** 播放器创建/销毁时回调，供播放页读取精确播放位置 */
-  onPlayerApi?: (api: PlayerSkipApi | null) => void;
-  /** 快捷键（Shift+I/O/S/E）记录片段时回调，由父级做校验与写入 */
-  onRecordSegment?: (segment: SkipSegment) => void;
-  /** 剧集标识 `${source}:${vodId}:${episodeIndex}`（片段缓存按集淘汰的分组键） */
-  episodeKey?: string;
-  /** 下一集 m3u8 地址：当前集预取完成后预热下一集前 7 分钟 */
-  nextUrl?: string;
-  nextEpisodeKey?: string;
-  /** 进度恢复：优先 URL position，其次查询该回调（返回 0 表示无记录） */
-  getRestorePosition?: () => number | Promise<number>;
-  onTimeUpdate?: (position: number, duration: number) => void;
-  onEnded?: () => void;
-  onPause?: (position: number, duration: number) => void;
-  /**
-   * 实测画质（视频高度，像素）。
-   * 单码率 m3u8 / 直链的分辨率只能等解码后才知道，播放一次后回写缓存，
-   * 下次搜索同一部剧就能直接显示画质，不必再探测。
-   */
-  onQuality?: (height: number) => void;
-  /** 恢复策略判源不可用（重试耗尽/格式硬失败）时回调：父级弹出换源面板 */
-  onRequestSwitchSource?: (reason: string) => void;
-  /** 控制条上的上一集 / 下一集：不在播放器里也能切集，省得回到页面按钮 */
-  onPrevEpisode?: () => void;
-  onNextEpisode?: () => void;
-  hasPrevEpisode?: boolean;
-  hasNextEpisode?: boolean;
-  /** 广告净化 2.0 全局黑名单域名 */
-  adBlacklist?: string[];
-  /** 跨站聚合弹幕列表与偏好 */
-  danmakuComments?: DanmakuItem[];
-  danmakuSettings?: DanmakuSettings;
-  onToggleDanmaku?: () => void;
-  /** 多语言字幕条与偏好 */
-  subtitleCues?: SubtitleCue[];
-  subtitleSettings?: SubtitleSettings;
-  onToggleSubtitle?: () => void;
-  onLoadSubtitleFile?: (file: File) => void;
-  /** 记忆倍速 */
-  playbackRate?: number;
-  onPlaybackRateChange?: (rate: number) => void;
-  /** 深夜人声增强（Web Audio DRC） */
-  nightDrc?: boolean;
-  /** 纯音频息屏听剧模式 */
-  audioOnlyMode?: boolean;
-  onExitAudioOnly?: () => void;
-  /** AB 区间循环 */
-  abLoop?: { a: number | null; b: number | null };
-  /** 上报当前已预载/缓冲秒数 */
-  onPrefetchSeconds?: (seconds: number) => void;
-  /** 断流/卡死超 5 秒触发无感自动热换源 */
-  onStallSwitchSource?: (currentTime: number) => void;
-  /** 跨屏接力 / Watch Party：手势横滑松手后的秒级跳转 */
-  onSeek?: (seconds: number) => void;
-  /** 播放状态变化（playing/paused），供 Media Session 与一起看同步 */
-  onPlaybackStateChange?: (playing: boolean) => void;
-  /**
-   * 触屏手势开关（默认开）。短剧竖屏舞台用整屏上下滑切集，
-   * 需关闭亮度/音量手势避免同一次滑动被两套逻辑同时消费。
-   */
-  enableGestures?: boolean;
-  /** 自定义播放器 2.0 偏好 */
-  customSettings?: PlayerCustomSettings;
-}
-
 export function PlayerShell({
   url,
   title,
@@ -316,7 +125,7 @@ export function PlayerShell({
   const [gestureBrightness, setGestureBrightness] = useState(1);
 
   // 始终持有最新 props/回调，避免重建播放器
-  const propsRef = useRef({
+  const propsRef = useRef<PlayerShellRuntimeProps>({
     url, title, adFilter, autoplayNext, skipMark, autoSkipSegments, volumeBoost, miniProgressBar,
     pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
     episodeKey, nextUrl, nextEpisodeKey,
@@ -396,55 +205,6 @@ export function PlayerShell({
     hintTimerRef.current = setTimeout(() => setHint(''), 2500);
   };
 
-  // 片段缓存开启时调大 hls.js 自身缓冲，缓冲之外的空窗由预取器补齐；同时按 bufferProfile 动态调优
-  const buildHlsConfig = (): Partial<HlsConfig> => {
-    const p = propsRef.current;
-    const cacheSettings = loadCacheSettings();
-    const cacheEnabled = cacheSettings.enabled && !!p.episodeKey;
-    const profile = p.customSettings?.bufferProfile ?? 'balanced';
-    const profileCfg =
-      profile === 'fast'
-        ? {
-            backBufferLength: 30,
-            maxBufferLength: 15,
-            maxMaxBufferLength: 45,
-            lowLatencyMode: true,
-            fragLoadingTimeOut: 12000,
-          }
-        : profile === 'stable'
-          ? {
-              backBufferLength: 120,
-              maxBufferLength: cacheEnabled ? 180 : 60,
-              maxMaxBufferLength: cacheEnabled ? 600 : 120,
-              lowLatencyMode: false,
-              fragLoadingTimeOut: 30000,
-            }
-          : {
-              backBufferLength: 90,
-              maxBufferLength: cacheEnabled ? 120 : 30,
-              maxMaxBufferLength: cacheEnabled ? 600 : 60,
-              lowLatencyMode: false,
-              fragLoadingTimeOut: 20000,
-            };
-
-    return {
-      debug: false,
-      enableWorker: true,
-      ...profileCfg,
-      maxBufferSize: (cacheEnabled ? 90 : 30) * 1000 * 1000,
-      maxBufferHole: 0.5,
-      fragLoadingMaxRetry: 6,
-      fragLoadingRetryDelay: 1000,
-      manifestLoadingMaxRetry: 3,
-      manifestLoadingRetryDelay: 1000,
-      startLevel: -1,
-      abrEwmaDefaultEstimate: 500_000,
-      appendErrorMaxRetry: 5,
-      // 组合 loader：广告过滤（blockAd 随设置 + 全局黑名单）+ 片段缓存命中（cacheEnabled）
-      loader: createHlsLoader(Hls, { blockAd: p.adFilter, adBlacklist: p.adBlacklist }) as unknown as HlsConfig['loader'],
-    };
-  };
-
   // 当前集预取（episodeKey 缺省 = 关闭，见 ensure 内部 settings.enabled 判断）
   const ensurePrefetch = (mediaUrl: string, currentTime: number, horizonSeconds?: number) => {
     const p = propsRef.current;
@@ -483,27 +243,8 @@ export function PlayerShell({
     setSkipPrompt(next);
   };
 
-  /** 片段去重键：按类型 + 起点，同一集内每段只处理一次 */
-  const segmentKey = (s: ResolvedSegment) => `${s.type}:${s.start}`;
-
-  /** 进度条区间可视化：在进度条轨道叠加半透明色带（颜色与面板图例共用 SEGMENT_COLORS） */
   const renderSkipMarks = () => {
-    const art = artRef.current;
-    const progress = art?.template.$progress;
-    if (!progress) return;
-    progress.querySelectorAll('[data-skip-segment]').forEach((el: Element) => el.remove());
-    const duration = art.duration;
-    if (!Number.isFinite(duration) || duration <= 0) return;
-    const segments = resolveSegments(propsRef.current.skipMark, duration);
-    for (const seg of segments) {
-      const el = document.createElement('div');
-      el.dataset.skipSegment = '1';
-      el.title = `跳过${SEGMENT_LABELS[seg.type]}`;
-      const left = (seg.start / duration) * 100;
-      const width = Math.max(0.4, ((seg.end - seg.start) / duration) * 100);
-      el.style.cssText = `position:absolute;left:${left}%;width:${width}%;top:0;bottom:0;background:${SEGMENT_COLORS[seg.type]};pointer-events:none;`;
-      progress.appendChild(el);
-    }
+    renderSkipMarksOnProgress(artRef.current, propsRef.current.skipMark);
   };
 
   /**
@@ -576,7 +317,15 @@ export function PlayerShell({
     restoreCleanupRef.current = null;
     hlsRef.current?.destroy();
     currentMediaUrlRef.current = mediaUrl;
-    const hls = new Hls(buildHlsConfig());
+    const p = propsRef.current;
+    const hls = new Hls(
+      buildHlsConfig({
+        episodeKey: p.episodeKey,
+        adFilter: p.adFilter,
+        adBlacklist: p.adBlacklist,
+        bufferProfile: p.customSettings?.bufferProfile,
+      })
+    );
     hlsRef.current = hls;
 
     let restoreInFlight = false;
@@ -745,8 +494,8 @@ export function PlayerShell({
     // ArtPlayer 默认 3 秒才隐藏控制栏；桌面失去鼠标悬停后缩短为 0.8 秒。
     // 触屏没有 hover，自动隐藏会让按钮来不及点（issue #937）：改为常驻，
     // 由「点按视频 toggle」收起。CONTROL_HIDE_TIME 是 static，创建后修改立即生效。
-    const touchPointer = prefersTouchPointer();
-    Artplayer.CONTROL_HIDE_TIME = touchPointer ? TOUCH_CONTROL_HIDE_MS : DESKTOP_CONTROL_HIDE_MS;
+    const isTouchPointer = prefersTouchPointer();
+    Artplayer.CONTROL_HIDE_TIME = isTouchPointer ? TOUCH_CONTROL_HIDE_MS : DESKTOP_CONTROL_HIDE_MS;
 
     // 初始化每集状态
     mediaHealthyRef.current = true;
@@ -903,133 +652,10 @@ export function PlayerShell({
       art.video.playbackRate = propsRef.current.playbackRate;
     }
 
-    const getCurrentSubtitleText = () => {
-      const p = propsRef.current;
-      if (!p.subtitleSettings.enabled || p.subtitleCues.length === 0) return '';
-      const active = findActiveCues(
-        p.subtitleCues,
-        artRef.current?.currentTime ?? 0,
-        p.subtitleSettings.offsetSeconds
-      );
-      return active
-        .flatMap((c) => getCueDisplayLines(c, p.subtitleSettings.langMode))
-        .join('\n');
-    };
-
     // 播放页「记录当前」需要精确时间：不能依赖 5s 节流的 onTimeUpdate
-    propsRef.current.onPlayerApi?.({
-      showHint,
-      getCurrentTime: () => {
-        const current = artRef.current?.currentTime;
-        return typeof current === 'number' && Number.isFinite(current) ? current : 0;
-      },
-      getDuration: () => {
-        const duration = artRef.current?.duration;
-        return typeof duration === 'number' && Number.isFinite(duration) ? duration : 0;
-      },
-      seek: (seconds) => {
-        if (!Number.isFinite(seconds) || seconds < 0) return;
-        try {
-          artRef.current.currentTime = seconds;
-        } catch {
-          /* 忽略 */
-        }
-      },
-      pause: () => {
-        try {
-          artRef.current?.pause();
-        } catch {
-          /* 忽略 */
-        }
-      },
-      isPaused: () => artRef.current?.video?.paused ?? true,
-      play: () => {
-        try {
-          void artRef.current?.video?.play();
-        } catch {
-          /* 忽略 */
-        }
-      },
-      promptRemotePlayback: async () => {
-        const video = artRef.current?.video as
-          | (HTMLVideoElement & { remote?: { prompt: () => Promise<void>; watchAvailability?: (cb: (available: boolean) => void) => Promise<void> } })
-          | undefined;
-        if (!video?.remote?.prompt) return false;
-        try {
-          await video.remote.prompt();
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      setPlaybackRate: (rate) => {
-        const video = artRef.current?.video as HTMLVideoElement | undefined;
-        if (!video || !Number.isFinite(rate) || rate <= 0) return;
-        video.defaultPlaybackRate = rate;
-        video.playbackRate = rate;
-        propsRef.current.onPlaybackRateChange?.(rate);
-      },
-      getCurrentSubtitleText,
-      setAudioVolumeFactor: (factor) => {
-        const video = artRef.current?.video as HTMLVideoElement | undefined;
-        if (!video) return;
-        video.volume = Math.max(0, Math.min(1, factor));
-      },
-      skipForwardSeconds: (seconds) => {
-        const current = artRef.current?.currentTime ?? 0;
-        const duration = artRef.current?.duration ?? 0;
-        const target = duration > 0 ? Math.min(duration - 1, current + seconds) : current + seconds;
-        skipTo(Math.max(0, target));
-      },
-      captureFrame: () => {
-        try {
-          const video = artRef.current?.video as HTMLVideoElement | undefined;
-          if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) return undefined;
-          const canvas = document.createElement('canvas');
-          canvas.width = 320;
-          canvas.height = Math.round((320 * video.videoHeight) / video.videoWidth) || 180;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) return undefined;
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          return canvas.toDataURL('image/jpeg', 0.72);
-        } catch {
-          return undefined;
-        }
-      },
-      captureFrameWithSubtitle: () => {
-        try {
-          const video = artRef.current?.video as HTMLVideoElement | undefined;
-          if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) return undefined;
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.min(1280, video.videoWidth);
-          canvas.height = Math.round((canvas.width * video.videoHeight) / video.videoWidth);
-          const ctx = canvas.getContext('2d');
-          if (!ctx) return undefined;
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const subText = getCurrentSubtitleText();
-          if (subText) {
-            const lines = subText.split('\n').filter(Boolean);
-            const fontSize = Math.max(20, Math.round(canvas.height * 0.042));
-            ctx.font = `600 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'bottom';
-            const lineHeight = Math.round(fontSize * 1.3);
-            const startY = canvas.height - 24;
-            for (let i = lines.length - 1; i >= 0; i--) {
-              const y = startY - (lines.length - 1 - i) * lineHeight;
-              ctx.lineWidth = 4;
-              ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-              ctx.strokeText(lines[i], canvas.width / 2, y);
-              ctx.fillStyle = '#FFFFFF';
-              ctx.fillText(lines[i], canvas.width / 2, y);
-            }
-          }
-          return canvas.toDataURL('image/png');
-        } catch {
-          return undefined;
-        }
-      },
-    });
+    propsRef.current.onPlayerApi?.(
+      createPlayerSkipApi({ artRef, propsRef, showHint, skipTo })
+    );
 
     /**
      * 读解码后的真实分辨率。
@@ -1235,198 +861,15 @@ export function PlayerShell({
       propsRef.current.onEnded?.();
     });
 
-    // —— 键盘快捷键（旧版 hotkey:false + 自定义逻辑的移植 + 长按 → 3.0x + D 弹幕 + C 字幕） ——
-    let rightHoldTimer: ReturnType<typeof setTimeout> | null = null;
-    let rightHoldActive = false;
-    let rightHoldPrevRate = 1.0;
-
-    const shortcuts = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      // 输入框或按钮获得焦点时不劫持按键：否则空格会吞掉按钮的默认激活
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.closest('button')) return;
-      const current = artRef.current;
-      if (!current) return;
-      if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); return; } // 由父层处理集数切换
-      if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); return; }
-      switch (e.key) {
-        case 'ArrowLeft':
-          if (current.currentTime > 5) { current.currentTime -= 5; showHint('快退 5s'); e.preventDefault(); }
-          break;
-        case 'ArrowRight':
-          e.preventDefault();
-          if (!e.repeat && !rightHoldTimer && !rightHoldActive) {
-            rightHoldPrevRate = current.video?.playbackRate ?? 1.0;
-            rightHoldTimer = setTimeout(() => {
-              rightHoldTimer = null;
-              if (current.video && !current.video.paused) {
-                const holdRate = propsRef.current.customSettings?.longPressRate ?? 3;
-                rightHoldActive = true;
-                current.video.playbackRate = holdRate;
-                showHint(`${holdRate}x 倍速中`);
-              }
-            }, 350);
-          }
-          break;
-        case 'ArrowUp':
-          if (current.volume < 1) { current.volume = Math.min(1, current.volume + 0.1); showHint(`音量 ${Math.round(current.volume * 100)}%`); e.preventDefault(); }
-          break;
-        case 'ArrowDown':
-          if (current.volume > 0) { current.volume = Math.max(0, current.volume - 0.1); showHint(`音量 ${Math.round(current.volume * 100)}%`); e.preventDefault(); }
-          break;
-        case ' ':
-          current.toggle(); showHint('播放/暂停'); e.preventDefault();
-          break;
-        case 'f': case 'F':
-          current.fullscreen = !current.fullscreen; e.preventDefault();
-          break;
-        case 'd': case 'D':
-          if (e.metaKey || e.ctrlKey || e.altKey) break;
-          propsRef.current.onToggleDanmaku?.();
-          showHint(propsRef.current.danmakuSettings.enabled ? '弹幕已关闭' : '弹幕已开启');
-          e.preventDefault();
-          break;
-        case 'c': case 'C':
-          if (e.metaKey || e.ctrlKey || e.altKey) break;
-          propsRef.current.onToggleSubtitle?.();
-          showHint(propsRef.current.subtitleSettings.enabled ? '字幕已关闭' : '字幕已开启');
-          e.preventDefault();
-          break;
-        // 标记类快捷键一律要求 Shift：这几键会直接写盘并影响整部剧，
-        // 单键太容易误触（误记片头 = 之后每集都被跳过一大段）
-        case 'i': case 'I':
-          if (!e.shiftKey) break;
-          propsRef.current.onRecordSegment?.({
-            type: 'opening',
-            start: 0,
-            end: round1(current.currentTime),
-          });
-          e.preventDefault();
-          break;
-        case 'o': case 'O':
-          if (!e.shiftKey) break;
-          propsRef.current.onRecordSegment?.({
-            type: 'ending',
-            start: round1(current.currentTime),
-            end: -1,
-          });
-          e.preventDefault();
-          break;
-        case 's': case 'S':
-          if (!e.shiftKey) break;
-          propsRef.current.onPendingStart(round1(current.currentTime));
-          showHint('片段起点已记录，播放到终点后按 Shift+E');
-          e.preventDefault();
-          break;
-        case 'e': case 'E': {
-          if (!e.shiftKey) break;
-          const start = propsRef.current.pendingStart;
-          if (start === null) {
-            showHint('请先按 Shift+S 记录片段起点');
-          } else {
-            const end = round1(current.currentTime);
-            propsRef.current.onPendingStart(null);
-            propsRef.current.onRecordSegment?.({ type: 'middle', start, end });
-          }
-          e.preventDefault();
-          break;
-        }
-      }
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key !== 'ArrowRight') return;
-      const current = artRef.current;
-      if (rightHoldTimer) {
-        clearTimeout(rightHoldTimer);
-        rightHoldTimer = null;
-        if (current && current.duration - current.currentTime > 5) {
-          current.currentTime += 5;
-          showHint('快进 5s');
-        }
-      } else if (rightHoldActive) {
-        rightHoldActive = false;
-        if (current?.video) {
-          current.video.playbackRate = rightHoldPrevRate;
-          showHint(`${rightHoldPrevRate}x 倍速`);
-        }
-      }
-    };
-    document.addEventListener('keydown', shortcuts);
-    document.addEventListener('keyup', onKeyUp);
-
-    // —— 移动端长按 3 倍速 ——
-    let longPressTimer: ReturnType<typeof setTimeout> | null = null;
-    let isLongPress = false;
-    let originalRate = 1.0;
-    const el = containerRef.current;
-
-    // 全屏时播放器覆盖整个视口，无法依赖 mouseleave 判断“移出播放器”。
-    // 改为按鼠标活动计时：停止移动后快速收起控制栏，移动时立即显示。
-    let controlHideTimer: ReturnType<typeof setTimeout> | null = null;
-    const showControlsOnPointerMove = () => {
-      art.controls.show = true;
-      if (controlHideTimer) clearTimeout(controlHideTimer);
-      controlHideTimer = setTimeout(() => {
-        if (!art.setting.show) art.controls.show = false;
-      }, 800);
-    };
-    const hideControlsOnMouseLeave = () => {
-      if (controlHideTimer) clearTimeout(controlHideTimer);
-      controlHideTimer = null;
-      art.controls.show = false;
-    };
-    // 触屏不监听 mousemove/mouseleave，也跳过初始显示：iOS 点按视频的合成事件
-    // 序列是 mousemove → click，若 mousemove 先把 show 置 true，紧跟的 ArtPlayer
-    // click toggle 会把它翻回 false——控制栏「闪一下即隐」，正是 issue #937 的病灶
-    if (!touchPointer) {
-      el?.addEventListener('mousemove', showControlsOnPointerMove);
-      el?.addEventListener('mouseleave', hideControlsOnMouseLeave);
-      showControlsOnPointerMove();
-    }
-
-    const onTouchStart = (e: TouchEvent) => {
-      if (art.video?.paused) return;
-      // 已有触控在处理时忽略新手指：否则第二指会把 originalRate 捕获成 3.0，
-      // 松手后倍速永久卡在 3x；旧定时器句柄也会被覆盖成无法清除的幽灵触发
-      if (isLongPress || longPressTimer) return;
-      // 控制栏 / 设置面板上的长按不触发倍速（按住进度条拖动、长按倍速菜单项会误触）
-      if ((e.target as HTMLElement).closest?.('.art-controls, .art-settings')) return;
-      originalRate = art.video.playbackRate;
-      longPressTimer = setTimeout(() => {
-        if (art.video?.paused) return;
-        const holdRate = propsRef.current.customSettings?.longPressRate ?? 3;
-        art.video.playbackRate = holdRate;
-        isLongPress = true;
-        showHint(`${holdRate} 倍速`);
-      }, 500);
-    };
-    const onTouchEnd = () => {
-      if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
-      if (isLongPress) {
-        art.video.playbackRate = originalRate;
-        isLongPress = false;
-        showHint(`${originalRate} 倍速`);
-      }
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      if (isLongPress) e.preventDefault();
-    };
-    // ArtPlayer 的 contextmenu 组件只在桌面端初始化（移动端构造函数里跳过 init），
-    // 长按倍速因而会连带呼出系统原生菜单/气泡。播放器表面没有可用的原生菜单，统一抑制
-    const onContextMenu = (e: Event) => e.preventDefault();
-    const onDblClick = (e: MouseEvent) => {
-      if (propsRef.current.customSettings?.doubleClickAction !== 'playpause') return;
-      if ((e.target as HTMLElement).closest?.('.art-controls, .art-settings')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      art.toggle();
-      showHint(art.video?.paused ? '已暂停' : '继续播放');
-    };
-    el?.addEventListener('touchstart', onTouchStart, { passive: false });
-    el?.addEventListener('touchend', onTouchEnd);
-    el?.addEventListener('touchcancel', onTouchEnd);
-    el?.addEventListener('touchmove', onTouchMove, { passive: false });
-    el?.addEventListener('contextmenu', onContextMenu);
-    el?.addEventListener('dblclick', onDblClick, true);
+    // —— 键鼠快捷键 / 桌面控制栏显隐 / 移动端长按倍速与双击 ——
+    const cleanupInteractions = bindPlayerInteractions({
+      art,
+      containerEl: containerRef.current,
+      artRef,
+      propsRef,
+      touchPointer: isTouchPointer,
+      showHint,
+    });
 
     // 卸载与页面隐藏时保存进度
     const saveOnHide = () => {
@@ -1444,25 +887,14 @@ export function PlayerShell({
           propsRef.current.onPause?.(art.currentTime, art.duration);
         } catch { /* 忽略 */ }
       }
-      document.removeEventListener('keydown', shortcuts);
-      document.removeEventListener('keyup', onKeyUp);
-      if (rightHoldTimer) clearTimeout(rightHoldTimer);
+      cleanupInteractions();
       clearStallTimer();
       document.removeEventListener('visibilitychange', saveOnHide);
       volumeBoostRef.current?.dispose();
       volumeBoostRef.current = null;
       if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
       if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
-      el?.removeEventListener('touchstart', onTouchStart);
-      el?.removeEventListener('touchend', onTouchEnd);
-      el?.removeEventListener('touchcancel', onTouchEnd);
-      el?.removeEventListener('touchmove', onTouchMove);
-      el?.removeEventListener('contextmenu', onContextMenu);
-      el?.removeEventListener('dblclick', onDblClick, true);
       art.video?.removeEventListener('resize', reportVideoHeight);
-      el?.removeEventListener('mousemove', showControlsOnPointerMove);
-      el?.removeEventListener('mouseleave', hideControlsOnMouseLeave);
-      if (controlHideTimer) clearTimeout(controlHideTimer);
       restoreCleanupRef.current?.();
       restoreCleanupRef.current = null;
       Artplayer.CONTROL_HIDE_TIME = ART_DEFAULT_CONTROL_HIDE_MS;
@@ -1636,173 +1068,48 @@ export function PlayerShell({
       }}
     >
       <div ref={containerRef} className="relative z-0 isolate w-full h-full" style={{ WebkitTouchCallout: 'none' }} />
-      {(() => {
-        const overlay = (
-          <>
-            {!error && !audioOnlyMode && (
-              <PlayerDanmakuOverlay
-                comments={danmakuComments}
-                settings={danmakuSettings}
-                currentTime={renderTime}
-                paused={renderPaused}
-                playbackRate={playbackRate}
-                episodeKey={episodeKey}
-              />
-            )}
-            {!error && !audioOnlyMode && danmakuComments.length > 0 && renderDuration > 0 && (
-              <DanmakuEnergyCurveBar comments={danmakuComments} duration={renderDuration} />
-            )}
-            {!error && !audioOnlyMode && subtitleCues.length > 0 && (
-              <PlayerSubtitleOverlay
-                cues={subtitleCues}
-                settings={subtitleSettings}
-                currentTime={renderTime}
-              />
-            )}
-          </>
-        );
-        return overlayHost ? createPortal(overlay, overlayHost) : overlay;
-      })()}
-      {draggingSubtitle && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 backdrop-blur-sm border-2 border-dashed border-white/60 rounded-2xl pointer-events-none">
-          <span className="text-sm font-medium text-white px-4 py-2 rounded-full bg-black/70">
-            松开加载本地字幕（.srt / .vtt / .ass）
-          </span>
-        </div>
-      )}
-      {audioOnlyMode && !error && (
-        <div className="absolute inset-0 z-[35] flex flex-col items-center justify-center gap-3 bg-[#141518] text-white px-6 text-center">
-          <div className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center animate-pulse">
-            <Icon name="headphones" className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-sm font-medium">{title}</p>
-            <p className="text-xs text-white/60 mt-1">纯音频息屏听剧模式 · 省电播放中</p>
-          </div>
-          <div className="flex items-center gap-2 mt-1">
-            <button
-              type="button"
-              onClick={() => artRef.current?.toggle()}
-              className="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-medium transition-colors"
-            >
-              {renderPaused ? '继续播放' : '暂停'}
-            </button>
-            {onExitAudioOnly && (
-              <button
-                type="button"
-                onClick={onExitAudioOnly}
-                className="px-3.5 py-1.5 rounded-full bg-white text-[#111315] text-xs font-medium transition-colors"
-              >
-                恢复画面
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-      {showPoster && !error && !audioOnlyMode && (
-        <div
-          className="absolute inset-0 z-[40] bg-black pointer-events-none"
-          style={{
-            backgroundImage: 'url(/player-poster.png)',
-            backgroundSize: 'contain',
-            backgroundPosition: 'center',
-            backgroundRepeat: 'no-repeat',
-          }}
-        />
-      )}
-      {!error && skipPrompt && (
-        <button
-          type="button"
-          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[38] rounded-full bg-black/70 px-4 py-2 text-sm text-white transition-colors hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          onClick={() => {
-            if (skipPrompt.type === 'ending') {
-              finishBySkip(skipPrompt);
-              return;
-            }
-            const from = artRef.current?.currentTime ?? 0;
-            if (skipTo(skipPrompt.end)) {
-              handledSegmentsRef.current.add(segmentKey(skipPrompt));
-              rememberSkip(from, skipPrompt);
-              updateSkipPrompt(null);
-              showHint(skipPrompt.type === 'opening' ? '已跳过片头' : '已跳过中段');
-            }
-          }}
-        >
-          {skipPrompt.type === 'ending'
-            ? '跳过片尾'
-            : skipPrompt.type === 'opening'
-              ? '跳过片头'
-              : '跳过中段'}
-        </button>
-      )}
-      {error && (
-        <div className="absolute inset-0 z-[45] flex flex-col items-center justify-center gap-2 bg-black/80">
-          <p className="text-danger text-sm">{error}</p>
-          <button className="btn-ghost text-xs" onClick={() => location.reload()}>
-            重新加载
-          </button>
-        </div>
-      )}
-      {hint && !undoSkip && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[38] flex items-center gap-2 rounded-full bg-black/75 backdrop-blur-md border border-white/15 shadow-lg px-3.5 py-1.5 text-xs font-medium text-white animate-fade-in pointer-events-none">
-          <span>{hint}</span>
-        </div>
-      )}
-      {undoSkip && (
-        <div className="absolute bottom-16 left-4 z-[38] flex items-center gap-2 rounded-full bg-black/75 backdrop-blur-md border border-white/10 px-3.5 py-1.5 text-xs text-white shadow-lg animate-fade-in">
-          <span className="pointer-events-none">
-            <Icon name="bolt" className="w-3.5 h-3.5 inline -mt-0.5" /> 已智能跳过{SEGMENT_LABELS[undoSkip.segment.type]} ({formatTime(undoSkip.segment.start)} - {formatTime(undoSkip.segment.end)})
-          </span>
-          <button
-            type="button"
-            className="pointer-events-auto shrink-0 rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-medium transition-colors hover:bg-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            onClick={undoLastSkip}
-          >
-            撤销
-          </button>
-        </div>
-      )}
-      {autoplayNext && !error && (
-        <div className="absolute bottom-16 right-3 z-[40] text-[10px] text-muted bg-black/50 px-2 py-0.5 rounded pointer-events-none">
-          自动连播已开启
-        </div>
-      )}
-      {gestures.seekPreview !== null && (
-        <div className="absolute left-1/2 bottom-16 z-20 -translate-x-1/2 rounded-full bg-black/80 backdrop-blur-sm px-3 py-1.5 text-xs text-white tabular-nums pointer-events-none animate-fade-in">
-          {formatTime(gestures.seekPreview)} / {formatTime(renderDuration)}
-        </div>
-      )}
-      {gestures.gestureToast && (
-        <div className="absolute top-4 left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1.5 text-xs text-white pointer-events-none animate-fade-in">
-          {gestures.gestureToast}
-        </div>
-      )}
-      {/* 防误触锁：锁定时全屏遮罩屏蔽一切手势与点按，仅留解锁按钮 */}
-      {gestureLocked ? (
-        <>
-          <div className="absolute inset-0 z-[70] bg-transparent" aria-hidden onClick={(e) => e.stopPropagation()} />
-          <button
-            type="button"
-            onClick={gestures.toggleLock}
-            aria-label="解锁播放器"
-            className="absolute bottom-4 right-4 z-[75] flex items-center gap-1.5 rounded-full bg-black/70 backdrop-blur-sm px-3.5 py-2 text-xs text-white"
-          >
-            <Icon name="lock" className="w-3.5 h-3.5" /> 已锁定 · 点此解锁
-          </button>
-        </>
-      ) : (
-        enableGestures && (
-          <button
-            type="button"
-            onClick={gestures.toggleLock}
-            aria-label="锁定播放器，防误触"
-            title="锁定后屏蔽手势与点按（防误触）"
-            className="absolute top-1/2 -translate-y-1/2 right-3 z-[35] flex items-center gap-1.5 rounded-full bg-black/40 backdrop-blur-sm px-2.5 py-1 text-[10px] text-white/70 md:hidden hover:bg-black/60 transition-colors"
-          >
-            <Icon name="unlock" className="w-3.5 h-3.5" /> 锁定
-          </button>
-        )
-      )}
+      <PlayerOverlays
+        overlayHost={overlayHost}
+        error={error}
+        audioOnlyMode={audioOnlyMode}
+        danmakuComments={danmakuComments}
+        danmakuSettings={danmakuSettings}
+        renderTime={renderTime}
+        renderDuration={renderDuration}
+        renderPaused={renderPaused}
+        playbackRate={playbackRate}
+        episodeKey={episodeKey}
+        subtitleCues={subtitleCues}
+        subtitleSettings={subtitleSettings}
+        draggingSubtitle={draggingSubtitle}
+        title={title}
+        onTogglePlay={() => artRef.current?.toggle()}
+        onExitAudioOnly={onExitAudioOnly}
+        showPoster={showPoster}
+        skipPrompt={skipPrompt}
+        onTriggerSkipPrompt={(seg) => {
+          if (seg.type === 'ending') {
+            finishBySkip(seg);
+            return;
+          }
+          const from = artRef.current?.currentTime ?? 0;
+          if (skipTo(seg.end)) {
+            handledSegmentsRef.current.add(segmentKey(seg));
+            rememberSkip(from, seg);
+            updateSkipPrompt(null);
+            showHint(seg.type === 'opening' ? '已跳过片头' : '已跳过中段');
+          }
+        }}
+        hint={hint}
+        undoSkip={undoSkip}
+        onUndoSkip={undoLastSkip}
+        autoplayNext={autoplayNext}
+        seekPreview={gestures.seekPreview}
+        gestureToast={gestures.gestureToast}
+        gestureLocked={gestureLocked}
+        enableGestures={enableGestures}
+        onToggleGestureLock={gestures.toggleLock}
+      />
     </div>
   );
 }
